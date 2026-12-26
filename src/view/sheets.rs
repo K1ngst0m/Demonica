@@ -679,11 +679,55 @@ impl Layout {
     }
     fn reader(&mut self, g: &Grid<'_>, keys: [bool; 6]) {
         self.console_back();
-        self.add(false, TOP, 0., 24., 0.59);
-        self.add(true, [0., 0., 320., 188.], 240., 48., 0.5);
-        self.note(40., 190., 1.);
-        self.add(true, [0., 220., 320., 20.], 40., 220., 1.);
         self.row_list = g.row_list(&[ListColumn::Document]);
+        // Short Extra Mission lists give their unused rows to the letter.
+        // Keep the full index during transitions and while scrolling.
+        let rows = self.row_list.map_or(9, |list| {
+            let mask = list.visible | (1 << list.focus);
+            if list.thumb.is_none() && (mask + 1).is_power_of_two() {
+                mask.count_ones() as u8
+            } else {
+                9
+            }
+        });
+        // Read down the left column then down the right. The heading
+        // takes one slot. L and R lead to the same tab, so show it once.
+        let left = rows / 2;
+        let k = 0.625;
+        self.badge([76., 0., 168., 11.], 2., 0., 0.9);
+        if keys[1] {
+            self.add(true, [69., 224., 35., 12.], 157., 0., 1.);
+        }
+        // The raised row extends four pixels into the previous row.
+        // Send the overlap, including its NEW badge, to the owning column.
+        let split = 21. + 18. * f32::from(left);
+        let raised = self.row_list.is_some_and(|list| list.focus == left);
+        let cut = if raised { split } else { split + 4. };
+        if left > 0 {
+            self.add(true, [0., 21., 306., cut - 21.], 2., 12., k);
+        }
+        let end = 25. + 18. * f32::from(rows);
+        self.add(
+            true,
+            [0., cut, 306., end - cut],
+            198.,
+            0.75 + (cut - split) * k,
+            k,
+        );
+        let y = 12.5 + (split - 17.) * k;
+        if rows == 9 {
+            self.add(true, [306., 24., 14., 164.], 391., 0., k);
+            self.parts.last_mut().unwrap().dest[3] = y;
+        }
+        // Keep the letter, scrollbar and Y + direction hint together.
+        // Extend only the game's outermost trim into the side gutters.
+        let scale = (240. - y) / 240.;
+        let gap = (400. - 400. * scale) / 2.;
+        self.add(false, TOP, gap, y, scale);
+        for (x, edge) in [(0., 0.), (400. - gap, 399.)] {
+            self.add(false, [edge, 0., 1., 240.], x, y, scale);
+            self.parts.last_mut().unwrap().dest[2] = gap;
+        }
         self.key_strip = Some(keys);
     }
     fn mission(&mut self, g: &Grid<'_>, hud: Hud) {
@@ -1397,9 +1441,9 @@ mod tests {
         let list = page.row_list.unwrap();
         assert_eq!(list.row(281, 50), Some(1));
         assert_eq!(list.row(281, 68), None);
-        assert_eq!(page.article_scroll(232., 74., 0), 1);
-        assert_eq!(page.article_scroll(232., 42., 0), 0);
-        assert_eq!(page.article_scroll(232., 152., 0), -1);
+        assert_eq!(page.article_scroll(371., 101., 0), 1);
+        assert_eq!(page.article_scroll(371., 54., 0), 0);
+        assert_eq!(page.article_scroll(371., 220., 0), -1);
     }
     #[test]
     fn document_index_keeps_the_new_badge_and_excludes_the_lab_list() {
@@ -1430,7 +1474,8 @@ mod tests {
         assert_eq!(list.row(127, 82), Some(3));
         assert_eq!(list.row(127, 100), None);
         assert_eq!(list.row(130, 175), Some(8));
-        assert_eq!(page.touch(305., 135.5), Some((130, 175)));
+        assert_eq!(page.touch(279.5, 52.), Some((130, 175)));
+        assert_eq!(page.touch(102., 38.), Some((160, 62)));
         assert_eq!(page.touch(103., 95.), None);
         assert_eq!(page.touch(210., 203.), None);
         pixel(&mut s, 68, 222, [255; 3]);
