@@ -173,6 +173,7 @@ pub struct Artwork {
     portraits: Option<Arc<Pack>>,
     combined: Option<Arc<Pack>>,
     art: Art,
+    allow_software: bool,
     mods: bool,
     live: [Live; 2],
 }
@@ -217,6 +218,7 @@ impl Artwork {
             portraits,
             combined: None,
             art: o.art,
+            allow_software: packs::managed(o),
             mods: false,
             live: Default::default(),
         };
@@ -298,7 +300,17 @@ impl Artwork {
         }
     }
 
-    pub fn apply(&self, gpu: &mut Gpu) -> Result<()> {
+    pub fn apply(&mut self, gpu: &mut Gpu) -> Result<()> {
+        // Startup recovery can land on a software renderer after the
+        // artwork preference has been loaded. Let players reach settings
+        // without rewriting that preference or changing their campaign.
+        if self.allow_software && self.art == Art::Ds && !gpu.draws_on_gpu() {
+            self.art = Art::Redux;
+            self.mods = false;
+            log::warn!(
+                "Vulkan unavailable. Using Redux artwork without texture replacements for this session. Campaign and saved artwork settings are unchanged."
+            );
+        }
         let pack = self.selected();
         let requested = pack.is_some();
         if !gpu.set_texture_pack(pack) && requested {
@@ -311,7 +323,10 @@ impl Artwork {
     }
 
     pub fn switch(&mut self, gpu: &mut Gpu, art: bool, mods: bool) -> Result<()> {
-        let art = art && self.portraits.is_some() && gpu.draws_on_gpu();
+        if !gpu.draws_on_gpu() {
+            return Ok(());
+        }
+        let art = art && self.portraits.is_some();
         let mods = mods && self.original.is_some();
         if art {
             self.art = if self.art == Art::Ds {
@@ -333,6 +348,40 @@ impl Artwork {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires the player's BMTE and AJ9E cartridges"]
+    fn software_fallback_is_local_to_interactive_artwork() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let game = crate::setup::Game {
+            path: std::env::var_os("DEMONICA_TEST_REDUX")
+                .ok_or("Missing Redux image")?
+                .into(),
+            ds: Some(Cartridge::open(Path::new(
+                &std::env::var_os("DEMONICA_TEST_DS").ok_or("Missing DS image")?,
+            ))?),
+            code: Vec::new(),
+        };
+        let mut options = Options {
+            data: Some(dir.path().to_owned()),
+            art: Art::Ds,
+            ..Options::default()
+        };
+        let mut gpu = Gpu::new();
+        let mut live = Artwork::open(&options, &game, dir.path())?;
+        assert!(live.selected().is_some());
+        live.apply(&mut gpu)?;
+        live.switch(&mut gpu, true, true)?;
+        assert_eq!(live.current(), Art::Redux);
+        assert!(live.selected().is_none());
+        assert_eq!(options.art, Art::Ds);
+
+        options.headless = true;
+        let mut capture = Artwork::open(&options, &game, dir.path())?;
+        assert!(capture.apply(&mut gpu).is_err());
+        assert_eq!(capture.current(), Art::Ds);
+        Ok(())
+    }
 
     #[test]
     fn narrow_and_wide_portraits_preserve_alpha_edges_and_exclude_padding() {
