@@ -1,0 +1,292 @@
+mod campaign;
+mod capture;
+mod ds;
+mod field;
+mod redux;
+#[cfg(test)]
+mod review;
+use mido::{saves, scene::Scene, Result};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::{BufWriter, Write},
+    path::Path,
+};
+use zakuro_common::Screen;
+use zakuro_core::{replay::Replay, Config, FrameOutcome};
+
+fn save(path: &Path, (rgba, width, height): &zakuro_core::Screen) -> Result<()> {
+    let mut out = png::Encoder::new(BufWriter::new(fs::File::create(path)?), *width, *height);
+    out.set_color(png::ColorType::Rgba);
+    out.set_depth(png::BitDepth::Eight);
+    out.set_compression(png::Compression::Fast);
+    let mut writer = out.write_header()?;
+    writer.write_image_data(rgba)?;
+    writer.finish()?;
+    Ok(())
+}
+mod desktop;
+mod desktop_choice;
+mod options;
+mod setup;
+mod view;
+use desktop::Desktop;
+use mido::presenter;
+use options::Options;
+use view::Layout;
+use zakuro_core::{memory::config::host_clock, replay::Recorder};
+
+fn run() -> Result<()> {
+    let Some(o) = Options::parse(std::env::args_os().skip(1))? else {
+        return Ok(());
+    };
+    let Some(game) = setup::game(&o)? else {
+        return Ok(());
+    };
+    if o.verify || o.prepare {
+        return Ok(());
+    }
+    let data = o.data()?;
+    if o.headless && o.replay.is_some() {
+        if let Some(scene) = std::env::var_os("DEMONICA_SCENE_LOAD") {
+            o.campaign.check_scene(Path::new(&scene))?;
+        }
+    }
+    let _guard = o.campaign.session(&data)?;
+    println!("campaign={}", o.campaign.id());
+    if (o.replay.is_none() || o.take_over.is_some()) && !o.headless {
+        if let Some(id) = saves::backup(&data)? {
+            println!("backup={id}");
+        }
+    }
+    let donor = match o.campaign {
+        campaign::Campaign::Redux => None,
+        campaign::Campaign::ClassicPreview => {
+            println!(
+                "Experimental DS preview uses selected DS encounter stats, skill parameters, innate moves, Morax fusion, stock limits, sword and vest parameters, tutorials and selected events in Bootes, Delphinus and Fornax. Other rules and events use Redux."
+            );
+            Some(ds::rules::mount(
+                game.ds.as_ref().ok_or("Missing --ds")?,
+                &game.path,
+                &data,
+            )?)
+        }
+    };
+    let mut art = ds::art::Artwork::open(&o, &game, &data)?;
+    presenter::run_with_software(|renderer, startup| {
+        let mut desktop = (!o.headless)
+            .then(|| Desktop::open(&o, renderer))
+            .transpose()?;
+        let device = desktop.as_ref().and_then(|d| d.shared.clone());
+        startup.opened(device.is_some() && o.record.is_none());
+        let mut replay = o.replay.as_deref().map(Replay::open).transpose()?;
+        let clock = replay.as_ref().map_or_else(host_clock, Replay::clock);
+        let mut s = redux::boot(
+            &game.path,
+            &game.code,
+            o.campaign,
+            Config {
+                data_dir: Some(data.clone()),
+                clock: Some(clock),
+                device,
+                hardware_renderer: renderer != presenter::Renderer::Software,
+                resolution: o.resolution,
+                texture_packs: false,
+                donor: donor.clone(),
+                mod_data_dir: Some(data.clone()),
+                ..Default::default()
+            },
+        )?;
+        if donor.is_some() {
+            ds::rules::verify_mount(&s)?;
+        }
+        let scene = Scene::begin(
+            o.headless && replay.is_some(),
+            |k| std::env::var_os(format!("DEMONICA_{k}")),
+            &mut s,
+        )?;
+        if scene.start != 0 && o.campaign == campaign::Campaign::ClassicPreview {
+            ds::capacity::verify_scene(&s.memory)?;
+        }
+        if scene.start >= o.frames {
+            return Err("Scene starts after the requested range".into());
+        }
+        if o.video.is_some() && o.video_start > 0 && scene.start >= o.video_start {
+            return Err("Video starts before the first available frame".into());
+        }
+        art.apply(&mut s.gpu)?;
+        let mut recorder = o
+            .record
+            .as_deref()
+            .map(|path| -> Result<Recorder> {
+                if path.try_exists()? {
+                    return Err("Recording already exists".into());
+                }
+                Ok(Recorder::create(path, clock)?)
+            })
+            .transpose()?;
+        let cap = data.join("captures");
+        if !o.dump.is_empty() {
+            fs::create_dir_all(&cap)?
+        }
+        let mut trace = if o.trace {
+            let mut f = BufWriter::new(fs::File::create(data.join("trace.tsv"))?);
+            writeln!(f, "frame\tpc\tdirect\tinterpreted\tbuttons\tpcm")?;
+            Some(f)
+        } else {
+            None
+        };
+        let creator = desktop.as_ref().map(|d| d.canvas.texture_creator());
+        let mut layers = desktop::Layers::default();
+        let mut pcm = Sha256::new();
+        let mut audio = 0;
+        let mut completed = scene.start;
+        let mut video_page = "";
+        let mut pages = view::PageFlow::default();
+        let mut field = field::Field::default();
+        let mut video = o.video.as_deref().map(capture::Capture::open).transpose()?;
+        let hash_audio = o.trace || o.headless;
+        for frame in scene.start + 1..=o.frames {
+            startup.frame(frame);
+            let priming = o.take_over.is_some_and(|first| frame < first);
+            if Some(frame) == o.take_over {
+                replay = None;
+                println!("live_input={frame}");
+            }
+            let live = if let Some(d) = desktop.as_mut() {
+                let Some(input) = d.poll()? else { break };
+                art.switch(
+                    &mut s.gpu,
+                    std::mem::take(&mut d.switch_art),
+                    std::mem::take(&mut d.switch_pack),
+                )?;
+                if !input.buttons.is_empty() || input.touch.is_some() {
+                    startup.interactive()
+                }
+                input
+            } else {
+                Default::default()
+            };
+            let input = replay.as_mut().map(|r| r.input(frame - 1)).unwrap_or(live);
+            if let Some(rec) = recorder.as_mut() {
+                rec.record(input)
+            }
+            s.set_input(input);
+            let style = desktop.as_ref().map_or(o.layout, |d| d.style);
+            if !o.console {
+                field.begin(&mut s.gpu, style)
+            }
+            let outcome = s.run_frame();
+            if !o.console {
+                field.finish(s.gpu.framebuffers[0].address_left())
+            }
+            if outcome != FrameOutcome::Completed {
+                return Err(format!("{outcome:?} at {frame}").into());
+            }
+            completed = frame;
+            let samples = s.take_audio();
+            audio += samples.len();
+            if hash_audio {
+                for sample in samples.as_flattened() {
+                    pcm.update(sample.to_le_bytes());
+                }
+            }
+            if let Some(f) = &mut trace {
+                writeln!(
+                    f,
+                    "{frame}\t{:08x}\t{}\t{}\t{:x}\t{audio}",
+                    s.cpu.current_pc(),
+                    s.recompiled_instructions,
+                    s.interpreted_instructions,
+                    input.buttons.bits()
+                )?;
+            }
+            let dump = o.dump.contains(&frame);
+            let filming = video.is_some() && frame >= o.video_start;
+            // Prime turn history during a battle lead-in, including the
+            // commands selected before a replay hands control to SDL.
+            let turn = !o.console
+                && field.visible.search
+                && !field.visible.party
+                && (video.is_some() || priming || !o.dump.is_empty());
+            if dump || filming || turn || (desktop.is_some() && !priming) {
+                let read = |s: &mut zakuro_core::System, screen| {
+                    s.upright_screen(screen, false)
+                        .unwrap_or_else(|| s.read_screen_scaled(screen))
+                };
+                let bottom = read(&mut s, Screen::Bottom);
+                let mut plan = Layout::new(
+                    &bottom,
+                    o.console,
+                    desktop.as_ref().is_some_and(|d| d.peek),
+                    field.visible,
+                    desktop.as_ref().is_some_and(|d| d.map_open),
+                );
+                pages.advance(&mut plan, &bottom, frame, field.visible);
+                if filming && o.trace && plan.page != video_page {
+                    println!("display={frame} page={}", plan.page);
+                    video_page = plan.page;
+                }
+                if dump {
+                    println!("capture={frame} page={} hud={:?}", plan.page, field.visible)
+                }
+                if (dump || filming) && (desktop.is_none() || o.console) {
+                    let top = read(&mut s, Screen::Top);
+                    if dump && (o.console || o.dump_lcd) {
+                        save(&cap.join(format!("top-{frame}.png")), &top)?;
+                        save(&cap.join(format!("bottom-{frame}.png")), &bottom)?;
+                    }
+                    if filming || !o.console {
+                        let picture = plan.snapshot(&top, &bottom);
+                        if dump && !o.console {
+                            save(&cap.join(format!("screen-{frame}.png")), &picture)?;
+                        }
+                        if filming {
+                            video.as_mut().unwrap().frame(&picture.0)?;
+                        }
+                    }
+                }
+                if let Some(d) = desktop.as_mut().filter(|_| !priming) {
+                    let path =
+                        (dump && !o.console).then(|| cap.join(format!("screen-{frame}.png")));
+                    d.audio(&samples)?;
+                    d.draw(
+                        &mut s,
+                        creator.as_ref().unwrap(),
+                        &mut layers,
+                        &bottom,
+                        plan,
+                        path.as_deref(),
+                    )?;
+                }
+            }
+            scene.finish_frame(&data, &mut s, frame)?;
+        }
+        if let Some(v) = video {
+            v.finish()?
+        }
+        if let Some(f) = &mut trace {
+            f.flush()?
+        }
+        if let Some(d) = &desktop {
+            d.summary()
+        }
+        println!("completed={completed} direct={} interpreted={} unmapped={} audio_samples={audio} pcm_sha256={}",s.recompiled_instructions,s.interpreted_instructions,s.memory.fault_summary().len(),if hash_audio{format!("{:x}",pcm.finalize())}else{"off".to_string()});
+        if s.recompiled_instructions == 0 && completed > scene.start {
+            return Err("No direct execution".into());
+        }
+        Ok(())
+    })
+}
+fn main() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+    if let Err(e) = run() {
+        eprintln!("demonica: {e}");
+        if std::env::args_os().len() == 1 {
+            use sdl3::messagebox::{show_simple_message_box, MessageBoxFlag};
+            let _ =
+                show_simple_message_box(MessageBoxFlag::ERROR, "Demonica", &e.to_string(), None);
+        }
+        std::process::exit(1)
+    }
+}

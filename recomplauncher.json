@@ -1,0 +1,20 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Demonica",
+  "repo": "K1ngst0m/Demonica",
+  "inputs": [{
+    "id": "game",
+    "label": "Your decrypted USA copy of Strange Journey Redux",
+    "formats": [{"type":"file","extensions":["3ds","cci","cia"]}],
+    "check": {"ids":["00040000001CD200"]}
+  }],
+  "prepare": {
+    "program":["demonica","demonica.exe"],
+    "args":["--prepare","--game","{input:game}"],
+    "label":"Checking Strange Journey Redux",
+    "done":["{data}/setup.json"]
+  },
+  "start": {"program":["demonica","demonica.exe"],"args":["--game","{input:game}"]},
+  "saves":["{data}/user"]
+}

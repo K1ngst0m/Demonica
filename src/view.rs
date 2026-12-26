@@ -1,0 +1,723 @@
+//! Compose native pixels from the two LCDs. Source and destination rectangles
+//! use the game's coordinates. Drawing and touch picking use the same plan.
+use crate::field::{Hud, Style, FIELD_W, SOURCE_W};
+use std::sync::Arc;
+use zakuro_core::Screen;
+
+mod choices;
+mod combat;
+mod orders;
+#[derive(Debug, Copy, Clone)]
+pub struct ChoiceRows {
+    pub first: i32,
+    pub focus: i32,
+    pub last: i32,
+}
+impl ChoiceRows {
+    pub fn row(self, y: u16) -> Option<i32> {
+        let c = self.first + (i32::from(y) + 10 - self.first).div_euclid(20) * 20;
+        (self.first..=self.last).contains(&c).then_some(c)
+    }
+}
+mod sheets;
+pub use sheets::{CommandGrid, FileList, PageFlow};
+pub type Rect = [f32; 4];
+#[derive(Clone, Copy, Debug)]
+pub struct Part {
+    pub lower: bool,
+    pub order: bool,
+    pub source: Rect,
+    pub dest: Rect,
+    pub alpha: u8,
+    pub active: bool,
+}
+pub struct Layout {
+    pub orders: Option<Screen>,
+    painted: Option<Screen>,
+    pub choices: Option<ChoiceRows>,
+    pub commands: Option<CommandGrid>,
+    pub file_list: Option<FileList>,
+    pub page: &'static str,
+    pub map_back: bool,
+    pub parts: Vec<Part>,
+}
+pub const TOP: Rect = [0., 0., 400., 240.];
+pub const LOWER: Rect = [0., 0., 320., 240.];
+
+struct Grid<'a>(&'a Screen);
+fn part_mask(p: &Layout, u: f32, v: f32) -> bool {
+    if let Some((buf, width, height)) = &p.painted {
+        let k = height / 240;
+        let i = ((v * k as f32) as usize * *width as usize + (u * k as f32) as usize) * 4;
+        return buf.get(i + 3).is_none_or(|a| *a < 90);
+    }
+    false
+}
+impl Grid<'_> {
+    fn rgb(&self, x: usize, y: usize) -> [u8; 3] {
+        let (rgba, w, h) = self.0;
+        let k = *h as usize / 240;
+        let at = ((y * k + k / 2) * *w as usize + x * k + k / 2) * 4;
+        [rgba[at], rgba[at + 1], rgba[at + 2]]
+    }
+    fn bright(&self, x: usize, y: usize) -> bool {
+        let [r, g, b] = self.rgb(x, y);
+        r > 115 && g > 140 && b > 145
+    }
+    fn count(&self, x: std::ops::Range<usize>, y: std::ops::Range<usize>) -> usize {
+        y.step_by(2)
+            .map(|j| x.clone().step_by(2).filter(|&i| self.bright(i, j)).count())
+            .sum()
+    }
+    fn title(&self) -> bool {
+        // The three title entries have centred lettering. The rest of the
+        // middle band is the blue grid, including when the cursor moves.
+        (52..70).any(|y| (110..210).filter(|&x| self.rgb(x, y)[1] > 150).count() > 7)
+            && (81..100).any(|y| (108..210).filter(|&x| self.rgb(x, y)[1] > 150).count() > 7)
+            && (110..127).any(|y| (130..190).filter(|&x| self.rgb(x, y)[1] > 150).count() > 3)
+            && self.count(4..84, 35..149) < 40
+            && self.count(241..309, 40..152) < 40
+    }
+    fn entry(&self) -> bool {
+        // Five columns of keys in each of three banks.
+        [9, 37, 121, 163, 224, 260, 301]
+            .iter()
+            .filter(|&&x| {
+                [47, 67, 87, 107, 127, 147]
+                    .iter()
+                    .filter(|&&y| self.bright(x, y))
+                    .count()
+                    >= 4
+            })
+            .count()
+            >= 5
+            && self.count(25..295, 185..202) > 350
+    }
+    fn battle(&self) -> bool {
+        self.playback() || !self.seam() && self.rgb(2, 2)[2] > 115 && self.roster()
+    }
+}
+
+impl Layout {
+    pub fn new(bottom: &Screen, dual: bool, peek: bool, hud: Hud, expand: bool) -> Self {
+        let mut plan = Self {
+            page: "scene",
+            map_back: false,
+            painted: None,
+            orders: None,
+            choices: None,
+            commands: None,
+            file_list: None,
+            parts: Vec::with_capacity(6),
+        };
+        if peek {
+            plan.page = "touch";
+            plan.add(true, LOWER, 40., 0., 1.);
+        } else if dual {
+            plan.pair()
+        } else if hud.tutorial && !Grid(bottom).panel() {
+            plan.page = "tutorial";
+            // Multi-page lessons use the last line for the Y + D-pad hint.
+            // Reserve space for both the hint and the active keys.
+            let scale = if hud.scroll_hint { 220. / 240. } else { 1. };
+            plan.add(false, TOP, 200. * (1. - scale), 0., scale);
+            // The bottom LCD keeps the previous list under Hide/End/Next.
+            // Only the key strip owns input while the lesson is displayed.
+            plan.add(true, [0., 220., 320., 20.], 40., 220., 1.);
+        } else {
+            let g = Grid(bottom);
+            // The Phase Shifter question dims the map past the colour
+            // threshold. Its live lower-screen map quad distinguishes this
+            // scan from a fusion reveal, which uses the same upper layers.
+            if g.map() || (hud.map && hud.search && hud.scanning) {
+                plan.field(&g, hud, expand);
+            } else {
+                plan.arrange(g, hud);
+            }
+            if hud.tutorial_exit && plan.page == "dossier" {
+                plan.page = "message";
+                plan.parts.clear();
+                plan.add(false, TOP, 0., 0., 1.);
+            }
+        }
+        plan
+    }
+    fn add(&mut self, lower: bool, source: Rect, x: f32, y: f32, scale: f32) {
+        self.parts.push(Part {
+            lower,
+            order: false,
+            source,
+            alpha: 255,
+            active: lower,
+            dest: [x, y, source[2] * scale, source[3] * scale],
+        })
+    }
+    fn pair(&mut self) {
+        self.page = "pair";
+        let scale = 400. / 720.;
+        self.add(false, TOP, 0., (240. - 240. * scale) / 2., scale);
+        self.add(true, LOWER, 400. * scale, (240. - 240. * scale) / 2., scale)
+    }
+    fn arrange(&mut self, g: Grid<'_>, hud: Hud) {
+        // Upper screen texture/layer pair disambiguates the fusion program
+        // from a white flash, an idle lower grid and command transitions.
+        if hud.scanning && hud.search && !hud.party {
+            if g.rgb(0, 0)[0] > 45 || g.idle() {
+                self.add(false, TOP, 0., 0., 1.);
+            } else if (89..130).any(|y| g.rgb(151, y)[1] > 132) && g.rgb(12, 3)[1] < 125 {
+                self.page = "outcome";
+                self.add(false, TOP, 0., 0., 1.);
+                self.add(true, [65., 92., 190., 40.], 5., 40., 0.8);
+            } else {
+                self.program(&g)
+            }
+        } else if g.panel() {
+            self.page = "choice";
+            self.add(false, TOP, 0., 0., 1.);
+            self.choices(&g, hud);
+        } else if g.paper_edge() {
+            self.add(false, TOP, 0., 0., 1.);
+        } else if (hud.dialogue || g.talking()) && g.playback() {
+            self.page = "negotiation";
+            self.add(false, TOP, 0., 0., 1.);
+        } else if (g.rgb(0, 0) == [72, 152, 255] || g.rgb(2, 14) == [72, 152, 255])
+            && g.rgb(2, 93)[2] < 205
+        {
+            self.sheet(&g, hud);
+        } else if g.entry() {
+            self.type_name()
+        } else if g.rgb(0, 0) == [135; 3] {
+            self.notice(&g)
+        } else if g.idle() {
+            self.add(false, TOP, 0., 0., 1.);
+        } else if g.tag(167) {
+            self.results(&g, hud.dialogue)
+        } else if g.battle() {
+            self.battle(&g)
+        } else if g.title() {
+            self.start()
+        } else if g.rgb(2, 14) == [152, 144, 152] {
+            self.parents(&g)
+        } else if g.seam() || g.rgb(5, 10) == [23, 48, 80] || g.rgb(2, 14)[0] > 115 {
+            self.sheet(&g, hud)
+        } else {
+            self.notice(&g)
+        }
+    }
+    pub fn touch(&self, x: f32, y: f32) -> Option<(u16, u16)> {
+        for Part {
+            active,
+            source: [sx, sy, sw, sh],
+            dest: [dx, dy, dw, dh],
+            ..
+        } in self.parts.iter().rev()
+        {
+            let (u, v) = ((x - dx) / dw, (y - dy) / dh);
+            if (0.0..1.).contains(&u) && (0.0..1.).contains(&v) {
+                if !active || part_mask(self, *sx + u * sw, *sy + v * sh) {
+                    return None;
+                }
+                return active.then_some(((sx + u * sw) as u16, (sy + v * sh) as u16));
+            }
+        }
+        None
+    }
+    pub fn surface<'a>(&'a self, bottom: &'a Screen) -> &'a Screen {
+        self.painted.as_ref().unwrap_or(bottom)
+    }
+    pub fn translucent(&self, p: &Part) -> bool {
+        self.painted.is_some() && p.lower
+    }
+    pub fn inset(&self, x: f32, y: f32) -> bool {
+        self.page == "field"
+            && self.parts.iter().any(|p| {
+                let [l, t, w, h] = p.dest;
+                p.lower && w <= 116. && (l..l + w).contains(&x) && (t..t + h).contains(&y)
+            })
+    }
+    pub fn snapshot(&self, top: &Screen, bottom: &Screen) -> Screen {
+        let bottom = self.surface(bottom);
+        let (w, h) = (1200usize, 720usize);
+        let mut pixels = vec![0; w * h * 4];
+        for p in pixels.as_chunks_mut::<4>().0 {
+            p[3] = 255;
+        }
+        for part in &self.parts {
+            let (source, width, height) = if part.order {
+                self.orders.as_ref().unwrap()
+            } else if part.lower {
+                bottom
+            } else {
+                top
+            };
+            let k = if part.order {
+                *width as f32 / 320.
+            } else {
+                *height as f32 / 240.
+            };
+            let [dx, dy, dw, dh] = part.dest.map(|v| v * 3.);
+            let [sx, sy, sw, sh] = part.source.map(|v| v * k);
+            let x0 = dx.round() as usize;
+            let x1 = w.min((dx + dw).round() as usize);
+            let y0 = dy.round() as usize;
+            let y1 = h.min((dy + dh).round() as usize);
+            if x0 >= x1 || y0 >= y1 {
+                continue;
+            }
+            if [dx, dy, dw, dh] == [0., 0., w as f32, h as f32]
+                && part.source == TOP
+                && *width == w as u32
+                && *height == h as u32
+                && part.alpha == 255
+            {
+                pixels.copy_from_slice(source);
+                continue;
+            }
+            // Match SDL's linear filtering when shrinking both LCDs. Sample
+            // at pixel centres so a slow pan does not skip thin grid lines.
+            let axis = |i: usize, d: f32, extent: f32, s: f32, size: f32, limit: u32| {
+                let u =
+                    (s + (i as f32 + 0.5 - d) * size / extent - 0.5).clamp(0., (limit - 1) as f32);
+                let a = u as usize;
+                (
+                    a,
+                    (a + 1).min(limit as usize - 1),
+                    ((u - a as f32) * 256.).round() as u32,
+                )
+            };
+            let cols: Vec<_> = (x0..x1).map(|x| axis(x, dx, dw, sx, sw, *width)).collect();
+            let alpha = part.alpha as u32;
+            for y in y0..y1 {
+                let (r0, r1, fy) = axis(y, dy, dh, sy, sh, *height);
+                let rows =
+                    |r: usize| &source[4 * r * *width as usize..4 * (r + 1) * *width as usize];
+                let (a, b) = (rows(r0), rows(r1));
+                let out = &mut pixels[(y * w + x0) * 4..(y * w + x1) * 4];
+                for (dst, &(l, r, fx)) in out.as_chunks_mut::<4>().0.iter_mut().zip(&cols) {
+                    let sample = |c: usize| {
+                        let mix = |row: &[u8]| {
+                            row[l * 4 + c] as u32 * (256 - fx) + row[r * 4 + c] as u32 * fx
+                        };
+                        (mix(a) * (256 - fy) + mix(b) * fy + 32768) >> 16
+                    };
+                    let alpha = if self.translucent(part) {
+                        alpha * sample(3) / 255
+                    } else {
+                        alpha
+                    };
+                    for (c, channel) in dst[..3].iter_mut().enumerate() {
+                        let color = sample(c);
+                        *channel =
+                            ((color * alpha + *channel as u32 * (255 - alpha) + 127) / 255) as u8;
+                    }
+                }
+            }
+        }
+        (Arc::new(pixels), w as u32, h as u32)
+    }
+}
+
+impl Grid<'_> {
+    fn map(&self) -> bool {
+        // The blue seams above and below the map survive panning, layer
+        // changes and the dim sheet behind a scanner or terminal.
+        // Compare the title plate with the gutter just outside it. The
+        // PHASE button fills the rest of the left margin once unlocked.
+        [8, 115, 210, 285].into_iter().all(|x| {
+            let a = self.rgb(x, 16);
+            let b = self.rgb(x, 17);
+            let c = self.rgb(x, 219);
+            b[2] > 45
+                && b[2] > a[2]
+                && b[1] > a[1]
+                && b[2] > b[1]
+                && c[2] > c[1]
+                && b[2] as u16 * 3 > b[1] as u16 * 4
+        }) && self.rgb(68, 6)[0] > self.rgb(63, 6)[0].saturating_add(5)
+    }
+    fn map_back(&self) -> bool {
+        // While browsing away from the player the game replaces both
+        // STEP labels with dashes and gives B and A identical BACK labels.
+        [22, 32, 42, 75, 85, 95]
+            .into_iter()
+            .all(|x| self.rgb(x, 230)[1] < 90 && self.rgb(x, 227)[1] > 160)
+            && (225..235).all(|y| (231..261).all(|x| self.rgb(x, y) == self.rgb(x + 53, y)))
+    }
+    fn legend(&self) -> bool {
+        // The CLOSE badge slides in from the left. Its two long red edges
+        // distinguish it from an enemy marker panned through this corner.
+        let mut span = 0;
+        (0..106).any(|x| {
+            if [25, 38].into_iter().all(|y| {
+                let [r, g, b] = self.rgb(x, y);
+                r > 160 && g < 110 && b < 120
+            }) {
+                span += 1;
+            } else {
+                span = 0;
+            }
+            span >= 16
+        })
+    }
+}
+impl Layout {
+    fn field(&mut self, g: &Grid<'_>, hud: Hud, expand: bool) {
+        let panel = g.panel();
+        let muted = g.rgb(115, 17)[2] < 175;
+        let legend = hud.legend || g.legend();
+        let nav = hud.style == Style::Navigation && hud.party && !hud.scanning && !panel;
+        self.page = "field";
+        if nav {
+            self.navigation();
+        } else {
+            self.add(false, TOP, 0., 0., 1.);
+        }
+        if panel {
+            self.page = "field-choice";
+            self.choices(g, hud);
+        } else if hud.scanning || muted {
+            self.page = "scan";
+        } else if (expand || legend) && !hud.dialogue {
+            self.page = if legend { "legend" } else { "map" };
+            self.parts.clear();
+            self.add(false, TOP, 0., 0., 1.);
+            self.parts[0].alpha = 40;
+            if hud.style == Style::Immersive {
+                // Dash, Menu and Confirm belong to the walking HUD. Keep
+                // the legend, floor controls and map grid at the same scale.
+                let k = 240. / 218.;
+                self.add(true, [0., 0., 320., 218.], 200. - 160. * k, 0., k);
+            } else {
+                self.add(true, LOWER, 40., 0., 1.);
+            }
+        } else if !nav && (hud.party || hud.dialogue) {
+            if hud.dialogue {
+                self.page = "field-message";
+            }
+            self.compass(hud.style, hud.dialogue);
+        }
+        self.map_back = matches!(self.page, "field" | "map") && hud.party && g.map_back();
+    }
+    fn navigation(&mut self) {
+        // A continuous perspective view. Keep each team slot as one complete
+        // piece, laid out in reading order below the full explored map.
+        let k = 240. / 198.;
+        self.add(
+            false,
+            [200. - SOURCE_W * 0.5, 0., SOURCE_W, 198.],
+            0.,
+            0.,
+            k,
+        );
+        let x = FIELD_W;
+        let w = 400. - x;
+        self.add(true, [60., 0., 200., 18.], x, 0., w / 200.);
+        let map_h = 200. * w / 320.;
+        self.add(true, [0., 18., 320., 200.], x, 18. * w / 200., w / 320.);
+        let y = 18. * w / 200. + map_h;
+        for i in 0..2 {
+            self.add(
+                false,
+                [i as f32 * 200., 198., 200., 42.],
+                x,
+                y + i as f32 * 42. * w / 200.,
+                w / 200.,
+            );
+            self.add(
+                true,
+                [i as f32 * 160., 218., 160., 22.],
+                x,
+                240. - (2 - i) as f32 * 22. * w / 160. - 0.25,
+                w / 160.,
+            );
+        }
+    }
+    fn compass(&mut self, style: Style, locked: bool) {
+        let (x, y, w, opacity) = match style {
+            Style::Immersive => (5., 55., 88., 185),
+            Style::Visor => (296., 73., 104., 225),
+            // Leave the entire app list clear above the inset, even while
+            // Forma Search is flashing during the analysis message.
+            Style::Navigation => (284., 72., 116., 230),
+        };
+        let h = w * 18. / 184.;
+        self.add(true, [68., 0., 184., 18.], x, y, w / 184.);
+        self.parts.last_mut().unwrap().active = false;
+        self.add(true, [0., 18., 320., 202.], x, y + h, w / 320.);
+        let part = self.parts.last_mut().unwrap();
+        part.alpha = opacity;
+        part.active = !locked && style != Style::Immersive;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tutorial_keeps_only_the_touch_strip() {
+        for k in [1, 2] {
+            let lower = (
+                Arc::new(vec![0; 320 * 240 * k * k * 4]),
+                320 * k as u32,
+                240 * k as u32,
+            );
+            let mut hud = Hud::default();
+            hud.tutorial = true;
+            let modal = Layout::new(&lower, false, false, hud, false);
+            assert_eq!(modal.page, "tutorial");
+            assert_eq!(modal.parts[0].dest, TOP);
+            assert_eq!(modal.touch(245., 130.), None);
+            assert_eq!(modal.touch(210., 219.), None);
+            for x in [80, 239, 291] {
+                assert_eq!(modal.touch(x as f32 + 40., 230.), Some((x, 230)));
+            }
+            assert_eq!(Layout::new(&lower, true, false, hud, false).page, "pair");
+            assert_eq!(Layout::new(&lower, false, true, hud, false).page, "touch");
+            hud.scroll_hint = true;
+            let scroll = Layout::new(&lower, false, false, hud, false);
+            assert_eq!(scroll.parts[0].source, TOP);
+            assert_eq!(scroll.parts[0].dest[3], scroll.parts[1].dest[1]);
+            assert_eq!(scroll.touch(332., 230.), Some((292, 230)));
+        }
+    }
+    fn plan() -> Layout {
+        Layout {
+            page: "field",
+            map_back: false,
+            painted: None,
+            orders: None,
+            choices: None,
+            commands: None,
+            file_list: None,
+            parts: vec![],
+        }
+    }
+    #[test]
+    fn tab_gap_never_holds_a_shrunken_viewport_or_stale_hits() {
+        let bottom = (Arc::new(vec![0u8; 320 * 240 * 4]), 320, 240);
+        let mut flow = PageFlow::default();
+        let mut initial = plan();
+        initial.page = "dossier";
+        initial.add(false, TOP, 0., 36., 0.5);
+        initial.add(true, LOWER, 200., 36., 0.5);
+        flow.advance(&mut initial, &bottom, 99, Hud::default());
+        assert!(initial.touch(202., 40.).is_some());
+        for tick in 100..114 {
+            let mut next = plan();
+            next.page = if tick < 106 { "scene" } else { "choice" };
+            next.add(false, TOP, 0., 0., 1.);
+            flow.advance(&mut next, &bottom, tick, Hud::default());
+
+            assert_eq!(next.touch(202., 40.), None);
+            assert_eq!(next.parts.last().unwrap().dest, TOP);
+        }
+        // A sparse capture outside the transition must stand on its own.
+        let mut later = plan();
+        later.page = "scene";
+        later.add(false, TOP, 0., 0., 1.);
+        flow.advance(&mut later, &bottom, 300, Hud::default());
+        assert_eq!(later.parts[0].dest, TOP);
+    }
+
+    #[test]
+    fn touch_targets_follow_map_crops_and_exclude_the_party() {
+        for style in [Style::Immersive, Style::Navigation, Style::Visor] {
+            let mut layout = plan();
+            if style == Style::Navigation {
+                layout.navigation()
+            } else {
+                layout.compass(style, false)
+            }
+            let grid = layout
+                .parts
+                .iter()
+                .find(|p| p.lower && p.source[1] == 18.)
+                .unwrap();
+            let [x, y, w, h] = grid.dest;
+            for (u, v) in [(11, 190), (160, 120), (292, 197), (305, 117)] {
+                let dx = x + (u as f32 + 0.5) * w / 320.;
+                let dy = y + (v as f32 + 0.5 - 18.) * h / grid.source[3];
+                if style == Style::Immersive {
+                    assert!(layout.inset(dx, dy));
+                    assert!(layout.touch(dx, dy).is_none());
+                } else {
+                    assert_eq!(layout.touch(dx, dy), Some((u, v)));
+                }
+            }
+            if style == Style::Navigation {
+                assert_eq!(layout.touch(280., 143.), None);
+                assert_eq!(layout.touch(280., 178.), None);
+                assert!(layout.touch(265., 200.).is_some());
+                assert!(layout.touch(385., 230.).is_some());
+            }
+            let mut locked = plan();
+            locked.compass(style, true);
+            assert!(locked.parts.iter().all(|p| !p.active));
+        }
+    }
+
+    #[test]
+    fn reward_transitions_release_the_old_skill_table_and_hits() {
+        let bottom = (Arc::new(vec![0; 320 * 240 * 4]), 320, 240);
+        let mut pages = PageFlow::default();
+        for (i, state) in ["analysis", "list", "message", "list", "scene", "list"]
+            .into_iter()
+            .enumerate()
+        {
+            let mut p = plan();
+            p.page = state;
+            p.add(false, TOP, 0., 0., 1.);
+            if state == "list" {
+                p.add(true, LOWER, 0., 0., 1.);
+            }
+            pages.advance(&mut p, &bottom, i as u64, Hud::default());
+            if i == 5 {
+                assert_eq!(p.touch(10., 10.), Some((10, 10)));
+            } else {
+                assert_eq!(p.parts.len(), 1);
+                assert_eq!(p.parts[0].dest, TOP);
+                assert_eq!(p.touch(10., 10.), None);
+            }
+        }
+    }
+
+    #[test]
+    fn phase_shifter_uses_the_full_choice_on_a_dimmed_map() {
+        let mut rgba = vec![0u8; 320 * 240 * 4];
+        for y in 40..146 {
+            if !(73..94).contains(&y) {
+                rgba[y * 1280..(y + 1) * 1280].fill(230);
+            }
+        }
+        let lower = (Arc::new(rgba), 320, 240);
+        let mut hud = Hud::default();
+        hud.scanning = true;
+        hud.search = true;
+        hud.map = true;
+        hud.dialogue = true;
+        assert!(!Grid(&lower).map());
+        let choice = Layout::new(&lower, false, false, hud, true);
+        assert_eq!(choice.page, "field-choice");
+        assert_eq!(choice.choices.unwrap().focus, 83);
+        assert!(choice.touch(68., 98.).is_some());
+        assert_eq!(choice.touch(240., 98.), None);
+        let mut next = lower.clone();
+        Arc::make_mut(&mut next.0).fill(0);
+        let scan = Layout::new(&next, false, false, hud, false);
+        assert_eq!(scan.page, "scan");
+        assert!(scan.choices.is_none());
+        assert_eq!(scan.touch(68., 98.), None);
+    }
+
+    #[test]
+    fn phase_button_does_not_turn_the_field_into_a_touch_sheet() {
+        let mut rgba = vec![0u8; 320 * 240 * 4];
+        for x in [8, 115, 210, 285] {
+            for (y, blue) in [(16, 160), (17, 255), (219, 160)] {
+                let green = if y == 17 { 152 } else { 95 };
+                rgba[(320 * y + x) * 4..][..3].copy_from_slice(&[45, green, blue]);
+            }
+        }
+        for (x, red) in [(21, 161), (63, 7), (68, 55)] {
+            rgba[(320 * 6 + x) * 4] = red;
+        }
+        let lower = (Arc::new(rgba), 320, 240);
+        let mut hud = Hud::default();
+        hud.map = true;
+        hud.party = true;
+        hud.search = true;
+        hud.prompt = true;
+        let walk = Layout::new(&lower, false, false, hud, false);
+        assert_eq!(walk.page, "field");
+        assert!(walk.inset(30., 80.));
+        assert_eq!(walk.touch(344., 152.), None);
+        assert_eq!(walk.touch(200., 174.), None);
+        let open = Layout::new(&lower, false, false, hud, true);
+        assert_eq!(open.page, "map");
+        assert_eq!(open.touch(359., 168.), Some((304, 152)));
+        hud.dialogue = true;
+        let message = Layout::new(&lower, false, false, hud, true);
+        assert_eq!(message.page, "field-message");
+        assert!(!message.inset(30., 80.));
+        assert_eq!(message.touch(359., 168.), None);
+    }
+
+    #[test]
+    fn browsing_requires_both_disabled_steps_and_matching_back_labels() {
+        let mut bottom = (Arc::new(vec![0u8; 320 * 240 * 4]), 320, 240);
+        let green = |x: usize, y: usize| (320 * y + x) * 4 + 1;
+        assert!(!Grid(&bottom).map_back());
+        for x in [22, 32, 42, 75, 85, 95] {
+            Arc::make_mut(&mut bottom.0)[green(x, 227)] = 255;
+        }
+        assert!(Grid(&bottom).map_back());
+        Arc::make_mut(&mut bottom.0)[green(241, 229)] = 150;
+        assert!(!Grid(&bottom).map_back());
+        Arc::make_mut(&mut bottom.0)[green(294, 229)] = 150;
+        assert!(Grid(&bottom).map_back());
+        Arc::make_mut(&mut bottom.0)[green(75, 230)] = 229;
+        assert!(!Grid(&bottom).map_back());
+    }
+
+    #[test]
+    fn enemy_marker_does_not_open_the_legend() {
+        let mut pixels = vec![0; 320 * 240 * 4];
+        for y in [30, 31, 33] {
+            for x in 90..98 {
+                pixels[(320 * y + x) * 4..][..3].copy_from_slice(&[211, 15, 24]);
+            }
+        }
+        let mut lower = (Arc::new(pixels), 320, 240);
+        assert!(!Grid(&lower).legend());
+        // During entry the badge is visible before reaching its final x.
+        for y in [25, 38] {
+            for x in 32..69 {
+                Arc::make_mut(&mut lower.0)[(320 * y + x) * 4..][..3]
+                    .copy_from_slice(&[251, 69, 103]);
+            }
+        }
+        assert!(Grid(&lower).legend());
+    }
+
+    #[test]
+    fn modal_pages_take_pointer_focus_from_the_map() {
+        let mut rgba = vec![0u8; 320 * 240 * 4];
+        for x in [8, 115, 210, 285] {
+            rgba[(320 * 17 + x) * 4..][..4].copy_from_slice(&[18, 80, 224, 255]);
+            rgba[(320 * 219 + x) * 4..][..4].copy_from_slice(&[15, 40, 205, 255]);
+        }
+        rgba[(320 * 6 + 68) * 4] = 40;
+        let mut bottom = (Arc::new(rgba), 320, 240);
+        let mut hud = Hud::default();
+        let immersive = Layout::new(&bottom, false, false, hud, true);
+        let k = 240. / 218.;
+        for (x, y) in [(11, 190), (100, 33), (305, 117), (318, 217)] {
+            assert_eq!(
+                immersive.touch(200. + (x as f32 - 159.5) * k, (y as f32 + 0.5) * k),
+                Some((x, y))
+            );
+        }
+        assert_eq!(immersive.touch(50., 240.), None);
+        hud.style = Style::Visor;
+        hud.party = true;
+        let open = Layout::new(&bottom, false, false, hud, true);
+        assert_eq!(open.page, "map");
+        assert_eq!(open.touch(51., 190.), Some((11, 190)));
+        assert_eq!(open.touch(20., 190.), None);
+        hud.scanning = true;
+        let scan = Layout::new(&bottom, false, false, hud, true);
+        assert_eq!(scan.page, "scan");
+        assert_eq!(scan.touch(51., 190.), None);
+        hud.scanning = false;
+        for y in 40..146 {
+            if !(82..104).contains(&y) {
+                Arc::make_mut(&mut bottom.0)[y * 1280..(y + 1) * 1280].fill(255);
+            }
+        }
+        let menu = Layout::new(&bottom, false, false, hud, true);
+        assert_eq!(menu.page, "field-choice");
+        assert_eq!(menu.touch(350., 110.), None);
+        assert!(menu.touch(52., 96.).is_some());
+    }
+}

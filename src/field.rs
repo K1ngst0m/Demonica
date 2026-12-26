@@ -1,0 +1,390 @@
+//! Redux field presentation. Mido gives us the ephemeral PICA vertices, including
+//! the actual glyphs, UVs, tints, gauges and animated effects. Never change guest
+//! vertex buffers. Coordinates below are in the title's 400 x 240 design space.
+use std::{cell::Cell, str::FromStr};
+use zakuro_gpu::{
+    registers::*,
+    shader::{ShaderUnit, Vec4},
+    Gpu,
+};
+
+#[derive(Default, Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Style {
+    #[default]
+    Immersive,
+    Navigation,
+    Visor,
+}
+impl FromStr for Style {
+    type Err = &'static str;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "immersive" => Ok(Self::Immersive),
+            "navigation" => Ok(Self::Navigation),
+            "visor" => Ok(Self::Visor),
+            _ => Err("Use --layout immersive, navigation or visor"),
+        }
+    }
+}
+
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Hud {
+    pub style: Style,
+    pub search: bool,
+    pub party: bool,
+    pub scanning: bool,
+    pub prompt: bool,
+    pub dialogue: bool,
+    pub stats: bool,
+    pub mission: bool,
+    pub tutorial: bool,
+    pub scroll_hint: bool,
+    pub tutorial_exit: bool,
+    pub level_up: bool,
+    pub skill_panel: bool,
+    pub equipment: bool,
+    pub map: bool,
+    pub legend: bool,
+    seen: bool,
+    docked: bool,
+    lab_header_or_shade: bool,
+}
+
+thread_local! {static BATCH: Cell<Hud> = Cell::new(Hud::default());}
+
+#[derive(Default)]
+pub struct Field {
+    pub visible: Hud,
+    pending: Option<Hud>,
+    address: u32,
+    lab_return: u8,
+}
+
+impl Field {
+    pub fn begin(&self, gpu: &mut Gpu, style: Style) {
+        let previous = self.pending.unwrap_or(self.visible);
+        let docked = style == Style::Navigation && previous.party && !previous.scanning;
+        BATCH.set(Hud {
+            style,
+            docked,
+            ..Default::default()
+        });
+        gpu.immediate_transform = Some((1., quad));
+        gpu.draw_uniforms = if docked { Some(lens) } else { None };
+    }
+    pub fn finish(&mut self, address: u32) {
+        self.submit(address, BATCH.get());
+    }
+    // Redux rotates three framebuffers. The title presents the previous draw
+    // on a swap, and can leave it on screen across several CPU ticks.
+    fn submit(&mut self, address: u32, batch: Hud) {
+        if self.address != address {
+            self.address = address;
+            if let Some(mut ready) = self.pending.take() {
+                // Closing the Lab lesson briefly restores Back/Confirm while
+                // the price plate slides in, before the document notice owns
+                // the keys. Count actual presentations, not host redraws.
+                if ready.tutorial {
+                    // The lower key strip trails the six upper swaps by
+                    // one additional presentation on the way out.
+                    self.lab_return = 7;
+                } else if ready.lab_header_or_shade && self.lab_return > 0 {
+                    ready.tutorial_exit = true;
+                    self.lab_return -= 1;
+                } else {
+                    // Holding Hide removes both frames and the shade.
+                    self.lab_return = 0;
+                }
+                self.visible = ready
+            }
+        }
+        if batch.seen {
+            self.pending = Some(batch)
+        }
+    }
+}
+
+// Redux writes the view matrix separately from the tilted projection. Change
+// both focal lengths together when the map takes the right side of the view.
+fn lens(r: &[u32], vs: &ShaderUnit) -> Option<[(usize, Vec4); 2]> {
+    if r[REG_FRAMEBUFFER_DIMENSIONS] != TOP
+        || vs.program.get(vs.entry_point as usize) != Some(&0x900088ac)
+    {
+        return None;
+    }
+    let u = &vs.float_uniforms;
+    if (u[86][1] - 3.2607).abs() > 0.001 || (u[87][0] + 1.9565).abs() > 0.001 || u[89][2] != -1. {
+        return None;
+    }
+    let mut y = u[86];
+    let mut x = u[87];
+    y[1] *= 0.77;
+    x[0] *= 0.77;
+    Some([(86, y), (87, x)])
+}
+
+const TOP: u32 = 0x118f1e0;
+const BOTTOM: u32 = 0x113f0f0;
+type Vertex = [Vec4; 16];
+pub const FIELD_W: f32 = 230.;
+pub const SOURCE_W: f32 = FIELD_W * 198. / 240.;
+fn place(v: &mut [Vertex], ox: f32, oy: f32, x: f32, y: f32, k: f32) {
+    for p in v {
+        p[0][0] = x + (p[0][0] - ox) * k;
+        p[0][1] = y + (p[0][1] - oy) * k;
+    }
+}
+fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
+    if v.len() != 4 || vs.program.get(vs.entry_point as usize) != Some(&0x90000006) {
+        return;
+    }
+    let [x, y, z, _] = v[0][0];
+    let [right, bottom, ..] = v[3][0];
+    let layer = (z * 256.).round() as i32;
+    let dim = r[REG_TEXTURE0_DIMENSIONS];
+    let mut state = BATCH.get();
+    match r[REG_FRAMEBUFFER_DIMENSIONS] {
+        BOTTOM => {
+            if dim == 0x1000100 && layer == 254 && [x, y, right, bottom] == [-8., -8., 328., 248.] {
+                state.map = true
+            }
+            if state.map && dim == 0x1000100 && layer == 236 && x == 57. && y == 24. {
+                state.legend = true
+            }
+            BATCH.set(state);
+            return;
+        }
+        TOP => state.seen = true,
+        _ => return,
+    }
+    if layer == 43 && dim == 0x800040 && x >= 300. && y == 9. && right - x == 12. && bottom == 35. {
+        state.search = true
+    }
+    if matches!(layer, 155 | 241) && dim == 0x1000100 {
+        state.scanning = true
+    }
+    if state.search
+        && layer == 43
+        && dim == 0x800040
+        && y == 198.
+        && bottom == 240.
+        && right - x == 64.
+    {
+        state.party = true
+    }
+    // The split HP gauge persists behind equipment and fusion prompts.
+    if layer == 52 && dim == 0x1000100 && [x, y, right, bottom] == [-16., 49., 117., 63.] {
+        state.stats = true;
+    }
+    // Identify the live sheet by its own frame. A menu in the process
+    // of closing may still contain the previous page's descriptions.
+    if layer == 42 && dim == 0x2000100 && [x, y, right, bottom] == [16., 84., 384., 218.] {
+        state.mission = true;
+    }
+    if layer == 42 {
+        // The lesson slides in horizontally above the still-live item list.
+        if dim == 0x2000100 && y == 30. && bottom == 218. && right - x == 368. {
+            state.tutorial = true;
+        }
+        if dim == 0x2000100 && [x, y, right, bottom] == [-2., 224., 402., 242.] {
+            state.scroll_hint = true;
+        }
+        if (dim == 0x800080 && [x, y, right, bottom] == [0., 0., 400., 240.])
+            || (dim == 0x2000100 && y == 3. && bottom == 17. && right - x == 132.)
+        {
+            state.lab_header_or_shade = true;
+        }
+    }
+    if layer == 52 && dim == 0x1000040 && [x, y, right, bottom] == [217., 101., 391., 139.] {
+        state.level_up = true;
+    }
+    if layer == 52 && dim == 0x1000100 && [x, y, right, bottom] == [221., 87., 241., 101.] {
+        state.skill_panel = true;
+    }
+    if layer == 52 && dim == 0x1000100 && [x, y, right, bottom] == [221., 123., 241., 137.] {
+        state.equipment = true;
+    }
+    if layer == 37 && dim == 0x2000100 {
+        if y == 163. && bottom == 187. && (right - x).abs() == 100. {
+            state.prompt = true
+        }
+        if right - x >= 400. && y >= 150. {
+            state.dialogue = true
+        }
+    }
+    BATCH.set(state);
+    // Move only the native right-hand plate. Its three-piece background,
+    // text runs, icons and pulsing highlight must have one pivot. The
+    // character behind it, stat deltas and moon keep their original size.
+    if state.style == Style::Immersive
+        && layer == 52
+        && state.stats
+        && (214. ..400.).contains(&x)
+        && y >= 86.
+        && bottom <= 211.
+        && bottom - y <= 23.
+    {
+        if state.equipment {
+            place(v, 307., 123., 301., 85., 0.76);
+        } else if state.skill_panel {
+            place(v, 307., 87., 331., 81., 0.62);
+        }
+    }
+    if state.style == Style::Immersive || !state.search || state.scanning {
+        return;
+    }
+    let cx = (x + right) * 0.5;
+    if layer == 43 && state.party && y >= 175. {
+        let band = dim == 0x800040;
+        match state.style {
+            Style::Immersive => {}
+            Style::Navigation => {
+                // The four complete cards are placed by the compositor. The
+                // horizontal strip title would be cut in half by the crop.
+                if band && y < 198. {
+                    place(v, 0., 0., 0., 260., 1.)
+                }
+            }
+            Style::Visor => {
+                if band {
+                    if right - x > 60. && y >= 188. {
+                        place(v, 0., 0., 0., 260., 1.)
+                    } else {
+                        place(v, 0., 179., 0., 53., 1.)
+                    }
+                } else {
+                    let slot = (cx / 100.).floor().clamp(0., 3.);
+                    place(v, slot * 100., 198., 0., 71. + slot * 42., 1.)
+                }
+            }
+        }
+    } else if layer == 43 && state.docked && y < 80. {
+        let side = (400. - SOURCE_W) * 0.5;
+        if x >= 300. {
+            place(v, 400., 0., 400. - side, 0., 2. / 3.)
+        } else if x < 100. {
+            place(v, 0., 0., side, 0., 2. / 3.)
+        } else {
+            place(v, 200., 14., 195., 36., 2. / 3.)
+        }
+    } else if layer == 37
+        && state.prompt
+        && state.party
+        && y >= 162.
+        && bottom <= 188.
+        && x >= 99.
+        && right <= 301.
+    {
+        match state.style {
+            Style::Immersive => {}
+            Style::Navigation => place(v, 200., 175., 200., 177., 0.82),
+            Style::Visor => place(v, 200., 175., 200., 218., 1.),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lesson_excludes_the_mission_sheet_and_waits_for_both_lcds() {
+        let mut regs = [0u32; 0x300];
+        regs[REG_FRAMEBUFFER_DIMENSIONS] = TOP;
+        regs[REG_TEXTURE0_DIMENSIONS] = 0x2000100;
+        let mut vs = ShaderUnit::new();
+        vs.program[0] = 0x90000006;
+        let draw = |x, y| {
+            BATCH.set(Hud::default());
+            let mut verts = [[[0.; 4]; 16]; 4];
+            verts[0][0] = [x, y, 42. / 256., 1.];
+            verts[3][0] = [x + 368., 218., 42. / 256., 1.];
+            quad(1., &regs, &vs, &mut verts);
+            BATCH.take()
+        };
+        let mission = draw(16., 84.);
+        assert!(mission.mission && !mission.tutorial);
+        assert!(draw(263., 30.).tutorial);
+        let mut field = Field::default();
+        let lab = Hud {
+            seen: true,
+            lab_header_or_shade: true,
+            ..Hud::default()
+        };
+        field.submit(1, draw(16., 30.));
+        field.submit(2, lab);
+        assert!(field.visible.tutorial);
+        for i in 3..10 {
+            field.submit(i, lab);
+            field.submit(i, Hud::default());
+            assert!(field.visible.tutorial_exit && !field.visible.tutorial);
+        }
+        field.submit(10, lab);
+        assert!(!field.visible.tutorial_exit);
+        field.submit(11, draw(16., 30.));
+        field.submit(12, mission);
+        field.submit(13, lab);
+        assert!(field.visible.mission && !field.visible.tutorial_exit);
+    }
+
+    #[test]
+    fn keep_presented_hud_until_the_guest_swaps() {
+        let mut field = Field::default();
+        let first = Hud {
+            seen: true,
+            style: Style::Navigation,
+            party: true,
+            ..Hud::default()
+        };
+        let second = Hud {
+            seen: true,
+            style: Style::Visor,
+            scanning: true,
+            ..Hud::default()
+        };
+        field.submit(1, first);
+        field.submit(2, second);
+        for _ in 0..4 {
+            field.submit(2, Hud::default());
+            assert_eq!(field.visible.style, Style::Navigation);
+            assert!(field.visible.party);
+            assert!(!field.visible.scanning);
+        }
+        field.submit(3, Hud::default());
+        assert!(field.visible.scanning);
+        assert_eq!(field.visible.style, Style::Visor);
+        assert_eq!(Style::default(), Style::Immersive);
+    }
+
+    #[test]
+    fn scanner_keeps_original_cards_and_sliding_search_is_recognized() {
+        let mut regs = [0u32; 0x300];
+        regs[REG_FRAMEBUFFER_DIMENSIONS] = TOP;
+        let mut vs = ShaderUnit::new();
+        vs.program[0] = 0x90000006;
+        for scan in [false, true] {
+            BATCH.set(Hud {
+                style: Style::Visor,
+                ..Default::default()
+            });
+            let mut draw = |dim, layer: f32, x, y, w: f32, h: f32| {
+                regs[REG_TEXTURE0_DIMENSIONS] = dim;
+                let mut verts = [[[0.; 4]; 16]; 4];
+                verts[0][0] = [x, y, layer / 256., 1.];
+                verts[3][0] = [x + w, y + h, layer / 256., 1.];
+                quad(1., &regs, &vs, &mut verts);
+                verts[0][0]
+            };
+            if scan {
+                draw(0x1000100, 155., 116., 180., 64., 20.);
+            }
+            draw(0x800040, 43., 316., 9., 12., 26.);
+            draw(0x800040, 43., 0., 198., 64., 42.);
+            let [x, y, ..] = draw(0x800080, 43., 102., 198., 60., 15.);
+            assert!(BATCH.get().party);
+            assert_eq!(BATCH.get().scanning, scan);
+            assert_eq!((x, y), if scan { (102., 198.) } else { (2., 113.) });
+        }
+        BATCH.set(Hud::default());
+    }
+}

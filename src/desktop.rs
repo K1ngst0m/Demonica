@@ -1,0 +1,555 @@
+use crate::{view::Layout, Options, Result};
+use mido::{
+    pacing::{self, Playback},
+    presenter,
+};
+use sdl3::{
+    audio::AudioStreamOwner,
+    event::Event,
+    gamepad::{Axis, Button, Gamepad},
+    keyboard::{Keycode, Scancode as Key},
+    pixels::{Color, PixelFormat},
+    render::{FRect, Texture, TextureCreator, WindowCanvas},
+    video::WindowContext,
+};
+use std::{path::Path, sync::Arc, time::Instant};
+use zakuro_core::{
+    services::hid::{InputState, PadState as Pad},
+    Screen, System,
+};
+
+#[derive(Default)]
+pub struct Layers<'a> {
+    top: Option<Texture<'a>>,
+    bottom: Option<Texture<'a>>,
+    orders: Option<Texture<'a>>,
+    composed: Option<presenter::FrameTexture<'a>>,
+}
+
+pub struct Desktop {
+    pub canvas: WindowCanvas,
+    pub shared: Option<Arc<zakuro_gpu::SharedDevice>>,
+    events: sdl3::EventPump,
+    audio: Option<AudioStreamOwner>,
+    playback: Playback,
+    pad: Option<Gamepad>,
+    pads: Option<sdl3::GamepadSubsystem>,
+    deadline: Option<Instant>,
+    pub switch_art: bool,
+    pub switch_pack: bool,
+    pub peek: bool,
+    pub style: crate::field::Style,
+    pub map_open: bool,
+    map_return: crate::desktop_choice::MapReturn,
+    trigger: bool,
+    consume_back: bool,
+    consume_y: bool,
+    block_click: bool,
+    answer_tap: crate::desktop_choice::AnswerTap,
+    lesson_click: crate::desktop_choice::LessonClick,
+    selection: crate::desktop_choice::Selection,
+    file_click: crate::desktop_choice::FileClick,
+    command_click: crate::desktop_choice::CommandClick,
+    legend_hold: Option<(u16, u16)>,
+    map_tap: crate::desktop_choice::MapTap,
+    last: Option<Layout>,
+    frames: u64,
+    shared_frames: u64,
+    _sdl: sdl3::Sdl,
+}
+fn viewport((w, h): (u32, u32)) -> (f32, f32, f32) {
+    let scale = (w as f32 / 400.).min(h as f32 / 240.);
+    (
+        (w as f32 - 400. * scale) * 0.5,
+        (h as f32 - 240. * scale) * 0.5,
+        scale,
+    )
+}
+
+impl Desktop {
+    pub fn open(o: &Options, renderer: presenter::Renderer) -> Result<Self> {
+        let sdl = sdl3::init()?;
+        let video = sdl.video()?;
+        let window = |vulkan: bool| -> Result<_> {
+            let mut win = video.window("Demonica", 1200, 720);
+            win.resizable().position_centered().high_pixel_density();
+            if vulkan {
+                win.vulkan();
+            }
+            if o.fullscreen || pacing::steam_deck() {
+                win.fullscreen();
+            }
+            Ok(win.build()?)
+        };
+        let (mut canvas, shared) =
+            renderer.canvas(video.current_video_driver(), !o.console, window)?;
+        let mut fifo = false;
+        pacing::configure(&mut canvas, video.current_video_driver(), &mut fifo, false);
+        let mut playback = Playback::default();
+        let audio = playback
+            .open_audio(&sdl)
+            .map_err(|e| log::warn!("Audio unavailable: {e}"))
+            .ok();
+        let mut d = Self {
+            canvas,
+            shared,
+            events: sdl.event_pump()?,
+            audio,
+            playback,
+            pad: None,
+            pads: sdl.gamepad().ok(),
+            deadline: None,
+            switch_art: false,
+            switch_pack: false,
+            style: o.layout,
+            map_open: false,
+            map_return: Default::default(),
+            trigger: false,
+            consume_back: false,
+            consume_y: false,
+            block_click: false,
+            answer_tap: Default::default(),
+            lesson_click: Default::default(),
+            selection: Default::default(),
+            file_click: Default::default(),
+            command_click: Default::default(),
+            legend_hold: None,
+            map_tap: Default::default(),
+            peek: false,
+            last: None,
+            frames: 0,
+            shared_frames: 0,
+            _sdl: sdl,
+        };
+        d.connect();
+        Ok(d)
+    }
+    fn connect(&mut self) {
+        if self.pad.as_ref().is_some_and(Gamepad::connected) {
+            return;
+        }
+        self.pad = self.pads.as_ref().and_then(|pads| {
+            pads.gamepads()
+                .ok()?
+                .into_iter()
+                .find_map(|id| pads.open(id).ok())
+        });
+    }
+    pub fn poll(&mut self) -> Result<Option<InputState>> {
+        let mut reconnect = false;
+        let mut click = None;
+        let mut toggle = false;
+        // Preserve a press and release that crossed the same presentation.
+        let mut pressed = Vec::new();
+        let mut buttons = Vec::new();
+        let page = self.last.as_ref().map_or("", |p| p.page);
+        for event in self.events.poll_iter() {
+            match event {
+                Event::Quit { .. }
+                | Event::KeyDown {
+                    keycode: Some(Keycode::F10),
+                    ..
+                } => return Ok(None),
+                Event::KeyDown {
+                    keycode: Some(Keycode::F11),
+                    repeat: false,
+                    ..
+                } => {
+                    let w = self.canvas.window_mut();
+                    w.set_fullscreen(w.fullscreen_state() == sdl3::video::FullscreenType::Off)?;
+                }
+                Event::KeyDown {
+                    keycode: Some(Keycode::M),
+                    repeat: false,
+                    ..
+                } => toggle = true,
+                Event::KeyDown {
+                    keycode: Some(Keycode::F8),
+                    repeat: false,
+                    ..
+                }
+                | Event::GamepadButtonDown {
+                    button: Button::LeftStick,
+                    ..
+                } => self.switch_art = true,
+                Event::KeyDown {
+                    keycode: Some(Keycode::F7),
+                    repeat: false,
+                    ..
+                }
+                | Event::GamepadButtonDown {
+                    button: Button::RightStick,
+                    ..
+                } => self.switch_pack = true,
+                Event::KeyDown {
+                    scancode: Some(key),
+                    repeat: false,
+                    ..
+                } => pressed.push(key),
+                Event::GamepadButtonDown { button, .. } => buttons.push(button),
+                Event::GamepadAdded { .. } | Event::GamepadRemoved { .. } => reconnect = true,
+                Event::MouseButtonDown {
+                    mouse_btn: sdl3::mouse::MouseButton::Left,
+                    x,
+                    y,
+                    ..
+                } => click = Some((x, y)),
+                _ => (),
+            }
+        }
+        if reconnect {
+            self.connect()
+        }
+        let keys = self.events.keyboard_state();
+        let held = |key| keys.is_scancode_pressed(key) || pressed.contains(&key);
+        let axis = |key| {
+            self.pad
+                .as_ref()
+                .map_or(0., |p| p.axis(key) as f32 / 32768.)
+        };
+        self.peek = held(Key::Tab) || axis(Axis::TriggerLeft) > 0.5;
+        let trigger = axis(Axis::TriggerRight) > 0.5;
+        toggle |= trigger && !self.trigger;
+        self.trigger = trigger;
+        let mut input = InputState::default();
+        for (key, button, mask) in [
+            (Key::Return, Button::South, Pad::A),
+            (Key::Escape, Button::East, Pad::B),
+            (Key::X, Button::West, Pad::X),
+            (Key::Y, Button::North, Pad::Y),
+            (Key::Q, Button::LeftShoulder, Pad::L),
+            (Key::E, Button::RightShoulder, Pad::R),
+            (Key::Space, Button::Start, Pad::START),
+            (Key::Backspace, Button::Back, Pad::SELECT),
+            (Key::Up, Button::DPadUp, Pad::UP),
+            (Key::Down, Button::DPadDown, Pad::DOWN),
+            (Key::Left, Button::DPadLeft, Pad::LEFT),
+            (Key::Right, Button::DPadRight, Pad::RIGHT),
+        ] {
+            if held(key)
+                || buttons.contains(&button)
+                || self.pad.as_ref().is_some_and(|p| p.button(button))
+            {
+                input.buttons.insert(mask)
+            }
+        }
+        if self.last.as_ref().is_some_and(|p| p.page == "title") {
+            if input.buttons.contains(Pad::LEFT) {
+                input.buttons.remove(Pad::LEFT);
+                input.buttons.insert(Pad::UP);
+            }
+            if input.buttons.contains(Pad::RIGHT) {
+                input.buttons.remove(Pad::RIGHT);
+                input.buttons.insert(Pad::DOWN);
+            }
+        }
+        let x = if held(Key::A) || held(Key::D) {
+            (held(Key::D) as i8 - held(Key::A) as i8) as f32
+        } else {
+            axis(Axis::LeftX)
+        };
+        let y = if held(Key::W) || held(Key::S) {
+            (held(Key::W) as i8 - held(Key::S) as i8) as f32
+        } else {
+            -axis(Axis::LeftY)
+        };
+        let len = x.hypot(y);
+        if len > 0.18 {
+            input.circle_x = x / len.max(1.);
+            input.circle_y = y / len.max(1.)
+        }
+        let mouse = self.events.mouse_state();
+        let focused = self.canvas.window().has_input_focus() && !self.peek;
+        let mut lesson_press = false;
+        let mut file_press = None;
+        if !mouse.left() && click.is_none() {
+            self.block_click = false;
+        }
+        if let (Some(plan), Some((x, y))) = (
+            &self.last,
+            click.or_else(|| mouse.left().then(|| (mouse.x(), mouse.y()))),
+        ) {
+            let (dx, dy, k) = viewport(self.canvas.window().size());
+            let (x, y) = ((x - dx) / k, (y - dy) / k);
+            if click.is_some() && !self.peek && plan.inset(x, y) {
+                toggle = true;
+                self.block_click = true;
+            } else if !self.block_click {
+                let touch = plan.touch(x, y);
+                if page == "files" {
+                    if click.is_some() && focused {
+                        file_press = touch;
+                    }
+                    self.block_click = true;
+                } else if page == "tutorial" {
+                    if click.is_some() && focused {
+                        self.lesson_click.press(touch);
+                        lesson_press = true;
+                    }
+                    self.block_click = true;
+                } else if let (Some(rows), Some((_, v))) = (plan.choices, touch) {
+                    if click.is_some() && !self.peek {
+                        self.selection.click(rows, v);
+                    }
+                    self.block_click = true;
+                } else if let Some((grid, cell)) = plan.commands.and_then(|grid| {
+                    let (u, v) = touch?;
+                    grid.at(u, v).map(|i| (grid, i))
+                }) {
+                    if click.is_some() && !self.peek {
+                        self.command_click.click(grid, cell);
+                    }
+                    self.block_click = true;
+                } else {
+                    input.touch = touch;
+                }
+            }
+        }
+        self.file_click.poll(
+            self.last
+                .as_ref()
+                .filter(|_| focused && input.circle_x == 0. && input.circle_y == 0.)
+                .and_then(|p| p.file_list),
+            file_press,
+            &mut input.buttons,
+        );
+        self.lesson_click.poll(
+            focused && page == "tutorial",
+            focused && mouse.left(),
+            lesson_press,
+            &mut input.buttons,
+        );
+        self.answer_tap.poll(
+            self.last
+                .as_ref()
+                .filter(|_| matches!(page, "choice" | "file-confirm") && focused && click.is_none())
+                .and_then(|p| p.choices),
+            pressed.contains(&Key::Return) || buttons.contains(&Button::South),
+            &mut input.buttons,
+        );
+        self.selection.poll(
+            self.last.as_ref().and_then(|plan| plan.choices),
+            &mut input.buttons,
+        );
+        self.command_click.poll(
+            self.last.as_ref().and_then(|p| p.commands),
+            &mut input.buttons,
+        );
+        let back = input.buttons.contains(Pad::B);
+        let y = input.buttons.contains(Pad::Y);
+        if !back {
+            self.consume_back = false;
+        }
+        if !y {
+            self.consume_y = false;
+        }
+        if !back && !y && !trigger && !held(Key::M) {
+            self.legend_hold = None;
+        }
+        let was_open = self.map_open;
+        let held_legend = self.legend_hold.is_some();
+        if matches!(page, "map" | "field" | "legend") && !self.peek {
+            let dismiss = back && !self.consume_back && page != "field";
+            let legend = y && !self.consume_y && page != "field";
+            if dismiss {
+                self.consume_back = true
+            }
+            if y && legend {
+                self.consume_y = true
+            }
+            if page == "legend" && (toggle || dismiss || legend) {
+                self.legend_hold.get_or_insert((100, 33));
+            } else if page != "legend" && legend {
+                self.legend_hold.get_or_insert((11, 190));
+            } else if (toggle || dismiss) && page != "legend" {
+                self.map_open = !self.map_open;
+            }
+            if self.legend_hold.is_some() {
+                input.touch = self.legend_hold;
+            }
+        } else {
+            self.legend_hold = None
+        }
+        if self.consume_back {
+            input.buttons.remove(Pad::B);
+        }
+        if self.consume_y {
+            input.buttons.remove(Pad::Y);
+        }
+        let map_active = focused
+            && was_open == self.map_open
+            && input.buttons.is_empty()
+            && input.circle_x == 0.
+            && input.circle_y == 0.
+            && (click.is_some() || !mouse.left());
+        let recenter = self.map_return.poll(
+            was_open && !self.map_open,
+            self.last.as_ref().is_some_and(|p| p.map_back) && input.touch.is_none(),
+            map_active && page == "field" && click.is_none() && input.touch.is_none(),
+        );
+        if recenter {
+            input.touch = Some((304, 117));
+        }
+        self.map_tap.poll(
+            map_active.then_some(page),
+            recenter || click.is_some() || (!held_legend && self.legend_hold.is_some()),
+            &mut input.touch,
+        );
+        Ok(Some(input))
+    }
+    pub fn audio(&mut self, samples: &[[i16; 2]]) -> Result<()> {
+        if let Some(stream) = &self.audio {
+            self.playback.push_audio(stream, samples, 1., 0, false)?;
+        }
+        Ok(())
+    }
+    pub fn draw<'a>(
+        &mut self,
+        s: &mut System,
+        creator: &'a TextureCreator<WindowContext>,
+        layers: &mut Layers<'a>,
+        bottom: &Screen,
+        plan: Layout,
+        path: Option<&Path>,
+    ) -> Result<()> {
+        let top_size = (400 * s.gpu.scale(), 240 * s.gpu.scale());
+        let mut native = false;
+        if self.shared.is_some() {
+            let target = presenter::target(
+                &mut self.canvas,
+                &self.shared,
+                creator,
+                &mut layers.composed,
+                top_size,
+            )?;
+            let params = zakuro_gpu::DisplayParams {
+                target,
+                size: [top_size.0, top_size.1],
+                canvas: [0; 2],
+                pixels: &[],
+                revision: 0,
+                damage: None,
+                offset: [0.; 2],
+                gap: 0.,
+                column_gap: [0.; 2],
+                opacity: 1.,
+                style: 0,
+                mask: 0,
+                gain: 1.,
+                sharpness: 0.,
+            };
+            if let Some(bytes) = s.display_top(&params)? {
+                if !bytes.is_empty() {
+                    let frame = layers.composed.as_mut().unwrap();
+                    frame.finish();
+                    frame.texture.update(None, bytes, top_size.0 as usize * 4)?;
+                } else {
+                    self.shared_frames += 1
+                }
+                native = true;
+            }
+        }
+        if !native {
+            let src = zakuro_common::Screen::Top;
+            let top = s
+                .upright_screen(src, false)
+                .unwrap_or_else(|| s.read_screen_scaled(src));
+            upload(creator, &mut layers.top, &top)?;
+        }
+        if plan.parts.iter().any(|p| p.lower) {
+            upload(creator, &mut layers.bottom, plan.surface(bottom))?;
+        }
+        if let Some(orders) = plan.orders.as_ref() {
+            upload(creator, &mut layers.orders, orders)?;
+        }
+        let (x, y, k) = viewport(self.canvas.output_size()?);
+        self.canvas.set_draw_color(Color::RGB(0, 0, 0));
+        self.canvas.clear();
+        for part in &plan.parts {
+            let t = if part.order {
+                layers.orders.as_mut().unwrap()
+            } else if part.lower {
+                layers.bottom.as_mut().unwrap()
+            } else if native {
+                &mut layers.composed.as_mut().unwrap().texture
+            } else {
+                layers.top.as_mut().unwrap()
+            };
+            t.set_scale_mode(sdl3::render::ScaleMode::Linear);
+            t.set_alpha_mod(part.alpha);
+            t.set_blend_mode(if part.alpha < 255 || plan.translucent(part) {
+                sdl3::render::BlendMode::Blend
+            } else {
+                sdl3::render::BlendMode::None
+            });
+            let sc = if part.order {
+                t.query().width as f32 / 320.
+            } else {
+                t.query().height as f32 / 240.
+            };
+            let [sx, sy, sw, sh] = part.source.map(|v| v * sc);
+            let [dx, dy, dw, dh] = part.dest.map(|v| v * k);
+            self.canvas.copy(
+                t,
+                FRect::new(sx, sy, sw, sh),
+                FRect::new(x + dx, y + dy, dw, dh),
+            )?;
+        }
+        if let Some(path) = path {
+            let image = self
+                .canvas
+                .read_pixels(None)?
+                .convert_format(PixelFormat::RGBA32)?;
+            let (w, h) = (image.width(), image.height());
+            let pitch = image.pitch() as usize;
+            let rgba = image.with_lock(|b| {
+                b.chunks_exact(pitch)
+                    .flat_map(|row| row[..w as usize * 4].iter().copied())
+                    .collect()
+            });
+            crate::save(path, &(Arc::new(rgba), w, h))?;
+        }
+        self.last = Some(plan);
+        let now = Instant::now();
+        let target = self.deadline.unwrap_or(now);
+        if now < target {
+            std::thread::sleep(target - now)
+        }
+        let submit = Instant::now();
+        self.canvas.present();
+        let done = Instant::now();
+        self.playback.record_present(now, submit, done);
+        self.deadline = Some(
+            if done.saturating_duration_since(target) > pacing::STEP * 4 {
+                done
+            } else {
+                target
+            } + pacing::STEP,
+        );
+        self.frames += 1;
+        Ok(())
+    }
+    pub fn summary(&self) {
+        println!(
+            "presented={} shared_frames={} starved={} dropped_samples={}",
+            self.frames, self.shared_frames, self.playback.starved, self.playback.discarded
+        )
+    }
+}
+fn upload<'a>(
+    creator: &'a TextureCreator<WindowContext>,
+    layer: &mut Option<Texture<'a>>,
+    (rgba, w, h): &Screen,
+) -> Result<()> {
+    if layer.as_ref().is_none_or(|t| {
+        let q = t.query();
+        (q.width, q.height) != (*w, *h)
+    }) {
+        *layer = Some(creator.create_texture_streaming(PixelFormat::RGBA32, *w, *h)?);
+    }
+    layer
+        .as_mut()
+        .unwrap()
+        .update(None, rgba, *w as usize * 4)?;
+    Ok(())
+}

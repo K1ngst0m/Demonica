@@ -1,0 +1,212 @@
+use crate::campaign::Campaign;
+use crate::ds::art::Art;
+use mido::Result;
+use std::{collections::BTreeSet, env, path::PathBuf};
+
+const HELP: &str = "Demonica · Strange Journey Redux (USA)
+  --game PATH        Decrypted AJ9E .3ds, .cci or .cia
+  --data PATH        Campaign profile (includes user saves)
+  --campaign NAME    redux (default) or classic-preview (partial DS rules only)
+  --ds PATH          Read-only USA BMTE .nds required for DS features
+  --art NAME         redux (default) or ds (selected portraits and icons, Vulkan)
+                     F8 / left stick click swaps with --ds during play
+  --verify           Verify the game and exit without writing
+  --prepare          Set up this profile for RecompLauncher
+  --resolution 1..4  Internal rendering scale (default 2)
+  --textures PATH    Optional replacement textures (F7 toggles)
+  --fullscreen       Open fullscreen
+  --layout NAME      immersive, navigation or visor
+                     M / RT expands the map
+                     Tab / LT peeks at touch, F10 quits
+  --console          Reference view of both unmodified screens
+  --headless         Run a fixed number of frames without SDL
+  --frames N         Stop after guest tick N
+  --raw-replay PATH  Replay raw HID input
+  --take-over N      Start live play on tick N after fast replay from boot
+  --record PATH      Record raw HID input to a new file
+  --dump N,N,...     Save selected frames as PNG in data/captures
+  --dump-lcd         Also keep source LCDs with headless snapshots
+  --video-out FILE   Export a silent lossless MKV via ffmpeg (headless replay)
+  --video-start N    First frame to export (inclusive)
+  --trace            Write trace.tsv and hash the audio stream";
+
+#[derive(Debug, Default)]
+pub struct Options {
+    pub campaign: Campaign,
+    pub art: Art,
+    pub ds: Option<PathBuf>,
+    pub layout: crate::field::Style,
+    pub video: Option<PathBuf>,
+    pub video_start: u64,
+    pub take_over: Option<u64>,
+    pub game: Option<PathBuf>,
+    pub data: Option<PathBuf>,
+    pub resolution: u32,
+    pub console: bool,
+    pub verify: bool,
+    pub prepare: bool,
+    pub trace: bool,
+    pub headless: bool,
+    pub fullscreen: bool,
+    pub replay: Option<PathBuf>,
+    pub record: Option<PathBuf>,
+    pub textures: Option<PathBuf>,
+    pub frames: u64,
+    pub dump_lcd: bool,
+    pub dump: BTreeSet<u64>,
+}
+impl Options {
+    pub fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Option<Self>> {
+        let mut args = args.into_iter();
+        let mut o = Self {
+            resolution: 2,
+            frames: u64::MAX,
+            ..Self::default()
+        };
+        while let Some(arg) = args.next() {
+            let text = arg.to_str().ok_or("Invalid option")?;
+            let (key, val) = text
+                .split_once('=')
+                .map_or((text, None), |(k, v)| (k, Some(v)));
+            let mut value = || -> Result<std::ffi::OsString> {
+                val.map(Into::into)
+                    .or_else(|| args.next())
+                    .filter(|x| !x.is_empty() && !x.to_string_lossy().starts_with("--"))
+                    .ok_or_else(|| format!("Missing value for {key}").into())
+            };
+            match key {
+                "--layout" => o.layout = value()?.to_string_lossy().parse()?,
+                "--video-out" => o.video = Some(value()?.into()),
+                "--video-start" => o.video_start = value()?.to_string_lossy().parse()?,
+                "--campaign" => o.campaign = value()?.to_string_lossy().parse()?,
+                "--art" => o.art = value()?.to_string_lossy().parse()?,
+                "--ds" => o.ds = Some(value()?.into()),
+                "--game" => o.game = Some(value()?.into()),
+                "--data" => o.data = Some(value()?.into()),
+                "--textures" => o.textures = Some(value()?.into()),
+                "--raw-replay" => o.replay = Some(value()?.into()),
+                "--take-over" => o.take_over = Some(value()?.to_string_lossy().parse()?),
+                "--record" => o.record = Some(value()?.into()),
+                "--frames" => o.frames = value()?.to_string_lossy().parse()?,
+                "--resolution" => o.resolution = value()?.to_string_lossy().parse()?,
+                "--dump" => {
+                    o.dump = value()?
+                        .to_string_lossy()
+                        .split(',')
+                        .map(str::parse)
+                        .collect::<std::result::Result<_, _>>()?
+                }
+                _ if val.is_some() => return Err(format!("Unexpected argument to {key}").into()),
+                "--verify" => o.verify = true,
+                "--prepare" => o.prepare = true,
+                "--headless" => o.headless = true,
+                "--dump-lcd" => o.dump_lcd = true,
+                "--fullscreen" => o.fullscreen = true,
+                "--console" => o.console = true,
+                "--trace" => o.trace = true,
+                "--help" | "-h" => {
+                    println!("{HELP}");
+                    return Ok(None);
+                }
+                _ => return Err(format!("Unknown option {key}. See --help").into()),
+            }
+        }
+        if !(1..=4).contains(&o.resolution) {
+            return Err("Use --resolution 1..4".into());
+        }
+        if (o.headless && o.frames == u64::MAX) || o.frames == 0 {
+            return Err("Specify a positive --frames count for headless runs".into());
+        }
+        if o.dump.iter().any(|&f| f == 0 || f > o.frames) {
+            return Err("Capture outside the requested frame range".into());
+        }
+        if o.take_over
+            .is_some_and(|f| f == 0 || f > o.frames || o.headless || o.replay.is_none())
+        {
+            return Err("--take-over requires a desktop replay and valid tick".into());
+        }
+        if o.record.is_some() && (o.headless || (o.replay.is_some() && o.take_over.is_none())) {
+            return Err("--record requires live input".into());
+        }
+        if o.video.is_some() && (!o.headless || o.replay.is_none() || o.video_start > o.frames)
+            || (o.video.is_none() && o.video_start > 0)
+        {
+            return Err("Video output needs a headless replay and valid frame range".into());
+        }
+        if o.art == Art::Ds && o.ds.is_none() {
+            return Err(
+                "DS portraits require your USA copy of Strange Journey via --ds PATH".into(),
+            );
+        }
+        if o.console && (o.textures.is_some() || o.art == Art::Ds) {
+            return Err("--console uses original textures".into());
+        }
+        if o.campaign == Campaign::ClassicPreview && o.ds.is_none() {
+            return Err("Classic preview requires your own USA Strange Journey --ds PATH".into());
+        }
+        if o.prepare && o.verify {
+            return Err("Choose --verify or --prepare".into());
+        }
+        Ok(Some(o))
+    }
+    pub fn data(&self) -> Result<PathBuf> {
+        let path = |k: &str| env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+        if let Some(p) = self.data.clone().or_else(|| path("RECOMPLAUNCHER_DATA")) {
+            return Ok(p);
+        }
+        let base = if cfg!(windows) {
+            path("APPDATA").or_else(|| path("LOCALAPPDATA"))
+        } else {
+            path("XDG_DATA_HOME")
+                .filter(|p| p.is_absolute())
+                .or_else(|| path("HOME").map(|h| h.join(".local/share")))
+        };
+        Ok(base
+            .ok_or("Specify --data")?
+            .join("demonica")
+            .join(self.campaign.id()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn invalid_jobs_do_not_open_a_profile() {
+        for bad in [
+            "--art ds",
+            "--art ds --ds x --console",
+            "--art other",
+            "--campaign classic",
+            "--campaign classic-preview",
+            "--campaign unknown --ds x",
+            "--frames 0",
+            "--headless",
+            "--data --game a",
+            "--resolution 5",
+            "--dump 2 --frames 1",
+            "--record a --raw-replay b",
+            "--console --textures abc",
+            "--prepare --verify",
+            "--take-over 2",
+            "--take-over 21 --frames 20 --raw-replay a",
+            "--video-out a",
+            "--video-start 3",
+        ] {
+            assert!(
+                Options::parse(bad.split_whitespace().map(Into::into)).is_err(),
+                "{bad}"
+            );
+        }
+    }
+    #[test]
+    fn accepts_launcher_arguments() {
+        let v = Options::parse(
+            ["--prepare", "--game=/my game.3ds", "--data", "save here"].map(Into::into),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(v.game, Some(PathBuf::from("/my game.3ds")));
+        assert_eq!(v.data().unwrap(), PathBuf::from("save here"));
+    }
+}

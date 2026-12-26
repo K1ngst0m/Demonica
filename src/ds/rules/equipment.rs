@@ -1,0 +1,91 @@
+//! Reuse Redux item IDs, animations, recipes and prices. Each equipment
+//! class has room for 50 items on DS and 64 in Redux, with a new 32-byte
+//! animation name before the original 80-byte record.
+use super::{events::verify, records, Result};
+
+pub(super) const TABLE: &str = "Item/ItemTable.tbb";
+
+pub(super) fn translate(ds: &[u8], mut game: Vec<u8>) -> Result<Vec<u8>> {
+    verify(
+        ds,
+        "993ab26ee86429d286955089d4456f8a84b7f5cefbe0ea4a6d79e358b4505236",
+    )?;
+    verify(
+        &game,
+        "10e4305654fb8794b95d365e3d545ab4a53d40f49a510c56f672fddac437d3f6",
+    )?;
+    let old = records(ds, 2, 80, 200 * 80)?;
+    let new = records(&game, 2, 112, 256 * 112)?;
+
+    // Only matching, named weapons with changed parameters. In particular
+    // DS slot 9 was unused and became Benny's Knife. Slot 47 changed name.
+    let swords = [
+        1, 3, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 24, 25, 26, 28, 30,
+        31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 46, 48, 49,
+    ];
+    let vests = [1, 11, 15, 21, 27, 45, 46];
+    for (class, slots) in [(0usize, swords.as_slice()), (2, vests.as_slice())] {
+        for &slot in slots {
+            let i = class * 50 + slot;
+            let j = class * 64 + slot;
+            let src = &ds[old + i * 80..][..80];
+            let dst = &mut game[new + j * 112 + 32..][..80];
+            if src[..2] != (211 + i as u16).to_le_bytes()
+                || dst[..2] != (259 + j as u16).to_le_bytes()
+                || src[2..4] != [3 + class as u8, class as u8]
+                || dst[2..4] != src[2..4]
+            {
+                return Err("Unexpected equipment class or ID".into());
+            }
+            if class == 0 {
+                dst[4] = src[4]; // weapon strength
+                dst[14] = src[14]; // per-hit power
+            } else {
+                dst[5..7].copy_from_slice(&src[5..7]); // defence
+                dst[28..40].copy_from_slice(&src[28..40]); // elemental affinities
+            }
+            // Bytes 70..72 are edition-specific references.
+            if src[2..70] != dst[2..70] || src[72..] != dst[72..] {
+                return Err("Incompatible equipment parameters".into());
+            }
+        }
+    }
+    Ok(game)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ds::{romfs, Cartridge};
+    use std::path::Path;
+    use zakuro_fs::Title;
+
+    #[test]
+    #[ignore = "requires the player's BMTE and AJ9E cartridges"]
+    fn translated_equipment_keeps_new_items_and_recipes_intact() -> Result<()> {
+        let ds = Cartridge::open(Path::new(
+            &std::env::var_os("DEMONICA_TEST_DS").ok_or("Missing DS test image")?,
+        ))?;
+        let title = Title::load(Path::new(
+            &std::env::var_os("DEMONICA_TEST_REDUX").ok_or("Missing Redux test image")?,
+        ))?;
+        let base = romfs(&title, TABLE)?;
+        let old = ds.packed("Data/Item/ItemTable.cmp")?;
+        let result = translate(&old, base.to_vec())?;
+        verify(
+            &result,
+            "c22372df284a321c064e5c23a4885a4f5bfe1064fb5d9c8321fae912453cbad3",
+        )?;
+        assert_eq!(base.iter().zip(&result).filter(|(a, b)| a != b).count(), 94);
+        let start = records(base, 2, 112, 256 * 112)?;
+        let heat = start + 112 + 32;
+        assert_eq!((result[heat + 4], result[heat + 14]), (23, 100));
+        assert_eq!(result[heat + 72..heat + 76], 860u32.to_le_bytes());
+        for slot in [0, 9, 45, 47, 64, 128, 130, 192] {
+            let a = start + slot * 112;
+            assert_eq!(base[a..a + 112], result[a..a + 112]);
+        }
+        assert!(translate(&old, result).is_err());
+        Ok(())
+    }
+}

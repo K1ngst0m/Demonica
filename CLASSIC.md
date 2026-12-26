@@ -1,0 +1,42 @@
+# Classic preview
+
+Demonica runs the US edition of Strange Journey Redux. The experimental campaign reads selected rules and artwork from a second US cartridge image. The original DS game, DS saves and the complete DS ruleset are outside the current preview.
+
+Use your own decrypted US Redux game and an untrimmed 128 MiB US Strange Journey dump (BMTE). Replace the example paths with local files.
+
+```sh
+demonica --game redux.3ds --ds strange-journey.nds --verify
+demonica --game redux.3ds --campaign classic-preview --ds strange-journey.nds --data preview
+```
+
+## Keeping progress separate
+
+A normal launch defaults to Redux. The default data directory has a separate subdirectory for each campaign. If you supply `--data` or a launcher supplies a profile, give Classic preview its own directory. Back up the complete profile, including hidden files. A portable copy of the `user` directory must include its hidden campaign marker.
+
+Demonica rejects a mismatched profile. Unmarked legacy saves count as Redux. Leave the marker in place and reopen a save with the original campaign. There is no save conversion. Experimental rules may change as more behavior is verified.
+
+## Switching artwork
+
+Supply `--ds` with either campaign and press **F8** or **click the left stick** during play. Start with `--art ds` to see DS portraits immediately. The switch lasts for this session and leaves the save untouched. For instance, keep an existing Redux profile with its original gameplay and start with DS art using
+
+```sh
+demonica --game redux.3ds --ds strange-journey.nds --art ds --data my-redux-profile
+```
+
+This feature requires Vulkan. It covers selected poses of Gore, Jimenez, Zelenin, Lucifer, Mastema and Bugaboo. DS has a single expression for each replaced pose. The switch also covers 291 small demon icons, including the party strip while exploring and the reserve list. These keep their original 32×16 frames. Large status illustrations and the close-ups cut from them still use Redux art. Other characters, costumes and scenes retain their Redux appearance. The original dialogue timing, language and controls remain in effect. The reference display (`--console`) uses original textures. Toggle a user texture pack separately with F7 or a right stick click. If it replaces the same portrait, the renderer can keep showing the first picture after a live switch. To see the DS version reliably in that case, start without the overlapping pack.
+
+## What changes in this preview
+
+- The two Orias encounters, Gore's part in the first encounter and the scripted Bifrons encounter use selected DS base stats.
+- The preview imports selected parameters of 55 skills. Fourteen have different MP costs, including Ice Breath (19 MP) and Megido (20 MP). The remaining differences are in battle parameters such as spell power. Only a subset has been checked during combat.
+- Ares, Morax, Mithras (Lv25), Horkos, Asura, Ouroboros, Tiamat, Maya and Mastema use their DS innate skill lists. Loading an earlier preview can refresh their default Compendium skills when you next save.
+- The preview reads eight physical and elemental affinities for 23 matching party and battle records. This includes Dis, Erthys, Maya and the four Riders. The Erthys fusion preview and saved status page now show no wind weakness. The damage multiplier and weakness marker can change independently. Individual encounters still need testing.
+- New parties start with 8 demon slots. The Bootes and Carina briefings raise the limit to 10 and 12. Earlier preview saves keep any larger capacity they already earned.
+- The preview reads strength and power for 41 swords, plus defense or affinity changes for 7 vests. Heat Knife has 23 power at the original price of 860. Redux item numbers, recipes and animations stay in use. Guns, accessories and unmatched equipment still use Redux parameters.
+- Morax special fusion uses Oni, Melchom and Itsumade. Morax starts with Bobasma, Rampage and Counter. Inheritance and Source selection still use Redux.
+- The Demon Co-Op and Records tutorials use DS trigger locations. After both Bootes beacons the party can return to the ship without the Redux ambush.
+- The two optional first- and second-floor treatments in Delphinus use the original crew appearance and expire at the rescue debriefing. Treat these crew members before rescuing Jimenez to receive both rewards. The party returns directly to the command room after the rescue. The subsequent meeting with Gore retains his choices and scripted battle.
+- The Fornax briefing ends without the extra trip to the deck for an 18-slot upgrade. A separate conversation about Alex is also disabled. Only the script data for these Fornax changes has been checked so far.
+- On Neutral, the Bootes warhead and the second Cosmic Egg are both awarded after winning the fight on 7F. The three Horologium doors use experimental continuations for Chaos, Law and Neutral. They have passed script comparisons. The final battles, endings and clear saves still need testing in play.
+
+The rest of the game still has Redux behavior, including difficulty settings, added features and later story branches. The full main story and endings remain unverified. A mod that replaces translated files or the checked encounter and event dependencies can prevent startup. Disable the conflicting mod in this profile. Cheats can change battle and story outcomes.

@@ -1,0 +1,847 @@
+//! Reflow native command, dossier and list artwork. Each interactive region
+//! retains the matching coordinates on the guest's touch LCD.
+use super::*;
+
+const FIELD_SAVE: [u8; 3] = [171, 105, 0];
+#[derive(Clone, Copy, Debug)]
+pub struct FileList {
+    pub focus: Option<u16>,
+    pub scroll: bool,
+    pub keys: [bool; 3],
+}
+#[derive(Default, Clone, Copy, Debug)]
+pub struct CommandGrid {
+    pub focus: u8,
+    pub enabled: u8,
+}
+impl CommandGrid {
+    pub fn at(self, x: u16, y: u16) -> Option<u8> {
+        let (x, y) = (x.checked_sub(5)?, y.checked_sub(102)?);
+        if x >= 312 || y >= 84 || x % 78 >= 75 || y % 42 >= 40 {
+            return None;
+        }
+        let i = (y / 42 * 4 + x / 78) as u8;
+        (self.enabled & (1 << i) != 0).then_some(i)
+    }
+}
+
+impl Grid<'_> {
+    fn advancing(&self) -> bool {
+        // When a message owns the menu, the game replaces Back and
+        // Confirm with a blank and Next. This lasts across the gaps between
+        // two lines, even when the lower screen retains the previous list.
+        let ink = |x: usize| {
+            (222..234)
+                .map(|y| {
+                    (x + 16..x + 45)
+                        .filter(|&u| self.rgb(u, y)[0] < 100)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        ink(212) < 43 && ink(159) > 50 && (50..112).contains(&ink(265))
+    }
+    fn password_rows(&self) -> Option<usize> {
+        // Compendium has seven writable password slots. Keep one empty
+        // destination after the last record and always keep the cursor,
+        // even when it moves further down through the unused slots.
+        if !self.tag(43) {
+            return None;
+        }
+        let last = (0..7).rev().find(|row| {
+            let y = 62 + row * 18;
+            (y..y + 14).any(|j| {
+                (105..289).step_by(2).any(|x| {
+                    let [r, g, b] = self.rgb(x, j);
+                    b < 90 || g > 186 || r > 205
+                })
+            })
+        });
+        Some(last.map_or(1, |n| (n + 2).min(7)))
+    }
+    pub(super) fn occupied(&self, i: usize) -> bool {
+        // A nameplate has a black band interrupted by the character's name.
+        let x = 80 * i;
+        (x + 4..x + 76).filter(|&u| self.rgb(u, 17)[2] < 89).count() > 25
+    }
+    fn commands(&self) -> Option<CommandGrid> {
+        // The cyan fill indicates focus. The saturated blue body separates
+        // selectable controls from grey ones, blank cells and stock icons.
+        let mut buttons = CommandGrid::default();
+        let mut focus = None;
+        for i in 0..8 {
+            let (x, y) = (5 + i % 4 * 78, 102 + i / 4 * 42);
+            let (mut blue, mut cyan) = (0, 0);
+            for j in (y + 8..y + 34).step_by(3) {
+                for u in (x + 6..x + 71).step_by(3) {
+                    let [r, g, b] = self.rgb(u, j);
+                    blue += usize::from(b > 235);
+                    cyan += usize::from(g > 180 && r < 145 && b >= 205);
+                }
+            }
+            if blue > 40 {
+                buttons.enabled |= 1 << i;
+            }
+            if cyan > 55 && focus.replace(i as u8).is_some() {
+                return None;
+            }
+        }
+        buttons.focus = focus?;
+        (buttons.enabled & (1 << buttons.focus) != 0).then_some(buttons)
+    }
+    pub(super) fn seam(&self) -> bool {
+        let [r, g, b] = self.rgb(0, 10);
+        b > 135 && r > 30 && g > 75 && b > g
+    }
+    pub(super) fn roster(&self) -> bool {
+        // Frame corners on both sides of the first portrait. The border tint
+        // changes for an acting, targeted or unavailable party member.
+        [2, 78].into_iter().any(|x| {
+            [14, 93].into_iter().all(|y| {
+                let [r, g, b] = self.rgb(x, y);
+                g > 127 && (b > 213 || r > 120)
+            })
+        }) && (0..4).any(|n| self.count(10 + n * 80..73 + n * 80, 26..90) > 100)
+    }
+    fn reserve_rows(&self) -> usize {
+        // A summoned member also appears as a dimmed duplicate in stock.
+        // The two-row stock grid uses 100-pixel cells. Keep the whole grid
+        // whenever a candidate is present, including the scroll thumb.
+        for row in (0..2).rev() {
+            for col in 0..3 {
+                let (x, y) = (col * 101, 104 + row * 41);
+                // The SUMMONED overlay crosses the portrait. Its tint
+                // varies with the character, artwork and page transition.
+                // Only reserves have the MP bar's two dark borders eight
+                // pixels apart. Sample left of the portrait in each cell.
+                let light = |u, v| self.rgb(u, v).into_iter().map(u16::from).sum::<u16>();
+                let meter = (y + 23..=y + 27).any(|v| {
+                    (x + 26..x + 59)
+                        .filter(|&u| {
+                            let edge = light(u, v).max(light(u, v + 8));
+                            (1..8).any(|dy| light(u, v + dy) > edge + 128)
+                        })
+                        .take(22)
+                        .count()
+                        == 22
+                });
+                if meter {
+                    return row + 1;
+                }
+            }
+        }
+        0
+    }
+    fn file_scroll(&self) -> bool {
+        // The single centred field slot has no scroll bar.
+        [28, 182].into_iter().all(|y| self.rgb(312, y) == [255; 3])
+    }
+    fn file_key(&self, x: usize) -> bool {
+        // Look for ink above and below the dashes on unavailable keys.
+        self.bright(x + 15, 222)
+            && [226, 227, 233, 234]
+                .into_iter()
+                .any(|y| (x + 18..x + 48).step_by(2).any(|i| self.rgb(i, y)[1] < 120))
+    }
+    fn file(&self) -> bool {
+        // LOAD has a gold field save above the numbered files. Its dim
+        // version also occurs under a modal, where the seam is dim too.
+        let row = self.rgb(19, 18);
+        matches!(row, [36, 76, 128] | [72, 152, 255])
+            || (self.seam() && matches!(row, FIELD_SAVE | [86, 53, 0]))
+            // NO DATA has no coloured badge. Its storage tag and both
+            // scroll arrows survive even on a page of three empty slots.
+            || (self.seam() && self.file_scroll() && self.rgb(289, 18) == [0, 255, 255])
+            || (self.seam()
+                && (70..76).any(|y| {
+                    [7, 28, 70, 211, 280]
+                        .into_iter()
+                        .all(|x| self.rgb(x, y)[1] > 134)
+                })
+                && self.rgb(19, 18)[0] < 10
+                && self.count(30..290, 22..59) < 30)
+    }
+    fn selected_file(&self) -> Option<usize> {
+        // The slot border pulses even with a stationary cursor. Prefer
+        // the lit badge and retain the border fallback for empty slots.
+        let rows = [14, 72, 130];
+        rows.into_iter()
+            .find(|&y| matches!(self.rgb(19, y + 4), FIELD_SAVE | [72, 152, 255]))
+            .or_else(|| {
+                rows.into_iter()
+                    .find(|&y| self.rgb(3, y + 28)[0] > self.rgb(2, y + 28)[0].saturating_add(3))
+            })
+    }
+    fn end(&self) -> usize {
+        // Whole rows only, including their slanted ends. In particular, do
+        // not promote a short list into a dossier just because a key pulses.
+        (15..187)
+            .rev()
+            .find(|&y| {
+                (5..305).step_by(3).any(|x| {
+                    let [r, g, b] = self.rgb(x, y);
+                    r > 56 || (g > 133 && b > 185)
+                })
+            })
+            .unwrap_or(14)
+    }
+    pub(super) fn idle(&self) -> bool {
+        (1..187).step_by(3).all(|y| {
+            (1..319).step_by(4).all(|x| {
+                let [r, g, _] = self.rgb(x, y);
+                r < 56 && g < 130
+            })
+        })
+    }
+}
+impl Layout {
+    fn background(&mut self, source: Rect) {
+        self.add(true, source, 0., 0., 1.);
+        let p = self.parts.last_mut().unwrap();
+        p.dest = TOP;
+        p.active = false;
+    }
+    pub(super) fn console_back(&mut self) {
+        // Use the left padding of the game's own translucent help field.
+        self.background([6., 190., 4., 25.]);
+    }
+    pub(super) fn start(&mut self) {
+        self.page = "title";
+        self.add(false, TOP, 0., 0., 1.);
+        for i in 0..3 {
+            self.add(
+                true,
+                [82., 48. + i as f32 * 28., 156., 26.],
+                3. + i as f32 * 132.,
+                185.,
+                0.83,
+            );
+        }
+    }
+    pub(super) fn type_name(&mut self) {
+        self.page = "name";
+        self.background([7., 8., 3., 22.]);
+        self.add(false, [0., 71., 400., 39.], 40., 0., 0.8);
+        self.add(false, [0., 174., 400., 37.], 40., 31., 0.8);
+        self.add(true, [0., 40., 320., 178.], 40., 60., 1.);
+    }
+    // Use a narrow empty swatch from the live console for gutters. Never
+    // scale controls, text or an illustration non-uniformly.
+    fn fill(&mut self, dest: Rect) {
+        self.add(true, [6., 190., 3., 25.], 0., 0., 1.);
+        let p = self.parts.last_mut().unwrap();
+        p.dest = dest;
+        p.active = false;
+    }
+    fn members(&mut self, g: &Grid<'_>, x: f32, y: f32, width: f32, k: f32) {
+        let count = (0..4).filter(|&i| g.occupied(i)).count() as f32;
+        let mut left = x + width * 0.5 - 40. * count * k;
+        for i in 0..4 {
+            if g.occupied(i) {
+                self.add(true, [80. * i as f32, 12., 80., 84.], left, y, k);
+                left += 80. * k;
+            }
+        }
+    }
+    fn ship(&mut self, g: &Grid<'_>) {
+        self.fill([0., 50., 400., 190.]);
+        self.add(true, [0., 0., 320., 12.], 0., 50., 1.25);
+        self.members(g, 0., 65., 400., 60. / 84.);
+    }
+    fn deck(&mut self, g: &Grid<'_>, hud: Hud) {
+        self.page = "deck";
+        self.commands = g.commands();
+        self.add(false, TOP, 0., 0., 1.);
+        if !hud.stats {
+            // Keep the ship readout and current mission. Command positions
+            // follow D-pad order; disabled commands still have a place.
+            let two = self.commands.is_some_and(|c| c.enabled & 0xf0 != 0);
+            let h = if two { 86. } else { 45. };
+            self.ship(g);
+            let n = if two {
+                4
+            } else {
+                self.commands
+                    .map_or(4, |c| (8 - c.enabled.leading_zeros()).clamp(1, 4))
+            };
+            let w = n as f32 * 78.;
+            let k = if two { 1. } else { 1.19 };
+            self.add(true, [4., 100., w, h], 200. - w * k * 0.5, 124., k);
+            self.note(40., 124. + h * k, 1.);
+            return;
+        }
+        if let Some(c) = self.commands {
+            let rows = if c.enabled & 0xf0 != 0 { 86. } else { 45. };
+            let k = 0.70;
+            let n = if rows > 45. {
+                4
+            } else {
+                (8 - c.enabled.leading_zeros()).clamp(1, 4)
+            };
+            let w = 78. * n as f32;
+            self.add(true, [4., 100., w, rows], 399. - w * k, 239. - rows * k, k);
+        } else {
+            // Put the caster and targets next to the status of the current
+            // recipient. The depleted reserve entries remain selectable only
+            // through the guest, with their original scroll control.
+            if g.reserve_rows() == 0 {
+                let count = (0..4).filter(|&i| g.occupied(i)).count().max(1) as f32;
+                let k = (224. / (count * 80.)).min(1.);
+                let y = 218. - 84. * k;
+                self.members(g, 176., y, 224., k);
+                self.note(176., 218., 0.70);
+                return;
+            }
+            let k = 0.70;
+            let x = 400. - 320. * k;
+            self.fill([x, 240. - 218. * k, 320. * k, 218. * k]);
+            self.add(true, [0., 0., 320., 12.], x, 240. - 218. * k, k);
+            self.members(g, x, 240. - 206. * k, 320. * k, k);
+            self.add(true, [0., 96., 320., 92.], x, 240. - 122. * k, k);
+            self.note(x, 240. - 30. * k, k);
+        }
+    }
+    fn note(&mut self, x: f32, y: f32, k: f32) {
+        self.add(true, [0., 188., 320., 30.], x, y, k);
+        self.parts.last_mut().unwrap().active = false;
+    }
+    fn mission(&mut self, g: &Grid<'_>) {
+        self.page = "mission";
+        // Keep the full scrolling letter, stamp and scroll thumb on one
+        // plane. The right side of the client/offer header is the index.
+        self.add(false, TOP, 0., 0., 1.);
+        let h = (g.end() + 3).clamp(116, 188) as f32;
+        let k = (80. / h).min(0.68);
+        self.add(true, [0., 0., 320., h], 400. - 320. * k, 0., k);
+    }
+    fn files(&mut self) {
+        self.page = "files";
+        // The file browser owns the foreground, including the scrollbar.
+        self.add(false, TOP, 0., 0., 1.);
+        self.parts.last_mut().unwrap().alpha = 60;
+        // Include the instruction and the separate Delete, Back and Confirm
+        // buttons. A click on a slot only moves the cursor.
+        self.add(true, LOWER, 40., 0., 1.);
+    }
+    fn document(&mut self, g: &Grid<'_>, hud: Hud) {
+        self.page = "dossier";
+        self.add(false, TOP, 0., 0., 1.);
+        let profile = g.rgb(5, 189)[2] > 155 && g.rgb(10, 201)[2] > 120;
+        if hud.search && g.tag(14) {
+            if !hud.stats {
+                return;
+            }
+            // In Analyze, the light-blue stock block is often completely
+            // vacant. Keep both active rows low and clear of the creature.
+            let stock = (128..185).any(|y| {
+                (5..315).step_by(3).any(|x| {
+                    let [r, _, b] = g.rgb(x, y);
+                    b < 100 || r > 183
+                })
+            });
+            let h = if stock { 188. } else { 114. };
+            let k = if stock { 0.57 } else { 0.62 };
+            let x = 400. - 320. * k;
+            self.add(true, [0., 0., 320., h], x, 240. - (h + 30.) * k, k);
+            self.note(x, 240. - 30. * k, k);
+        } else if let Some(rows) = g.password_rows() {
+            let k = 0.68;
+            let x = 400. - 320. * k;
+            // With no registered demon there is no artwork behind these
+            // slots. Let the player see and pick any of the seven positions.
+            let h = if hud.stats {
+                (62. + rows as f32 * 18.).min(188.)
+            } else {
+                188.
+            };
+            let y = 240. - (h + 30.) * k;
+            self.add(true, [0., 0., 304., h], x, y, k);
+            self.add(true, [304., 0., 16., 188.], x + 304. * k, y, k);
+            self.parts.last_mut().unwrap().dest[3] = h * k;
+            if hud.stats {
+                self.note(x, 240. - 30. * k, k);
+            } else {
+                // Show the guest's empty-record message where the missing
+                // status would be. The list still owns the whole right side.
+                self.badge([0., 188., 175., 30.], 3., 114., 1.);
+            }
+        } else if hud.stats {
+            // Profile, base/custom list and Analyze share the large portrait
+            // and status plate. Only their right-hand data changes.
+            let k = 0.68;
+            let h = if profile { 218. } else { 188. };
+            self.add(true, [0., 0., 320., h], 400. - 320. * k, 240. - 218. * k, k);
+            if !profile {
+                self.note(400. - 320. * k, 240. - 30. * k, k);
+            }
+        } else if hud.search && g.tag(36) {
+            // The enemy modifiers end at y=118. The party occupies a
+            // separate row, with up to four slots between x=46 and 354.
+            self.add(false, [0., 123., 400., 20.], 0., 147., 1.);
+            self.parts.last_mut().unwrap().dest[3] = 93.;
+            self.add(false, [0., 147., 400., 11.], 0., 147., 0.56);
+            self.add(false, [44., 158., 312., 82.], 0., 154., 0.71);
+            self.add(true, [0., 0., 320., 188.], 224., 120., 0.55);
+            self.note(224., 223.4, 0.55);
+        } else {
+            self.add(true, [0., 0., 320., 218.], 40., 11., 1.);
+        }
+    }
+    pub(super) fn sheet(&mut self, g: &Grid<'_>, hud: Hud) {
+        if hud.level_up
+            || g.advancing()
+            || hud.stats && hud.dialogue && g.rgb(2, 14) != [72, 152, 255]
+        {
+            self.page = "message";
+            self.add(false, TOP, 0., 0., 1.);
+        } else if g.seam()
+            && !hud.search
+            && g.rgb(19, 18)[0] < 110
+            && (g.roster() || hud.stats && g.occupied(0) && g.count(10..73, 26..90) > 250)
+        {
+            self.deck(g, hud);
+        } else if g.file() {
+            self.files();
+        } else if hud.mission && g.rgb(2, 14)[0] > 80 {
+            self.mission(g);
+        } else {
+            let end = g.end();
+            // A retracting header keeps the previous category's help text.
+            // The thin blue rule only returns to y=10 with the new help.
+            // The compendium's magenta password tab also fades in after
+            // its heading; hidden rows must not count as filled slots.
+            let rule = g.rgb(5, 10);
+            let [r, green, b] = g.rgb(32, 48);
+            let fading = green < 48 && b > 110 && b < 220 && r > 55 && r < 145;
+            if hud.stats
+                && (rule == [72, 152, 255]
+                    || (hud.equipment && rule != [45, 95, 159] && rule != [23, 48, 80])
+                    || (end > 133 && fading && !hud.equipment))
+            {
+                self.add(false, TOP, 0., 0., 1.);
+                return;
+            }
+            let scroll = g.count(306..320, 25..185) > 22 && g.count(303..320, 120..180) > 8;
+            if end > 133 || scroll {
+                self.document(g, hud);
+            } else {
+                self.page = "list";
+                self.add(false, TOP, 0., 0., 1.);
+                let gear = g.rgb(2, 14) == [72, 152, 255];
+                let h = (end + 5).clamp(46, 137) as f32;
+                if hud.equipment && gear {
+                    // The blue line is the currently equipped comparison.
+                    // Keep the last signed delta at x207 in view.
+                    let k = 0.595;
+                    let x = 400. - 320. * k;
+                    if !hud.dialogue {
+                        let start = 240. - (h + 30.) * k;
+                        self.add(true, [0., 0., 320., h], x, start, k);
+                        self.note(x, start + h * k, k);
+                    }
+                } else if hud.skill_panel {
+                    // The lower inheritance rows include the names, source
+                    // portraits and costs. They replace the six repeated names.
+                    let x = 218.;
+                    let y = 80.;
+                    let caption = (400. - x) / 320.;
+                    self.add(true, [0., 0., 320., 12.], x, y, caption);
+                    // Leave the inherited skill mark and full MP column
+                    // intact. The middle of the name cell can be blank.
+                    let last = (150..224)
+                        .rev()
+                        .find(|&u| {
+                            (26..h as usize).any(|j| {
+                                let [r, green, b] = g.rgb(u, j);
+                                let [a, c, d] = g.rgb(224, j);
+                                r.abs_diff(a) > 60 || green.abs_diff(c) > 60 || b.abs_diff(d) > 60
+                            })
+                        })
+                        .map_or(150., |u| (u + 4).min(224) as f32);
+                    let scale = (182. / (last + 96.)).min(0.74);
+                    let table = (h - 12.).max(54. / scale);
+                    let top = y + caption * 12.;
+                    let gap = 182. / scale - 96.;
+                    self.add(true, [0., 12., gap, table], x, top, scale);
+                    self.add(
+                        true,
+                        [224., 12., 96., table],
+                        400. - 96. * scale,
+                        top,
+                        scale,
+                    );
+                    self.note(x, top + table * scale, caption);
+                } else if hud.stats {
+                    let k = 0.70_f32;
+                    let k = if hud.equipment {
+                        k.min(89. / (h + 30.))
+                    } else {
+                        k
+                    };
+                    let y = 240. - (h + 30.) * k;
+
+                    self.add(true, [0., 0., 320., h], 400. - 320. * k, y, k);
+                    self.note(400. - 320. * k, 240. - k * 30., k);
+                } else if hud.dialogue && h > 80. {
+                    // Use the cabinet to Irving's left. Cut only the clear
+                    // part of the name column. Both quantity arrows and the
+                    // cost continue to map into the original right column.
+                    let gap = (134..184).all(|u| {
+                        (26..h as usize).all(|j| {
+                            let [r, green, b] = g.rgb(u, j);
+                            let [a, c, d] = g.rgb(184, j);
+                            r.abs_diff(a) < 50 && green.abs_diff(c) < 50 && b.abs_diff(d) < 50
+                        })
+                    });
+                    let start = if gap { 184. } else { 134. };
+                    let k = 143. / (454. - start);
+                    let y = 136. - (h - 12.) * k;
+                    let offset = start - 134.;
+                    self.add(true, [offset, 0., 320. - offset, 12.], 0., y - 12. * k, k);
+                    self.add(true, [0., 12., 134., h - 12.], 0., y, k);
+                    self.add(true, [start, 12., 320. - start, h - 12.], 134. * k, y, k);
+                    self.note(0., 136., 0.65);
+                } else {
+                    // The two lab staff are directly below the money strip.
+                    // Put the goods at counter height, clear of their faces.
+                    let base = if hud.dialogue { 154. } else { 236. };
+                    let k = ((base - 85.) / (h + 30.)).min(0.75);
+                    self.add(
+                        true,
+                        [0., 0., 320., h],
+                        200. - 160. * k,
+                        base - (h + 30.) * k,
+                        k,
+                    );
+                    self.note(200. - 160. * k, base - 30. * k, k);
+                }
+            }
+        }
+    }
+    pub(super) fn parents(&mut self, g: &Grid<'_>) {
+        self.page = "fusion-list";
+        self.add(false, TOP, 0., 0., 1.);
+        let result = g.count(305..320, 19..187) > 18;
+        let x = 209.;
+        let k = 191. / 320.;
+        let h = if result {
+            75.
+        } else {
+            let last = (16..187)
+                .rev()
+                .find(|&j| (0..298).filter(|&i| g.rgb(i, j)[2] < 48).count() > 10)
+                .unwrap_or(60);
+            (last + 3).clamp(64, 187) as f32
+        };
+        let y = 207. - h * k;
+        let more = result && ((18..47).chain(114..185)).any(|v| g.count(4..300, v..v + 1) > 8);
+        if more || h > 80. {
+            // Additional results or parent rows must stay navigable.
+            self.add(true, [0., 0., 320., 188.], x, 207. - 188. * k, k);
+        } else if result {
+            self.add(true, [0., 0., 320., 12.], x, y, k);
+            self.add(true, [0., 48., 304., 63.], x, y + 12. * k, k);
+            self.add(true, [304., 14., 16., 174.], x + 304. * k, y + 12. * k, k);
+            self.parts.last_mut().unwrap().dest[3] = 63. * k;
+        } else {
+            self.add(true, [0., 0., 320., h], x, y, k);
+        }
+    }
+    pub(super) fn program(&mut self, g: &Grid<'_>) {
+        self.page = "fusion";
+        self.add(false, TOP, 0., 0., 1.);
+        let parents = g.count(125..275, 118..215) > 300;
+        if parents {
+            for n in [0., 1.] {
+                self.add(
+                    true,
+                    [118. + 80. * n, 13., 80., 205.],
+                    3. + 332. * n,
+                    42.,
+                    0.77,
+                );
+            }
+        } else {
+            self.add(true, [0., 0., 118., 218.], 0., 37., 0.62);
+            self.parts.last_mut().unwrap().alpha = 198;
+        }
+    }
+    pub(super) fn notice(&mut self, g: &Grid<'_>) {
+        self.add(false, TOP, 0., 0., 1.);
+        let [r, b, c] = g.rgb(0, 0);
+        if r == b && r == c && r > 50 {
+            self.page = "splash";
+            self.parts.clear();
+            self.add(false, TOP, 0., 54., 0.55);
+            self.add(true, LOWER, 220., 52.5, 0.5625);
+            return;
+        }
+        if g.count(30..285, 0..48) > 10
+            && g.count(4..70, 0..52) < 8
+            && g.count(260..318, 0..52) < 8
+            && g.count(75..120, 18..44) > 9
+        {
+            self.page = "destination";
+            self.add(true, [0., 0., 320., 49.], 16., 39., 0.57);
+            self.add(true, [0., 188., 320., 30.], 0., 213., 0.9);
+        } else if g.rgb(8, 116)[2] < 65
+            && g.rgb(311, 116)[2] < 65
+            && (105..132).any(|y| {
+                (45..278)
+                    .step_by(3)
+                    .filter(|&x| g.rgb(x, y)[1] > 136)
+                    .count()
+                    > 5
+            })
+        {
+            self.page = "notice";
+            self.add(true, [0., 103., 320., 34.], 40., 103., 1.);
+            self.parts.last_mut().unwrap().active = false;
+        }
+    }
+}
+
+// Carry only information still needed by the next decision. A camera
+// transition must never inherit a previous page's viewport or touch map.
+#[derive(Default)]
+pub struct PageFlow {
+    deck: bool,
+    orders: super::orders::Orders,
+    reward: bool,
+    file: Option<(Screen, usize, u64)>,
+}
+impl PageFlow {
+    pub fn advance(&mut self, plan: &mut Layout, bottom: &Screen, frame: u64, hud: Hud) {
+        let grid = Grid(bottom);
+        // The reward labels disappear between two party members. Do not
+        // promote the carried skill into a new, interactive menu.
+        if plan.page == "analysis" || hud.level_up {
+            self.reward = true;
+        } else if self.reward && matches!(plan.page, "list" | "dossier") && !hud.search {
+            plan.parts.clear();
+            plan.add(false, TOP, 0., 0., 1.);
+            plan.page = "message";
+        } else if !matches!(plan.page, "message") {
+            self.reward = false;
+        }
+        self.orders.advance(plan, &grid, frame, hud);
+        if self.file.as_ref().is_some_and(|(source, _, last)| {
+            frame > *last + 24 || source.1 != bottom.1 || source.2 != bottom.2
+        }) {
+            self.file = None;
+        }
+        let file_dialogue = self.file.is_some() && hud.mission && hud.dialogue;
+        // The white panel crosses the middle of the browser before the
+        // choices appear. Its edges briefly look like the ship's roster.
+        if file_dialogue && matches!(plan.page, "deck" | "dossier") {
+            plan.commands = None;
+            plan.parts.clear();
+            plan.files();
+        }
+        if self.deck && hud.mission && !hud.dialogue && plan.page == "scene" && grid.roster() {
+            plan.page = "deck-transition";
+            plan.ship(&grid);
+            for p in &mut plan.parts {
+                p.active = false;
+            }
+        }
+        self.deck = matches!(plan.page, "deck" | "deck-transition");
+        if plan.page == "files" {
+            // The modal sheet can cover the whole selected slot. Keep the
+            // actual highlighted file header, including a scrolled selection.
+            if hud.dialogue {
+                plan.file_list = None;
+                // Preserve the clean header before the overlay brightens
+                // the selected row. Covered slots must lose their hits.
+                for part in &mut plan.parts {
+                    part.active = false;
+                }
+            } else {
+                let selected = grid.selected_file();
+                if grid.seam() {
+                    plan.file_list = Some(FileList {
+                        focus: selected.map(|y| ((y - 14) / 58) as u16),
+                        scroll: grid.file_scroll(),
+                        keys: [159, 212, 265].map(|x| grid.file_key(x)),
+                    });
+                }
+                self.file = selected.map(|y| (bottom.clone(), y, frame));
+            }
+        } else if plan.page == "file-confirm" || (file_dialogue && plan.page == "choice") {
+            // A single centred FIELD SAVE has no visible first-row badge
+            // beneath the question. Use the last highlighted slot instead.
+            if let Some((source, y, last)) = self.file.as_mut() {
+                *last = frame;
+                if let Some(layer) = &mut plan.painted {
+                    plan.page = "file-confirm";
+                    let line = 4 * source.1 as usize * (source.2 as usize / 240);
+                    let data = Arc::make_mut(&mut layer.0);
+                    data[..line * 14].copy_from_slice(&source.0[*y * line..(*y + 14) * line]);
+                    plan.parts.retain(|p| !p.lower || p.source[1] != 14.);
+                    plan.add(true, [3., 0., 298., 14.], 51., 49., 1.);
+                    plan.parts.last_mut().unwrap().active = false;
+                }
+            }
+        } else if plan.page != "scene"
+            && plan.page != "dossier"
+            && !(plan.page == "choice" && plan.choices.is_none())
+        {
+            self.file = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lcd() -> Screen {
+        (Arc::new(vec![0u8; 320 * 240 * 4]), 320, 240)
+    }
+    fn pixel(s: &mut Screen, x: usize, y: usize, rgb: [u8; 3]) {
+        Arc::make_mut(&mut s.0)[(320 * y + x) * 4..][..3].copy_from_slice(&rgb);
+    }
+
+    #[test]
+    fn reserve_rows_follow_meters_when_portraits_change() {
+        let mut lcd = lcd();
+        for (x, y) in [(0, 104), (101, 104), (202, 145)] {
+            for j in 5..37 {
+                for i in 63..95 {
+                    pixel(
+                        &mut lcd,
+                        x + i,
+                        y + j,
+                        if j % 2 == 0 {
+                            [252, 252, 252]
+                        } else {
+                            [0, 0, 0]
+                        },
+                    );
+                }
+            }
+            // The ghost of a summoned member may still have a bright name.
+            for j in 22..30 {
+                for i in 28..42 {
+                    pixel(&mut lcd, x + i, y + j, [166, 184, 200]);
+                }
+            }
+        }
+        assert_eq!(Grid(&lcd).reserve_rows(), 0);
+        for (x, y, n) in [(101, 104, 1), (202, 145, 2)] {
+            for j in 26..=34 {
+                for i in 27..56 {
+                    let rgb = if matches!(j, 26 | 34) {
+                        [0; 3]
+                    } else {
+                        [40, 114, 57]
+                    };
+                    pixel(&mut lcd, x + i, y + j, rgb);
+                }
+            }
+            assert_eq!(Grid(&lcd).reserve_rows(), n);
+        }
+    }
+
+    #[test]
+    fn empty_files_keep_the_scroll_bar_and_live_buttons() {
+        let mut data = lcd();
+        pixel(&mut data, 0, 10, [45, 95, 159]);
+        pixel(&mut data, 289, 18, [0, 255, 255]);
+        pixel(&mut data, 312, 28, [255; 3]);
+        assert!(!Grid(&data).file());
+        pixel(&mut data, 312, 182, [255; 3]);
+        pixel(&mut data, 3, 158, [37, 100, 101]);
+        for x in [159, 212, 265] {
+            pixel(&mut data, x + 15, 222, [245; 3]);
+            for y in [226, 227, 233, 234] {
+                for i in 18..48 {
+                    pixel(&mut data, x + i, y, [255; 3]);
+                }
+            }
+        }
+        for x in [212, 265] {
+            pixel(&mut data, x + 22, 226, [30; 3]);
+        }
+        let hud = Hud::default();
+        let mut plan = Layout::new(&data, false, false, hud, false);
+        assert!(Grid(&data).file());
+        plan.parts.clear();
+        plan.files();
+        PageFlow::default().advance(&mut plan, &data, 1, hud);
+        let list = plan.file_list.unwrap();
+        assert!(list.scroll);
+        assert_eq!(list.focus, Some(2));
+        assert_eq!(list.keys, [false, true, true]);
+        assert_eq!(plan.touch(344., 186.), Some((304, 186)));
+        assert_eq!(plan.touch(352., 182.), Some((312, 182)));
+        assert_eq!(plan.touch(333., 229.), Some((293, 229)));
+        assert_eq!(plan.touch(360., 229.), None);
+    }
+
+    #[test]
+    fn load_tracks_the_lit_badge_above_and_below_the_field_save() {
+        let mut data = lcd();
+        pixel(&mut data, 0, 10, [45, 95, 159]);
+        pixel(&mut data, 19, 18, FIELD_SAVE);
+        assert!(Grid(&data).file());
+        assert_eq!(Grid(&data).selected_file(), Some(14));
+        pixel(&mut data, 19, 18, [86, 53, 0]);
+        for y in [72, 130] {
+            pixel(&mut data, 19, y + 4, [72, 152, 255]);
+            assert!(Grid(&data).file());
+            assert_eq!(Grid(&data).selected_file(), Some(y));
+            pixel(&mut data, 19, y + 4, [36, 76, 128]);
+        }
+        pixel(&mut data, 0, 10, [23, 48, 80]);
+        assert!(!Grid(&data).file());
+    }
+
+    #[test]
+    fn overwrite_keeps_only_the_recent_field_save_header_and_blocks_its_hits() {
+        let mut source = lcd();
+        pixel(&mut source, 19, 76, FIELD_SAVE);
+        pixel(&mut source, 121, 79, [150, 180, 250]);
+        let mut hud = Hud::default();
+        hud.mission = true;
+        let mut flow = PageFlow::default();
+        let mut files = Layout::new(&source, false, false, hud, false);
+        files.page = "files";
+        flow.advance(&mut files, &source, 20, hud);
+        hud.dialogue = true;
+        let mut fading = source.clone();
+        pixel(&mut fading, 19, 76, [193, 153, 88]);
+        pixel(&mut fading, 5, 72, [144, 255, 255]);
+        pixel(&mut fading, 5, 73, [138, 201, 242]);
+        files.add(true, LOWER, 40., 0., 1.);
+        flow.advance(&mut files, &fading, 24, hud);
+        assert_eq!(files.touch(80., 100.), None);
+        files.page = "deck";
+        files.commands = Some(CommandGrid {
+            focus: 0,
+            enabled: 1,
+        });
+        flow.advance(&mut files, &fading, 26, hud);
+        assert_eq!(files.page, "files");
+        assert!(files.commands.is_none());
+        assert_eq!(files.touch(80., 100.), None);
+        let bottom = lcd();
+        for (tick, visible) in [(33, true), (50, true), (80, false)] {
+            let mut modal = Layout::new(&bottom, false, false, hud, false);
+            modal.page = "choice";
+            modal.choices = Some(ChoiceRows {
+                first: 83,
+                focus: 103,
+                last: 103,
+            });
+            modal.painted = Some(bottom.clone());
+            flow.advance(&mut modal, &bottom, tick, hud);
+            assert_eq!(modal.page == "file-confirm", visible);
+            assert_eq!(
+                Grid(modal.surface(&bottom)).rgb(121, 7) == [150, 180, 250],
+                visible
+            );
+            assert_eq!(modal.touch(152., 55.), None);
+        }
+    }
+}
