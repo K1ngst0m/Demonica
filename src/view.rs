@@ -6,6 +6,7 @@ use zakuro_core::Screen;
 
 mod choices;
 mod combat;
+mod fusion;
 mod orders;
 mod partners;
 mod reserve;

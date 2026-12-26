@@ -1085,7 +1085,11 @@ impl Layout {
                 // the source list. Confirm is disabled on this tab.
                 self.page = "list";
                 self.add(false, TOP, 0., 0., 1.);
-                self.fusion_panel(137., g.strip_keys());
+                if hud.style == Style::Immersive {
+                    self.sources(g, g.strip_keys(), true);
+                } else {
+                    self.fusion_panel(137., g.strip_keys());
+                }
             } else if (end > 133 && review.is_none()) || scroll {
                 self.document(g, hud);
             } else {
@@ -1246,6 +1250,14 @@ impl Layout {
             } else {
                 &[ListColumn::Parent, ListColumn::Destination]
             });
+            if hud.style == Style::Immersive {
+                if source {
+                    self.sources(g, keys, false);
+                } else {
+                    self.inheritance(keys);
+                }
+                return;
+            }
             let h = if source {
                 (g.end() + 5).clamp(46, 188) as f32
             } else {
@@ -2234,24 +2246,45 @@ mod tests {
     }
 
     #[test]
-    fn source_retains_two_lines_beside_the_upper_skill_names() {
+    fn source_keeps_both_help_lines_and_the_last_stock_row() {
         let mut data = lcd();
         for x in [2, 154, 301] {
             pixel(&mut data, x, 16, [99, 109, 123]);
         }
         pixel(&mut data, 8, 185, [160, 188, 255]);
-        let hud = Hud::default();
+        let mut hud = Hud::default();
+        hud.style = Style::Immersive;
+        pixel(&mut data, 68, 222, [255; 3]);
         let mut plan = Layout::new(&data, false, false, hud, false);
         plan.parts.clear();
         plan.parents(&Grid(&data), hud);
-        assert_eq!(plan.parts[2].source, [0., 188., 320., 30.]);
-        assert_eq!(plan.touch(260., 180.), None);
-        assert_eq!(plan.touch(260., 188.), None);
+        let note = plan
+            .parts
+            .iter()
+            .find(|p| p.source == [0., 188., 320., 30.])
+            .unwrap();
+        assert_eq!(note.dest, [0., 210., 320., 30.]);
+        assert_eq!(plan.touch(260., 221.), None);
+        assert_eq!(plan.touch(381., 199.), None);
+        assert!(matches!(plan.touch(118., 40.), Some((69..=103, 224..=235))));
         assert!(matches!(
-            plan.touch(381., 199.),
-            Some((280..=310, 220..=239))
+            plan.touch(226., 205.),
+            Some((309..=316, 180..=185))
         ));
-        assert_eq!(plan.touch(381., 205.), None);
+    }
+
+    #[test]
+    fn inheritance_keeps_both_columns_and_reset_above_the_description() {
+        let screen = lcd();
+        let mut plan = Layout::new(&screen, false, false, Hud::default(), false);
+        plan.inheritance([false, false, true, true, true, true]);
+        let point = |x, y| plan.touch(x, y);
+        assert!(matches!(point(218., 165.), Some((0..=151, 110..=132))));
+        assert!(matches!(point(309., 147.), Some((154..=305, 93..=114))));
+        assert!(matches!(point(352., 200.), Some((154..=305, 165..=186))));
+        assert!(matches!(point(367., 104.), Some((175..=209, 224..=235))));
+        assert_eq!(point(275., 219.), None);
+        assert_eq!(point(368., 226.), None);
     }
 
     #[test]
