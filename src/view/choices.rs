@@ -207,10 +207,11 @@ impl Layout {
         let scale = (214. / w as f32).min(1.);
         let (x, cy, k) = if difficulty {
             self.page = "difficulty";
-            // Free the bottom of the explanation for the actual options.
+            // The Impossible lock warning and the Expert help both use
+            // the last line of the upper panel. Keep it above all four rows.
             self.parts.clear();
             self.console_back();
-            self.add(false, [0., 0., 400., 186.], 0., 0., 1.);
+            self.add(false, [0., 0., 400., 220.], 35., 0., 0.825);
             (142., 211., (56. / (high - low) as f32).min(0.72))
         } else if keyboard {
             (10., 143., 0.86)
@@ -293,4 +294,36 @@ fn withdrawal(g: &Grid<'_>) -> bool {
             .count()
             >= 3
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clear_data_keeps_difficulty_warning_above_last_choice() {
+        let mut lcd = vec![0; 320 * 240 * 4];
+        for y in 40..146 {
+            for x in 0..320 {
+                let i = (y * 320 + x) * 4;
+                if !(113..=133).contains(&y) {
+                    lcd[i..i + 3].fill(230);
+                }
+            }
+        }
+        for x in 115..140 {
+            let i = (210 * 320 + x) * 4;
+            lcd[i..i + 3].copy_from_slice(&[240, 130, 0]);
+        }
+        let lower = (Arc::new(lcd), 320, 240);
+        let page = Layout::new(&lower, false, false, Hud::default(), false);
+        assert_eq!(page.page, "difficulty");
+        let upper = page.parts.iter().find(|p| !p.lower).unwrap();
+        let rows = page.parts.iter().find(|p| p.active).unwrap();
+        assert!(upper.source[3] >= 220.);
+        assert!(upper.dest[1] + upper.dest[3] <= rows.dest[1]);
+        assert!(rows.dest[1] + rows.dest[3] <= 240.);
+        assert!(page.touch(145., 156.).is_none());
+        assert_eq!(page.choices.unwrap().focus, 123);
+    }
 }
