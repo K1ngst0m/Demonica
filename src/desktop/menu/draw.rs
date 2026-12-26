@@ -10,7 +10,7 @@ const Y: usize = 78;
 pub(super) fn first_row(visible: usize) -> usize {
     Y + (super::VISIBLE - visible) * STEP / 2
 }
-pub const STEP: usize = 44;
+pub const STEP: usize = 42;
 const WHITE: u32 = 0xf0f7ff;
 const BLUE: u32 = 0x64d9ff;
 const CYAN: u32 = 0x7dffed;
@@ -200,7 +200,7 @@ impl Paint {
         for (i, Line(k, v, later)) in rows.iter().enumerate() {
             let y = Y + i * STEP;
             let active = i == selected;
-            let slider = title == "SYSTEM CONFIG" && (1..=8).contains(&i);
+            let slider = title == "SYSTEM CONFIG" && super::ROWS[i].slider();
             if active {
                 for dy in 0usize..STEP - 1 {
                     let cut = 17usize.saturating_sub(dy);
@@ -211,10 +211,10 @@ impl Paint {
                     }
                 }
                 if let Some(panel) = self.window.take() {
-                    self.blit(&panel, 386, 131, 72, 12, 568, y + 3);
+                    self.blit(&panel, 386, 131, 72, 12, 568, y + 2);
                     self.window = Some(panel);
                 }
-                self.pointer(81, y + 11, true, CYAN);
+                self.pointer(81, y + 10, true, CYAN);
             } else {
                 self.rect(
                     72,
@@ -224,10 +224,10 @@ impl Paint {
                     if i % 2 == 0 { 0x15385c } else { 0x122f50 },
                 );
             }
-            self.text(111, y + 31, 685, k, 34., if active { GOLD } else { WHITE });
+            self.text(111, y + 30, 685, k, 34., if active { GOLD } else { WHITE });
             if slider {
-                self.pointer(823, y + 11, false, if active { CYAN } else { 0x548ac1 });
-                self.pointer(1086, y + 11, true, if active { CYAN } else { 0x548ac1 });
+                self.pointer(823, y + 10, false, if active { CYAN } else { 0x548ac1 });
+                self.pointer(1086, y + 10, true, if active { CYAN } else { 0x548ac1 });
             }
             let vx = if slider {
                 962 - self.fonts.width(v, 32.).min(230) / 2

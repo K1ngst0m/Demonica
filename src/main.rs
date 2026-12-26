@@ -1,3 +1,4 @@
+mod backups;
 mod boost;
 mod campaign;
 mod capture;
@@ -44,6 +45,9 @@ fn run() -> Result<()> {
     let Some(mut o) = Options::parse(args.iter().cloned())? else {
         return Ok(());
     };
+    if let Some(command) = &o.saves {
+        return command.run(&o.data()?, o.campaign);
+    }
     settings::apply(&mut o, &args)?;
     let Some(game) = setup::game(&o)? else {
         return Ok(());
@@ -59,9 +63,18 @@ fn run() -> Result<()> {
     }
     let _guard = o.campaign.session(&data)?;
     let _library = packs::lock(&o, &data)?;
+    // Keep the profile lock through the restart. Drop every guest archive and
+    // the desktop before Mido publishes the replacement user tree.
+    while let Some(restore) = play(&o, &game, &data)? {
+        restore.commit(&data)?;
+    }
+    Ok(())
+}
+
+fn play(o: &Options, game: &setup::Game, data: &Path) -> Result<Option<saves::Prepared>> {
     println!("campaign={}", o.campaign.id());
     if (o.replay.is_none() || o.take_over.is_some()) && !o.headless {
-        if let Some(id) = saves::backup(&data)? {
+        if let Some(id) = backups::backup(data)? {
             println!("backup={id}");
         }
     }
@@ -72,18 +85,18 @@ fn run() -> Result<()> {
             Some(ds::rules::mount(
                 game.ds.as_ref().ok_or("Missing --ds")?,
                 &game.path,
-                &data,
+                data,
             )?)
         }
     };
-    let mut art = ds::art::Artwork::open(&o, &game, &data)?;
+    let mut art = ds::art::Artwork::open(o, game, data)?;
     presenter::run_with_software(|renderer, startup| {
         let mut desktop = (!o.headless)
-            .then(|| Desktop::open(&o, renderer))
+            .then(|| Desktop::open(o, renderer))
             .transpose()?;
         let mut menu = desktop
             .as_ref()
-            .map(|_| desktop::menu::Menu::new(&o, game.ds.is_some()))
+            .map(|_| desktop::menu::Menu::new(o, game.ds.is_some()))
             .transpose()?;
         let device = desktop.as_ref().and_then(|d| d.shared.clone());
         startup.opened(device.is_some() && o.record.is_none());
@@ -95,14 +108,14 @@ fn run() -> Result<()> {
             o.campaign,
             o.boost,
             Config {
-                data_dir: Some(data.clone()),
+                data_dir: Some(data.to_path_buf()),
                 clock: Some(clock),
                 device,
                 hardware_renderer: renderer != presenter::Renderer::Software,
                 resolution: o.resolution,
                 texture_packs: false,
                 donor: donor.clone(),
-                mod_data_dir: Some(data.clone()),
+                mod_data_dir: Some(data.to_path_buf()),
                 ..Default::default()
             },
         )?;
@@ -156,7 +169,7 @@ fn run() -> Result<()> {
         let mut video = o.video.as_deref().map(capture::Capture::open).transpose()?;
         let hash_audio = o.trace || o.headless;
         let mut metrics = mido::metrics::Trace::open(
-            &data,
+            data,
             desktop.is_some() && o.replay.is_some() && o.take_over.is_none(),
         )?;
         for frame in scene.start + 1..=o.frames {
@@ -171,7 +184,7 @@ fn run() -> Result<()> {
                 let Some(input) = d.poll()? else { break };
                 if std::mem::take(&mut d.settings) && replay.is_none() && !o.console {
                     startup.interactive();
-                    if !d.pause(menu.as_mut().unwrap(), &o, &mut s, &mut art)? {
+                    if !d.pause(menu.as_mut().unwrap(), o, &mut s, &mut art)? {
                         break;
                     }
                 }
@@ -287,7 +300,7 @@ fn run() -> Result<()> {
                     }
                 }
             }
-            scene.finish_frame(&data, &mut s, frame)?;
+            scene.finish_frame(data, &mut s, frame)?;
         }
         if let Some(trace) = metrics {
             trace.finish()?;
@@ -305,7 +318,7 @@ fn run() -> Result<()> {
         if s.recompiled_instructions == 0 && completed > scene.start {
             return Err("No direct execution".into());
         }
-        Ok(())
+        Ok(menu.and_then(|m| m.restore))
     })
 }
 fn main() {

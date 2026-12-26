@@ -14,6 +14,9 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --macca 1..8       Battle Macca multiplier (default 1)
   --verify           Verify the game and exit without writing
   --prepare          Set up this profile for RecompLauncher
+  --backup           Back up all slots of the selected campaign
+  --list-backups     Show backup IDs and slot previews
+  --restore ID       Restore all slots and keep a backup of the current files
   --resolution 1..4  Internal rendering scale (default 2)
   --textures PATH    Texture folder (F7 toggles). With --prepare, install ZIP or folder
   --fullscreen       Open fullscreen
@@ -37,6 +40,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
 
 #[derive(Debug, Default)]
 pub struct Options {
+    pub saves: Option<crate::backups::Command>,
     pub boost: crate::boost::Boost,
     pub campaign: Campaign,
     pub art: Art,
@@ -107,6 +111,20 @@ impl Options {
                 "--game" => o.game = Some(value()?.into()),
                 "--data" => o.data = Some(value()?.into()),
                 "--textures" => o.textures = Some(value()?.into()),
+                "--backup" | "--list-backups" | "--restore" => {
+                    use crate::backups::Command;
+                    if o.saves.is_some() {
+                        return Err("Choose only one save operation".into());
+                    }
+                    o.saves = Some(match key {
+                        "--restore" => Command::Restore(value()?.to_string_lossy().into_owned()),
+                        _ if val.is_some() => {
+                            return Err(format!("Unexpected argument to {key}").into())
+                        }
+                        "--backup" => Command::Create,
+                        _ => Command::List,
+                    });
+                }
                 "--raw-replay" => o.replay = Some(value()?.into()),
                 "--take-over" => o.take_over = Some(value()?.to_string_lossy().parse()?),
                 "--record" => o.record = Some(value()?.into()),
@@ -175,7 +193,12 @@ impl Options {
         if o.console && (o.textures.is_some() || o.art == Art::Ds) {
             return Err("--console uses original textures".into());
         }
-        if o.campaign == Campaign::ClassicPreview && o.ds.is_none() {
+        if o.saves.is_some()
+            && (o.verify || o.prepare || o.headless || o.replay.is_some() || o.record.is_some())
+        {
+            return Err("Run save operations separately from setup, recording or replay".into());
+        }
+        if o.saves.is_none() && o.campaign == Campaign::ClassicPreview && o.ds.is_none() {
             return Err("Classic preview requires your own USA Strange Journey --ds PATH".into());
         }
         if o.prepare && o.verify {

@@ -57,7 +57,7 @@ impl Campaign {
         Ok(present)
     }
 
-    fn check_user(self, user: &Path) -> Result<bool> {
+    pub(crate) fn check_user(self, user: &Path) -> Result<bool> {
         if !exists(user, true)? {
             return Ok(false);
         }

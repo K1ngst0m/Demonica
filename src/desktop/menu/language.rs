@@ -62,6 +62,19 @@ impl Language {
 // Shared actions, texture categories and file selection come from Mido.
 #[rustfmt::skip]
 pub(super) const LOCAL: &[(&str, &str, &str)] = &[
+    ("Back up or restore the current campaign without changing the other one.", "プレイ中のモードのセーブデータだけをバックアップ、復元します。", "仅备份或恢复当前模式的存档，两种模式互不影响。"),
+    ("Copy saved progress only. Save in the game first.", "保存済みのデータだけをコピーします。先にゲーム内でセーブしてください。", "仅备份已保存的进度。请先在游戏中存档。"),
+    ("Open backups outside a replay or recording.", "録画やリプレイを終了してから開いてください。", "请在结束录制或回放后再打开存档备份。"),
+    ("Resume until saving or loading finishes.", "ゲームを再開してセーブやロードが終わるまでお待ちください。", "请先返回游戏，等存读档结束。"),
+    ("1 slot", "1 件", "1 个存档"),
+    ("{} slots", "{} 件", "{} 个存档"),
+    ("Unavailable", "使用不可", "不可用"),
+    ("Cannot use this backup. Check its files and game mode.", "バックアップのファイルとゲームモードを確認してください。", "备份不可用。请检查文件和游戏模式。"),
+    ("Select a date to see all slots. The longest play time is shown here.", "最長のプレイ時間を表示しています。日時を選ぶと全スロットを確認できます。", "此处显示游戏时长最久的存档。选择日期可查看所有槽位。"),
+    ("Restoring replaces every slot, including the field save.", "フィールドセーブを含め、すべてのスロットが置き換わります。", "恢复时将替换所有槽位，包括野外存档。"),
+    ("Restore all slots…", "全スロットを復元…", "恢复全部存档…"),
+    ("Field Save", "フィールドセーブ", "野外存档"),
+    ("File {}", "ファイル {}", "存档 {}"),
     ("SYSTEM CONFIG", "システム設定", "系统设置"),
     ("{} art", "{} のイラスト", "{} 美术"),
     ("Classic preview", "Classic プレビュー", "Classic 预览"),

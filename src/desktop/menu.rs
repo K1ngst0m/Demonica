@@ -15,6 +15,7 @@ use toml_edit::value;
 #[derive(Clone, Copy, PartialEq)]
 enum Item {
     Resume,
+    Backups,
     Campaign,
     Art,
     Exp,
@@ -27,11 +28,12 @@ enum Item {
     Card,
 }
 use Item::{
-    Art as Portraits, Campaign as Rules, Card, Exp, Language, Money, Packs, Resolution, Resume,
-    Volume, Window,
+    Art as Portraits, Backups, Campaign as Rules, Card, Exp, Language, Money, Packs, Resolution,
+    Resume, Volume, Window,
 };
-const ROWS: [Item; 11] = [
-    Resume, Rules, Portraits, Exp, Money, Resolution, Window, Language, Volume, Packs, Card,
+const ROWS: [Item; 12] = [
+    Resume, Backups, Rules, Portraits, Exp, Money, Resolution, Window, Language, Volume, Packs,
+    Card,
 ];
 const MODES: [&str; 3] = ["auto", "windowed", "fullscreen"];
 const LABELS: [&str; 3] = ["Automatic", "Windowed", "Fullscreen"];
@@ -60,6 +62,12 @@ fn step(v: u32, by: i32, n: u32) -> u32 {
     1 + (v as i32 - 1 + by).rem_euclid(n as i32) as u32
 }
 
+impl Item {
+    fn slider(self) -> bool {
+        !matches!(self, Resume | Backups | Card | Packs)
+    }
+}
+mod history;
 mod language;
 mod textures;
 const VISIBLE: usize = ROWS.len();
@@ -80,6 +88,8 @@ pub struct Menu {
     browser: Option<Browser>,
     note: String,
     manager: Option<textures::Manager>,
+    history: Option<history::History>,
+    pub(crate) restore: Option<mido::saves::Prepared>,
 }
 
 struct Line(String, String, bool);
@@ -101,9 +111,14 @@ impl Menu {
             browser: None,
             note: String::new(),
             manager: None,
+            history: None,
+            restore: None,
         })
     }
     fn rows(&self, o: &Options, art: &Artwork) -> Vec<Line> {
+        if let Some(h) = &self.history {
+            return h.rows(&self.lang);
+        }
         if let Some(m) = &self.manager {
             return m.rows(art, &self.lang);
         }
@@ -118,6 +133,11 @@ impl Menu {
             .map(|i| {
                 let (name, val, later) = match *i {
                     Resume => ("Resume", String::new(), false),
+                    Backups => (
+                        mido::i18n::SAVE_BACKUPS,
+                        self.lang.text(label(o.campaign)),
+                        false,
+                    ),
                     Rules => ("Campaign", label(self.game).into(), self.game != o.campaign),
                     Portraits => (
                         "Artwork",
@@ -166,6 +186,9 @@ impl Menu {
         if !self.note.is_empty() {
             return self.lang.text(&self.note);
         }
+        if let Some(h) = &self.history {
+            return h.hint(self.row, &self.lang);
+        }
         if let Some(m) = &self.manager {
             return m.hint(self.row, art, &self.lang);
         }
@@ -174,6 +197,7 @@ impl Menu {
         }
         self.lang.text(match ROWS[self.row] {
             Resume => "Return to the game.",
+            Backups => "Back up or restore the current campaign without changing the other one.",
             Rules if o.data.is_some() => {
                 "This profile is locked to the campaign selected at launch."
             }
@@ -233,12 +257,18 @@ impl Menu {
         by: i32,
         o: &Options,
         art: &mut Artwork,
-        gpu: &mut zakuro_gpu::Gpu,
+        system: &mut System,
         audio: Option<&AudioStreamOwner>,
     ) -> Result<bool> {
+        if let Some(h) = &mut self.history {
+            if by == 0 {
+                self.restore = h.choose(&mut self.row)?;
+            }
+            return Ok(self.restore.is_some());
+        }
         if let Some(m) = &mut self.manager {
             if by == 0 {
-                m.choose(&mut self.row, &self.root, art, gpu)?;
+                m.choose(&mut self.row, &self.root, art, &mut system.gpu)?;
             }
             return Ok(false);
         }
@@ -248,8 +278,9 @@ impl Menu {
             }
             return Ok(false);
         }
+        let gpu = &mut system.gpu;
         let item = ROWS[self.row];
-        if matches!(item, Card | Resume | Packs) && by != 0 {
+        if !item.slider() && by != 0 {
             return Ok(false);
         }
         if item == Rules && o.data.is_some() {
@@ -262,6 +293,21 @@ impl Menu {
         let by = if by == 0 { 1 } else { by };
         match item {
             Resume => return Ok(true),
+            Backups => {
+                if o.replay.is_some() || o.record.is_some() {
+                    self.note = "Open backups outside a replay or recording.".into();
+                } else {
+                    // While paused no guest ticks run. Wait for an in-flight
+                    // save or load to close its host file before copying it.
+                    use zakuro_core::services::fs::FileBacking;
+                    if system.services.fs.files.values().any(|f|matches!(&f.backing,FileBacking::Host(path) if path.extension().is_some_and(|s|s=="sav"))) {
+                        self.note = "Resume until saving or loading finishes.".into();
+                        return Ok(false);
+                    }
+                    self.history = Some(history::History::open(o.data()?, o.campaign)?);
+                    self.row = 0;
+                }
+            }
             Rules => {
                 let ds = self.game == Campaign::Redux;
                 settings::set(
@@ -400,7 +446,9 @@ impl Desktop {
             }
             if redraw {
                 updated = Instant::now();
-                let title = if let Some(manager) = &m.manager {
+                let title = if let Some(h) = &m.history {
+                    h.title()
+                } else if let Some(manager) = &m.manager {
                     manager.title()
                 } else if m.browser.is_some() {
                     "SELECT DS GAME"
@@ -504,7 +552,8 @@ impl Desktop {
                     m.row = offset + (y as usize - top) / STEP;
                     if m.browser.is_some()
                         || m.manager.is_some()
-                        || matches!(ROWS[m.row], Resume | Card | Packs)
+                        || m.history.is_some()
+                        || !ROWS[m.row].slider()
                     {
                         Edit(0)
                     } else if x >= 805. {
@@ -519,9 +568,17 @@ impl Desktop {
                 Quit => return Ok(false),
                 Close => {
                     m.manager = None;
+                    m.history = None;
                     m.browser = None;
                     m.row = 0;
                     return Ok(true);
+                }
+                Back if m.history.is_some() => {
+                    if m.history.as_mut().unwrap().back(&mut m.row) {
+                        m.history = None;
+                        m.row = ROWS.iter().position(|item| *item == Backups).unwrap();
+                    }
+                    Ok(false)
                 }
                 Back if m.manager.is_some() => {
                     m.manager.as_mut().unwrap().back(&mut m.row).map(|exit| {
@@ -538,11 +595,11 @@ impl Desktop {
                     m.row = (m.row as i32 + by).rem_euclid(m.rows(o, art).len() as i32) as usize;
                     continue;
                 }
-                Edit(by) => m.edit(by, o, art, &mut s.gpu, self.audio.as_ref()),
+                Edit(by) => m.edit(by, o, art, s, self.audio.as_ref()),
                 _ => continue,
             };
             match changed {
-                Ok(true) => return Ok(true),
+                Ok(true) => return Ok(m.restore.is_none()),
                 Ok(false) => (),
                 Err(e) => m.note = e.to_string(),
             }
