@@ -55,10 +55,10 @@ fn run() -> Result<()> {
         let Some(mut o) = Options::parse(args.iter().cloned())? else {
             return Ok(());
         };
+        settings::apply(&mut o, &args)?;
         if let Some(command) = &o.saves {
             return command.run(&o.data()?, o.campaign);
         }
-        settings::apply(&mut o, &args)?;
         let Some(game) = setup::game(&o)? else {
             return Ok(());
         };

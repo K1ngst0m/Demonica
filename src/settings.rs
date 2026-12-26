@@ -15,6 +15,14 @@ pub fn read(root: &Path) -> Result<DocumentMut> {
 }
 
 pub fn apply(o: &mut Options, args: &[OsString]) -> Result<()> {
+    // Offline recovery must use the same campaign as the menu, without
+    // requiring either cartridge or a working graphics configuration.
+    if o.saves.is_some() {
+        if o.data.is_none() && !explicit(args, "--campaign") {
+            o.campaign = campaign(&read(&o.preferences_dir()?)?)?;
+        }
+        return Ok(());
+    }
     if o.verify || o.prepare || o.headless || o.replay.is_some() || o.console {
         return Ok(());
     }
@@ -36,13 +44,24 @@ pub fn apply(o: &mut Options, args: &[OsString]) -> Result<()> {
     Ok(())
 }
 
+fn explicit(args: &[OsString], key: &str) -> bool {
+    args.iter().any(|arg| {
+        arg.to_str()
+            .is_some_and(|a| a.split('=').next() == Some(key))
+    })
+}
+fn campaign(prefs: &DocumentMut) -> Result<Campaign> {
+    match prefs.get("campaign") {
+        Some(c) => Ok(c
+            .as_str()
+            .ok_or("Invalid campaign in settings.toml")?
+            .parse()?),
+        None => Ok(Campaign::Redux),
+    }
+}
+
 fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<()> {
-    let explicit = |key: &str| {
-        args.iter().any(|arg| {
-            arg.to_str()
-                .is_some_and(|a| a.split('=').next() == Some(key))
-        })
-    };
+    let explicit = |key| explicit(args, key);
     let number = |name: &str, default: u32, min: u32, max: u32| -> Result<u32> {
         let Some(v) = prefs.get(name) else {
             return Ok(default);
@@ -59,7 +78,7 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
         })
     };
     if o.data.is_none() && !explicit("--campaign") {
-        o.campaign = name("campaign")?.parse()?;
+        o.campaign = campaign(prefs)?;
     }
     if !explicit("--art") {
         o.art = name("art")?.parse()?;
@@ -201,5 +220,26 @@ fn editing_a_single_setting_preserves_other_values() -> Result<()> {
     assert!(prefs.to_string().contains("# keep"));
     assert_eq!(prefs["custom"]["x"].as_integer(), Some(9));
     assert_eq!(prefs["macca"].as_integer(), Some(3));
+    Ok(())
+}
+
+#[test]
+fn offline_recovery_uses_only_campaign_and_keeps_explicit_choices() -> Result<()> {
+    assert_eq!(
+        campaign(&"campaign='classic-preview'\nvolume=130".parse()?)?,
+        Campaign::ClassicPreview
+    );
+    assert!(campaign(&"campaign=42".parse()?).is_err());
+    for args in [
+        vec!["--campaign=redux", "--list-backups"],
+        vec!["--backup", "--data", "explicit"],
+        vec!["--campaign", "classic-preview", "--restore", "one"],
+    ] {
+        let args: Vec<_> = args.into_iter().map(OsString::from).collect();
+        let mut o = Options::parse(args.clone())?.unwrap();
+        let selected = o.campaign;
+        apply(&mut o, &args)?;
+        assert_eq!(o.campaign, selected);
+    }
     Ok(())
 }
