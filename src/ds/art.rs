@@ -19,9 +19,9 @@ use zakuro_gpu::{
 
 mod actors;
 mod enemies;
-mod hero;
 mod icons;
 mod radio;
+mod status;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Art {
@@ -152,7 +152,8 @@ fn make(ds: &Cartridge, game: &Title, dir: &Path) -> Result<()> {
     let icons = files.len() - poses - calls - actors;
     enemies::mount(ds, game, dir, &mut files)?;
     let battles = files.len() - poses - calls - actors - icons;
-    hero::mount(ds, game, dir, &mut files)?;
+    status::mount(ds, game, dir, &mut files)?;
+    let status = files.len() - poses - calls - actors - icons - battles;
     let entries = files
         .iter()
         .map(|(key, name)| format!(r#""{key:016X}":"{name}""#))
@@ -162,7 +163,7 @@ fn make(ds: &Cartridge, game: &Title, dir: &Path) -> Result<()> {
         format!(r#"{{"textures":{{{}}}}}"#, entries.join(",")),
     )?;
     println!(
-        "ds_portrait_keys={poses} ds_icon_keys={icons} ds_radio_keys={calls} ds_actor_keys={actors} ds_battle_keys={battles} ds_hero_keys=1 fallback=redux"
+        "ds_portrait_keys={poses} ds_icon_keys={icons} ds_radio_keys={calls} ds_actor_keys={actors} ds_battle_keys={battles} ds_status_keys={status} fallback=redux"
     );
     Ok(())
 }
