@@ -34,12 +34,12 @@ impl Cartridge {
     }
 }
 
-// Nitro data uses forward LZ10 references for events and RLE30 for
-// portraits. The 24-bit decoded size excludes the four-byte header.
+// Nitro uses LZ10 and RLE30. Redux actor sheets use LZ11. The 24-bit
+// decoded size excludes the four-byte header in these streams.
 fn unpack(src: &[u8]) -> Option<Vec<u8>> {
     let (&kind, _) = src.split_first()?;
     let size = (u32::from_le_bytes(src.get(..4)?.try_into().ok()?) >> 8) as usize;
-    if !matches!(kind, 0x10 | 0x30) || size == 0 {
+    if !matches!(kind, 0x10 | 0x11 | 0x30) || size == 0 {
         return None;
     }
     let mut out = Vec::with_capacity(size);
@@ -63,10 +63,26 @@ fn unpack(src: &[u8]) -> Option<Vec<u8>> {
                 if tag & (1 << bit) == 0 {
                     out.push(hi);
                 } else {
-                    let pair = usize::from(u16::from_be_bytes([hi, stream.next()?]));
+                    let mut pair = usize::from(u16::from_be_bytes([hi, stream.next()?]));
+                    let count = match (kind, hi >> 4) {
+                        (0x10, n) => 3 + usize::from(n),
+                        (0x11, 0) => {
+                            pair = (pair << 8) | usize::from(stream.next()?);
+                            17 + (pair >> 12)
+                        }
+                        (0x11, 1) => {
+                            let low = u16::from_be_bytes([stream.next()?, stream.next()?]);
+                            pair = ((pair & 0xfff) << 16) | usize::from(low);
+                            273 + (pair >> 12)
+                        }
+                        (_, n) => 1 + usize::from(n),
+                    };
+                    if count > size - out.len() {
+                        return None;
+                    }
                     let distance = 1 + (pair & 0xfff);
                     // Back-references may overlap their own output.
-                    for _ in 0..3 + (pair >> 12) {
+                    for _ in 0..count {
                         out.push(out[out.len().checked_sub(distance)?]);
                     }
                 }
@@ -161,7 +177,19 @@ mod tests {
             assert!(unpack(&src).is_none());
         }
         assert!(unpack(&[0x10, 3, 0, 0, 0x80, 0, 0]).is_none());
-        assert!(unpack(&[0x11, 1, 0, 0, 0, 0]).is_none());
+        for (len, token) in [
+            (3u32, &[0x20, 0][..]),
+            (17, &[0, 0, 0]),
+            (273, &[0x10, 0, 0, 0]),
+        ] {
+            let mut src = ((len + 1) << 8 | 0x11).to_le_bytes().to_vec();
+            src.extend([0x40, b'x']);
+            src.extend(token);
+            assert_eq!(unpack(&src).unwrap(), vec![b'x'; len as usize + 1]);
+            src.pop();
+            assert!(unpack(&src).is_none());
+        }
+        assert!(unpack(&[0x11, 1, 0, 0, 0x80, 0x20, 0]).is_none());
     }
 }
 

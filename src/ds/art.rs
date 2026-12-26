@@ -11,6 +11,7 @@ use zakuro_gpu::{
     Gpu,
 };
 
+mod actors;
 mod icons;
 mod radio;
 
@@ -137,6 +138,8 @@ fn make(ds: &Cartridge, game: &Title, dir: &Path) -> Result<()> {
     let poses = files.len();
     radio::mount(ds, game, dir, &mut files)?;
     let calls = files.len() - poses;
+    actors::mount(ds, game, dir, &mut files)?;
+    let actors = files.len() - poses - calls;
     icons::mount(ds, game, dir, &mut files)?;
     let entries = files
         .iter()
@@ -147,8 +150,8 @@ fn make(ds: &Cartridge, game: &Title, dir: &Path) -> Result<()> {
         format!(r#"{{"textures":{{{}}}}}"#, entries.join(",")),
     )?;
     println!(
-        "ds_portrait_keys={poses} ds_icon_keys={} ds_radio_keys={calls} fallback=redux",
-        files.len() - poses - calls
+        "ds_portrait_keys={poses} ds_icon_keys={} ds_radio_keys={calls} ds_actor_keys={actors} fallback=redux",
+        files.len() - poses - calls - actors
     );
     Ok(())
 }
