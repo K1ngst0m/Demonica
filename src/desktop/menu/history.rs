@@ -79,7 +79,7 @@ impl History {
         }
     }
     pub fn rows(&self, l: &Language) -> Vec<Line> {
-        let row = |s: &str| Line(l.text(s), String::new(), false);
+        let row = |s: &str| Line::Setting(l.text(s), String::new(), false);
         match self.page {
             Page::Dates => {
                 let mut lines = vec![row(t::BACK_UP_SAVE_FILES)];
@@ -88,11 +88,15 @@ impl History {
                 }
                 for record in &self.visible {
                     let Some(slots) = &record.slots else {
-                        lines.push(Line(record.date.clone(), l.text("Unavailable"), false));
+                        lines.push(Line::Setting(
+                            record.date.clone(),
+                            l.text("Unavailable"),
+                            false,
+                        ));
                         continue;
                     };
                     let latest = slots.iter().max_by_key(|s| s.seconds).unwrap();
-                    lines.push(Line(
+                    lines.push(Line::Setting(
                         format!(
                             "{}     {}",
                             record.date,
@@ -123,7 +127,7 @@ impl History {
                         label.push_str("    ");
                         label.push_str(&l.text(t::CLEAR_DATA));
                     }
-                    lines.push(Line(
+                    lines.push(Line::Setting(
                         format!("{}     Lv.{}", label, s.level),
                         s.duration(),
                         false,
@@ -133,7 +137,7 @@ impl History {
             }
             Page::Confirm(i) => vec![
                 row("Cancel"),
-                Line(
+                Line::Setting(
                     l.text(t::RESTORE_AND_RESTART),
                     self.visible[i].date.clone(),
                     false,
@@ -249,7 +253,7 @@ mod tests {
         row = 0;
         h.choose(&mut row)?;
         assert!(matches!(h.page, Page::Confirm(_)));
-        assert_eq!(h.rows(&l)[row].0, "Cancel");
+        assert!(matches!(&h.rows(&l)[row], Line::Setting(text,_,_) if text=="Cancel"));
         assert!(h.choose(&mut row)?.is_none());
         assert!(matches!(h.page, Page::Slots(_)));
         assert!(!h.back(&mut row));

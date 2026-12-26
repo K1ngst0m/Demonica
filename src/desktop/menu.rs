@@ -24,16 +24,17 @@ enum Item {
     Window,
     Language,
     Volume,
+    Controls,
     Packs,
     Card,
 }
 use Item::{
-    Art as Portraits, Backups, Campaign as Rules, Card, Exp, Language, Money, Packs, Resolution,
-    Resume, Volume, Window,
+    Art as Portraits, Backups, Campaign as Rules, Card, Controls, Exp, Language, Money, Packs,
+    Resolution, Resume, Volume, Window,
 };
-const ROWS: [Item; 12] = [
-    Resume, Backups, Rules, Portraits, Exp, Money, Resolution, Window, Language, Volume, Packs,
-    Card,
+const ROWS: [Item; 13] = [
+    Resume, Backups, Rules, Portraits, Exp, Money, Resolution, Window, Language, Volume, Controls,
+    Packs, Card,
 ];
 const MODES: [&str; 3] = ["auto", "windowed", "fullscreen"];
 const LABELS: [&str; 3] = ["Automatic", "Windowed", "Fullscreen"];
@@ -64,9 +65,10 @@ fn step(v: u32, by: i32, n: u32) -> u32 {
 
 impl Item {
     fn slider(self) -> bool {
-        !matches!(self, Resume | Backups | Card | Packs)
+        !matches!(self, Resume | Backups | Controls | Card | Packs)
     }
 }
+mod controls;
 mod history;
 mod language;
 mod textures;
@@ -89,10 +91,14 @@ pub struct Menu {
     note: String,
     manager: Option<textures::Manager>,
     history: Option<history::History>,
+    controls: Option<controls::Controls>,
     pub(crate) restore: Option<mido::saves::Prepared>,
 }
 
-struct Line(String, String, bool);
+enum Line {
+    Setting(String, String, bool),
+    Binding(String, String, &'static str),
+}
 impl Menu {
     pub fn new(o: &Options, cart: bool) -> Result<Self> {
         Ok(Self {
@@ -112,10 +118,14 @@ impl Menu {
             note: String::new(),
             manager: None,
             history: None,
+            controls: None,
             restore: None,
         })
     }
-    fn rows(&self, o: &Options, art: &Artwork) -> Vec<Line> {
+    fn rows(&self, o: &Options, art: &Artwork, pad: Option<&Gamepad>) -> Vec<Line> {
+        if let Some(c) = &self.controls {
+            return c.rows(&self.lang, pad);
+        }
         if let Some(h) = &self.history {
             return h.rows(&self.lang);
         }
@@ -126,7 +136,7 @@ impl Menu {
             return b
                 .rows()
                 .into_iter()
-                .map(|(k, v)| Line(self.lang.path(&k), v, false))
+                .map(|(k, v)| Line::Setting(self.lang.path(&k), v, false))
                 .collect();
         }
         ROWS.iter()
@@ -166,6 +176,7 @@ impl Menu {
                     ),
                     Language => ("Menu language", self.lang.label().to_owned(), false),
                     Volume => ("Volume", format!("{}%", self.volume), false),
+                    Controls => (controls::TITLE, String::new(), false),
                     Packs => ("Texture packs", art.pack_status().to_owned(), false),
                     Card => (
                         "Original DS game",
@@ -178,7 +189,7 @@ impl Menu {
                         self.new_card,
                     ),
                 };
-                Line(self.lang.text(name), self.lang.text(&val), later)
+                Line::Setting(self.lang.text(name), self.lang.text(&val), later)
             })
             .collect()
     }
@@ -188,6 +199,9 @@ impl Menu {
         }
         if let Some(h) = &self.history {
             return h.hint(self.row, &self.lang);
+        }
+        if let Some(c) = &self.controls {
+            return self.lang.text(c.hint(self.row));
         }
         if let Some(m) = &self.manager {
             return m.hint(self.row, art, &self.lang);
@@ -209,6 +223,7 @@ impl Menu {
             Window => "Automatic opens fullscreen on Steam Deck and windowed on desktop.",
             Language => "Changes this menu only. Game text stays in English.",
             Volume => "Adjust game audio. The new volume takes effect when you resume.",
+            Controls => "Remap gameplay controls. System Config keeps its original controls.",
             Packs => "Install, update or remove packs and choose which textures to use.",
             Card if crate::options::launcher().is_some() => {
                 "Choose your original US .nds in RecompLauncher Setup."
@@ -259,7 +274,14 @@ impl Menu {
         art: &mut Artwork,
         system: &mut System,
         audio: Option<&AudioStreamOwner>,
+        bindings: &Bindings,
     ) -> Result<bool> {
+        if let Some(c) = &mut self.controls {
+            if by == 0 {
+                c.select(self.row, &self.root)?;
+            }
+            return Ok(false);
+        }
         if let Some(h) = &mut self.history {
             if by == 0 {
                 self.restore = h.choose(&mut self.row)?;
@@ -361,6 +383,13 @@ impl Menu {
                 }
                 self.volume = next;
             }
+            Controls => {
+                self.controls = Some(controls::Controls {
+                    bindings: *bindings,
+                    mode: controls::Mode::Browse,
+                });
+                self.row = 0;
+            }
             Packs => {
                 if !crate::packs::managed(o) {
                     self.note =
@@ -446,7 +475,9 @@ impl Desktop {
             }
             if redraw {
                 updated = Instant::now();
-                let title = if let Some(h) = &m.history {
+                let title = if m.controls.is_some() {
+                    controls::TITLE
+                } else if let Some(h) = &m.history {
                     h.title()
                 } else if let Some(manager) = &m.manager {
                     manager.title()
@@ -455,8 +486,12 @@ impl Desktop {
                 } else {
                     "SYSTEM CONFIG"
                 };
-                let status = m.lang.status(label(o.campaign), art_name(art.current()));
-                let rows = m.rows(o, art);
+                let status = if m.controls.is_some() {
+                    format!("{} / {}", m.row + 1, controls::ROWS)
+                } else {
+                    m.lang.status(label(o.campaign), art_name(art.current()))
+                };
+                let rows = m.rows(o, art, self.pad.as_ref());
                 offset = offset
                     .min(rows.len().saturating_sub(VISIBLE))
                     .min(m.row)
@@ -487,6 +522,16 @@ impl Desktop {
                 continue;
             };
             use Action::*;
+            if let Some(c) = &mut m.controls {
+                match c.capture(&ev, m.row, &m.root) {
+                    Ok(false) => (),
+                    result => {
+                        m.note = result.err().map(|e| e.to_string()).unwrap_or_default();
+                        redraw = true;
+                        continue;
+                    }
+                }
+            }
             let command = match ev {
                 Event::Quit { .. } => Quit,
                 Event::Window { .. } => Refresh,
@@ -542,15 +587,22 @@ impl Desktop {
                 Point(x, y) => {
                     let (left, top, k) = viewport(self.canvas.window().size());
                     let (x, y) = ((x - left) * 3. / k, (y - top) * 3. / k);
-                    let n = (m.rows(o, art).len() - offset).min(VISIBLE);
+                    let n = (m.rows(o, art, self.pad.as_ref()).len() - offset).min(VISIBLE);
                     let top = draw::first_row(n);
                     if !(61.0..1139.).contains(&x)
                         || !(top as f32..(top + n * STEP) as f32).contains(&y)
                     {
                         continue;
                     }
-                    m.row = offset + (y as usize - top) / STEP;
-                    if m.browser.is_some()
+                    let row = offset + (y as usize - top) / STEP;
+                    if row != m.row {
+                        if let Some(c) = &mut m.controls {
+                            c.mode = controls::Mode::Browse;
+                        }
+                    }
+                    m.row = row;
+                    if m.controls.is_some()
+                        || m.browser.is_some()
                         || m.manager.is_some()
                         || m.history.is_some()
                         || !ROWS[m.row].slider()
@@ -567,11 +619,27 @@ impl Desktop {
             let changed = match action {
                 Quit => return Ok(false),
                 Close => {
+                    if let Some(c) = m.controls.take() {
+                        self.bindings = c.bindings;
+                    }
                     m.manager = None;
                     m.history = None;
                     m.browser = None;
                     m.row = 0;
                     return Ok(true);
+                }
+                Back if m.controls.is_some() => {
+                    let c = m.controls.take().unwrap();
+                    if c.mode == controls::Mode::Reset {
+                        m.controls = Some(controls::Controls {
+                            mode: controls::Mode::Browse,
+                            ..c
+                        });
+                    } else {
+                        self.bindings = c.bindings;
+                        m.row = ROWS.iter().position(|i| *i == Controls).unwrap();
+                    }
+                    Ok(false)
                 }
                 Back if m.history.is_some() => {
                     if m.history.as_mut().unwrap().back(&mut m.row) {
@@ -592,10 +660,15 @@ impl Desktop {
                 Back if m.browser.is_some() => m.pick(true).map(|_| false),
                 Back => return Ok(true),
                 Move(by) => {
-                    m.row = (m.row as i32 + by).rem_euclid(m.rows(o, art).len() as i32) as usize;
+                    if let Some(c) = &mut m.controls {
+                        c.mode = controls::Mode::Browse;
+                    }
+                    m.row = (m.row as i32 + by)
+                        .rem_euclid(m.rows(o, art, self.pad.as_ref()).len() as i32)
+                        as usize;
                     continue;
                 }
-                Edit(by) => m.edit(by, o, art, s, self.audio.as_ref()),
+                Edit(by) => m.edit(by, o, art, s, self.audio.as_ref(), &self.bindings),
                 _ => continue,
             };
             match changed {

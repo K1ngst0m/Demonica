@@ -27,6 +27,8 @@ Select your game when prompted. Use the arrow keys to move, **Enter** to confirm
 
 Open settings with **F6** or **LT + Start** to adjust volume, display and battle rewards (1× to 8×). Yellow values take effect on restart. The settings menu supports English, Japanese and Simplified Chinese. Game text stays in English.
 
+Use **Control bindings** to remap gameplay keys and buttons. Select an action and press its new key or button. If it’s in use, the two actions swap. Settings navigation stays unchanged.
+
 Use **Save backups** to preview or restore all slots, including the field save. Redux and Classic keep separate histories. Restoring backs up the current files and restarts the game.
 
 In **Texture packs**, choose a Citra or Azahar ZIP or folder. Both campaigns share the library. You can update a pack, turn categories on or off, or remove the installed copy. Press **F7** to compare with the pack off.

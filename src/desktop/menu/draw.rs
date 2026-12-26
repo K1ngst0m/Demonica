@@ -10,7 +10,7 @@ const Y: usize = 78;
 pub(super) fn first_row(visible: usize) -> usize {
     Y + (super::VISIBLE - visible) * STEP / 2
 }
-pub const STEP: usize = 42;
+pub const STEP: usize = 39;
 const WHITE: u32 = 0xf0f7ff;
 const BLUE: u32 = 0x64d9ff;
 const CYAN: u32 = 0x7dffed;
@@ -188,16 +188,29 @@ impl Paint {
         help: &str,
     ) -> &[u8] {
         self.pixels.copy_from_slice(&self.base);
-        self.text(72, 41, 576, &lang.text(title), 40., BLUE);
-        self.text(
-            W - 72 - self.fonts.width(status, 29.).min(472),
-            39,
-            472,
-            status,
-            29.,
-            CYAN,
-        );
-        for (i, Line(k, v, later)) in rows.iter().enumerate() {
+        if title == super::controls::TITLE {
+            self.text(
+                72,
+                41,
+                460,
+                &format!("{}    {}", lang.text(title), status),
+                36.,
+                BLUE,
+            );
+            self.text(550, 41, 280, &lang.text(mido::i18n::KEYBOARD), 31., CYAN);
+            self.text(856, 41, 280, &lang.text(mido::i18n::CONTROLLER), 31., CYAN);
+        } else {
+            self.text(72, 41, 576, &lang.text(title), 40., BLUE);
+            self.text(
+                W - 72 - self.fonts.width(status, 29.).min(472),
+                39,
+                472,
+                status,
+                29.,
+                CYAN,
+            );
+        }
+        for (i, line) in rows.iter().enumerate() {
             let y = Y + i * STEP;
             let active = i == selected;
             let slider = title == "SYSTEM CONFIG" && super::ROWS[i].slider();
@@ -211,7 +224,9 @@ impl Paint {
                     }
                 }
                 if let Some(panel) = self.window.take() {
-                    self.blit(&panel, 386, 131, 72, 12, 568, y + 2);
+                    if title != super::controls::TITLE {
+                        self.blit(&panel, 386, 131, 72, 12, 568, y + 1);
+                    }
                     self.window = Some(panel);
                 }
                 self.pointer(81, y + 10, true, CYAN);
@@ -224,7 +239,17 @@ impl Paint {
                     if i % 2 == 0 { 0x15385c } else { 0x122f50 },
                 );
             }
-            self.text(111, y + 30, 685, k, 34., if active { GOLD } else { WHITE });
+            let color = if active { GOLD } else { WHITE };
+            let (k, v, later) = match line {
+                Line::Setting(k, v, later) => (k, v, later),
+                Line::Binding(action, key, button) => {
+                    self.text(111, y + 29, 427, action, 33., color);
+                    self.text(550, y + 29, 296, key, 31., CYAN);
+                    self.text(856, y + 29, 258, button, 31., CYAN);
+                    continue;
+                }
+            };
+            self.text(111, y + 29, 685, k, 33., color);
             if slider {
                 self.pointer(823, y + 10, false, if active { CYAN } else { 0x548ac1 });
                 self.pointer(1086, y + 10, true, if active { CYAN } else { 0x548ac1 });
@@ -251,7 +276,7 @@ impl Paint {
         self.text(96, note + 39, 1008, line, 28., WHITE);
         if !rest.is_empty() {
             self.text(96, note + 78, 1008, rest, 28., WHITE);
-        } else if rows.iter().any(|l| l.2) {
+        } else if rows.iter().any(|l| matches!(l, Line::Setting(_, _, true))) {
             let s = &lang.text("Yellow values apply on restart");
             self.text(96, note + 78, 1008, s, 25., GOLD);
         }
@@ -286,6 +311,19 @@ mod tests {
         let fonts = Fonts::new()?;
         for code in ["en", "ja", "zh"] {
             let lang = Language::new(code);
+            let bindings = super::super::controls::Controls {
+                bindings: Default::default(),
+                mode: Default::default(),
+            };
+            for row in bindings.rows(&lang, None) {
+                let (a, b, c) = match row {
+                    Line::Setting(a, b, _) => (a, b, ""),
+                    Line::Binding(a, b, c) => (a, b, c),
+                };
+                for ch in a.chars().chain(b.chars()).chain(c.chars()) {
+                    assert_ne!(fonts.font(ch).glyph_id(ch).0, 0, "{ch} in {a} {b} {c}");
+                }
+            }
             let labels = LOCAL.iter().map(|t| t.0).chain([
                 "Resume",
                 "Volume",

@@ -1,3 +1,5 @@
+mod bindings;
+use bindings::Bindings;
 pub mod menu;
 use crate::{view::Layout, Options, Result};
 use mido::{
@@ -38,6 +40,7 @@ pub struct Desktop {
     deadline: Option<Instant>,
     pub settings: bool,
     rearm: bool,
+    bindings: Bindings,
     pub switch_art: bool,
     pub switch_pack: bool,
     pub peek: bool,
@@ -118,6 +121,11 @@ impl Desktop {
             deadline: None,
             settings: false,
             rearm: false,
+            bindings: if o.console || o.replay.is_some() {
+                Bindings::default()
+            } else {
+                Bindings::load(&crate::settings::read(&o.preferences_dir()?)?)
+            },
             switch_art: false,
             switch_pack: false,
             style: o.layout,
@@ -194,11 +202,6 @@ impl Desktop {
                     ..
                 } => self.settings = true,
                 Event::KeyDown {
-                    keycode: Some(Keycode::M),
-                    repeat: false,
-                    ..
-                } => toggle = true,
-                Event::KeyDown {
                     keycode: Some(Keycode::F8),
                     repeat: false,
                     ..
@@ -256,31 +259,23 @@ impl Desktop {
         };
         let lt = axis(Axis::TriggerLeft) > 0.5;
         if self.rearm {
-            let held_button = self.pad.as_ref().is_some_and(|p| {
-                [
-                    Button::South,
-                    Button::East,
-                    Button::Start,
-                    Button::DPadUp,
-                    Button::DPadDown,
-                    Button::DPadLeft,
-                    Button::DPadRight,
-                ]
-                .iter()
-                .any(|&b| p.button(b))
-            });
             self.rearm = lt
-                || held_button
+                || axis(Axis::TriggerRight) > 0.5
+                || self
+                    .pad
+                    .as_ref()
+                    .is_some_and(|p| self.bindings.buttons.iter().any(|&b| p.button(b)))
+                || self.bindings.keys.iter().copied().any(held)
                 || [
-                    Key::Escape,
                     Key::Return,
+                    Key::Escape,
                     Key::Up,
                     Key::Down,
                     Key::Left,
                     Key::Right,
                 ]
-                .iter()
-                .any(|&k| held(k))
+                .into_iter()
+                .any(held)
                 || self.events.mouse_state().left();
             self.peek = false;
             return Ok(Some(InputState::default()));
@@ -291,32 +286,16 @@ impl Desktop {
             self.peek = false;
             return Ok(Some(InputState::default()));
         }
-        self.peek = held(Key::Tab) || lt;
+        self.peek = held(self.bindings.keys[bindings::PEEK]) || lt;
+        let map_key = self.bindings.keys[bindings::MAP];
+        toggle |= pressed.contains(&map_key);
         let trigger = axis(Axis::TriggerRight) > 0.5;
         toggle |= trigger && !self.trigger;
         self.trigger = trigger;
         let mut input = InputState::default();
-        for (key, button, mask) in [
-            (Key::Return, Button::South, Pad::A),
-            (Key::Escape, Button::East, Pad::B),
-            (Key::X, Button::West, Pad::X),
-            (Key::Y, Button::North, Pad::Y),
-            (Key::Q, Button::LeftShoulder, Pad::L),
-            (Key::E, Button::RightShoulder, Pad::R),
-            (Key::Space, Button::Start, Pad::START),
-            (Key::Backspace, Button::Back, Pad::SELECT),
-            (Key::Up, Button::DPadUp, Pad::UP),
-            (Key::Down, Button::DPadDown, Pad::DOWN),
-            (Key::Left, Button::DPadLeft, Pad::LEFT),
-            (Key::Right, Button::DPadRight, Pad::RIGHT),
-        ] {
-            if held(key)
-                || buttons.contains(&button)
-                || self.pad.as_ref().is_some_and(|p| p.button(button))
-            {
-                input.buttons.insert(mask)
-            }
-        }
+        input.buttons = self.bindings.guest(held, |b| {
+            buttons.contains(&b) || self.pad.as_ref().is_some_and(|p| p.button(b))
+        });
         if self.last.as_ref().is_some_and(|p| p.page == "title") {
             if input.buttons.contains(Pad::LEFT) {
                 input.buttons.remove(Pad::LEFT);
@@ -327,13 +306,14 @@ impl Desktop {
                 input.buttons.insert(Pad::DOWN);
             }
         }
-        let x = if held(Key::A) || held(Key::D) {
-            (held(Key::D) as i8 - held(Key::A) as i8) as f32
+        let [forward, backward, left, right] = self.bindings.movement(held);
+        let x = if left || right {
+            (right as i8 - left as i8) as f32
         } else {
             axis(Axis::LeftX)
         };
-        let y = if held(Key::W) || held(Key::S) {
-            (held(Key::W) as i8 - held(Key::S) as i8) as f32
+        let y = if forward || backward {
+            (forward as i8 - backward as i8) as f32
         } else {
             -axis(Axis::LeftY)
         };
@@ -528,7 +508,7 @@ impl Desktop {
                 .as_ref()
                 .filter(|_| matches!(page, "choice" | "file-confirm") && focused && click.is_none())
                 .and_then(|p| p.choices),
-            pressed.contains(&Key::Return) || buttons.contains(&Button::South),
+            self.bindings.confirm(&pressed, &buttons),
             &mut input.buttons,
         );
         self.selection.poll(
@@ -555,7 +535,7 @@ impl Desktop {
         if !y {
             self.consume_y = false;
         }
-        if !back && !y && !trigger && !held(Key::M) {
+        if !back && !y && !trigger && !held(map_key) {
             self.legend_hold = None;
         }
         let was_open = self.map_open;

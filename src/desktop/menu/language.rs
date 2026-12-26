@@ -62,6 +62,13 @@ impl Language {
 // Shared actions, texture categories and file selection come from Mido.
 #[rustfmt::skip]
 pub(super) const LOCAL: &[(&str, &str, &str)] = &[
+    ("Remap gameplay controls. System Config keeps its original controls.", "ゲーム中のキーやボタンを変更します。設定画面の操作は変わりません。", "更改游戏内按键。系统设置菜单仍使用默认按键。"),
+    ("Confirm again to reset keyboard and controller. Back cancels.", "もう一度決定でキーボードとコントローラーを初期化します。戻ると取り消します。", "再次确认将重置键盘和手柄。返回可取消。"),
+    ("Press a key. Esc or R3 cancels. Stick and trigger controls stay fixed.", "キーを押してください。Esc または R3 で取消。スティックとトリガーは固定です。", "请按下键盘按键，按 Esc 或 R3 取消。摇杆和扳机功能固定。"),
+    ("Press a key or a controller button. Esc or R3 cancels.", "キーかボタンを押してください。Esc または R3 で取り消します。", "请按下键盘或手柄按键，按 Esc 或 R3 取消。"),
+    ("Restore the default controls for both devices.", "キーボードとコントローラーの割り当てを初期化します。", "恢复键盘和手柄的默认按键。"),
+    ("Change the keyboard shortcut. Stick and trigger controls stay fixed.", "キーを変更します。スティックとトリガーは固定です。", "更改键盘快捷键。摇杆和扳机功能固定。"),
+    ("Select an action, then press a key or button. Assigned controls swap places.", "項目を選んでキーかボタンを押します。使用中の場合は割り当てを交換します。", "选中操作后按下键盘或手柄按键。若该键已被使用，两项按键会互换。"),
     ("Back up or restore the current campaign without changing the other one.", "プレイ中のモードのセーブデータだけをバックアップ、復元します。", "仅备份或恢复当前模式的存档，两种模式互不影响。"),
     ("Copy saved progress only. Save in the game first.", "保存済みのデータだけをコピーします。先にゲーム内でセーブしてください。", "仅备份已保存的进度。请先在游戏中存档。"),
     ("Open backups outside a replay or recording.", "録画やリプレイを終了してから開いてください。", "请在结束录制或回放后再打开存档备份。"),

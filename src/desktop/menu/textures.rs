@@ -29,7 +29,7 @@ pub(super) struct Manager {
 }
 
 fn line(label: impl Into<String>, value: &str) -> Line {
-    Line(label.into(), value.into(), false)
+    Line::Setting(label.into(), value.into(), false)
 }
 fn active(lib: &Library) -> Option<&Entry> {
     lib.packs.iter().find(|p| p.enabled)
@@ -76,7 +76,7 @@ impl Manager {
             Page::Browse(b) => b
                 .rows()
                 .into_iter()
-                .map(|(k, v)| Line(lang.path(&k), v, false))
+                .map(|(k, v)| Line::Setting(lang.path(&k), v, false))
                 .collect(),
             Page::Reading(..) => vec![line(lang.text("Cancel import"), "")],
             Page::Confirm(s) => vec![
