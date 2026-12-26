@@ -18,6 +18,8 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --list-backups     Show backup IDs and slot previews
   --restore ID       Restore all slots and keep a backup of the current files
   --resolution 1..4  Internal rendering scale (default 2)
+  --interpolation    Smooth dungeon movement on shared Vulkan (default off)
+  --no-interpolation Keep the original motion even if enabled in settings
   --mod PATH         With --prepare, install a Mido API 1 ZIP
   --with-mods        Use installed packages during a diagnostic run
   --manage-mods      Open Mod packages before playing
@@ -62,6 +64,7 @@ pub struct Options {
     pub game: Option<PathBuf>,
     pub data: Option<PathBuf>,
     pub resolution: u32,
+    pub interpolation: bool,
     pub console: bool,
     pub verify: bool,
     pub prepare: bool,
@@ -159,6 +162,8 @@ impl Options {
                         .collect::<std::result::Result<_, _>>()?
                 }
                 _ if val.is_some() => return Err(format!("Unexpected argument to {key}").into()),
+                "--interpolation" => o.interpolation = true,
+                "--no-interpolation" => o.interpolation = false,
                 "--manage-mods" => o.manage_mods = true,
                 "--safe-mode" => o.safe_mode = true,
                 "--with-mods" => o.with_mods = true,
@@ -232,6 +237,9 @@ impl Options {
         }
         if o.hd_font && o.safe_mode {
             return Err("HD text is disabled in safe mode".into());
+        }
+        if o.console {
+            o.interpolation = false;
         }
         if o.console && (o.hd_font || o.textures.is_some() || o.art == Art::Ds) {
             return Err("--console uses original textures".into());

@@ -7,7 +7,7 @@ use zakuro_gpu::texture::{sample_texel, TextureFormat};
 pub const W: usize = 1200;
 pub const H: usize = 720;
 const Y: usize = 75;
-const LIST_HEIGHT: usize = H - Y - 116;
+const LIST_HEIGHT: usize = H - Y - 86;
 pub(super) fn step(visible: usize) -> usize {
     // Keep short dialogs at their original size and fit the whole root menu.
     (LIST_HEIGHT / visible.max(1)).min(33)
@@ -289,17 +289,21 @@ impl Paint {
                 if *later { GOLD } else { CYAN },
             );
         }
-        let note = Y + rows.len() * step + 16;
-        self.rect(68, note, W - 136, 100, 0x081628);
-        self.rect(68, note, 5, 100, 0x337bd5);
-        self.rect(W - 73, note, 5, 100, 0x337bd5);
+        // The full settings page needs two lines of help even at 18 rows.
+        // Take the extra space from the footer padding, not the text.
+        let bottom = Y + rows.len() * step;
+        let note = bottom + if H - bottom < 116 { 8 } else { 16 };
+        let height = (H - note).min(100);
+        self.rect(68, note, W - 136, height, 0x081628);
+        self.rect(68, note, 5, height, 0x337bd5);
+        self.rect(W - 73, note, 5, height, 0x337bd5);
         let (line, rest) = self.fonts.lines(help);
-        self.text(96, note + 39, 1008, line, 28., WHITE);
+        self.text(96, note + height / 2 - 11, 1008, line, 28., WHITE);
         if !rest.is_empty() {
-            self.text(96, note + 78, 1008, rest, 28., WHITE);
+            self.text(96, note + height - 22, 1008, rest, 28., WHITE);
         } else if rows.iter().any(|l| matches!(l, Line::Setting(_, _, true))) {
             let s = &lang.text("Yellow values apply on restart");
-            self.text(96, note + 78, 1008, s, 25., GOLD);
+            self.text(96, note + height - 22, 1008, s, 25., GOLD);
         }
         // Keep shorter dialogs together over a dimmed copy of System Config.
         let dy = first_row(rows.len()) - Y;
@@ -393,7 +397,8 @@ mod tests {
             assert!(fonts.width(&status, 29.) <= 472, "{status}");
         }
         for n in 1..=super::super::ROWS.len() {
-            assert!(step(n) >= 31 && first_row(n) + n * step(n) + 116 <= H);
+            let footer = if n <= super::super::VISIBLE { 116 } else { 86 };
+            assert!(step(n) >= 31 && first_row(n) + n * step(n) + footer <= H);
         }
         Ok(())
     }

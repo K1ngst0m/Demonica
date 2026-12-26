@@ -135,11 +135,11 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
         let open_mods = packages
             .as_ref()
             .is_some_and(|p| (o.manage_mods && !restarting) || p.selection.failure().is_some());
-        let mut menu = desktop
-            .as_ref()
-            .map(|_| desktop::menu::Menu::new(o, game.ds.is_some(), packages.as_ref(), open_mods))
-            .transpose()?;
-        let device = desktop.as_ref().and_then(|d| d.shared.clone());
+        let device = if o.headless && o.interpolation {
+            Some(std::sync::Arc::new(zakuro_gpu::SharedDevice::new()?))
+        } else {
+            desktop.as_ref().and_then(|d| d.shared.clone())
+        };
         startup.opened(device.is_some() && o.record.is_none());
         let mut replay = o.replay.as_deref().map(Replay::open).transpose()?;
         let clock = replay.as_ref().map_or_else(host_clock, Replay::clock);
@@ -178,6 +178,20 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
             return Err("Video starts before the first available frame".into());
         }
         art.apply(&mut s.gpu)?;
+        let direct = s.gpu.shows_directly();
+        if o.interpolation && !direct {
+            if o.headless {
+                return Err("Frame interpolation requires shared Vulkan.".into());
+            }
+            log::warn!("Frame interpolation unavailable on this display backend");
+        }
+        let mut menu = desktop
+            .as_ref()
+            .map(|_| {
+                desktop::menu::Menu::new(o, game.ds.is_some(), packages.as_ref(), open_mods, direct)
+            })
+            .transpose()?;
+        let mut interpolated = 0_u64;
         let mut recorder = o
             .record
             .as_deref()
@@ -264,12 +278,22 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
             let outcome = s.run_frame();
             let times = start.map(|t| (t, std::time::Instant::now()));
             if !o.console {
-                field.finish(s.gpu.framebuffers[0].address_left())
+                field.finish(s.gpu.framebuffers[0].address_left());
+                // The new framebuffer can already contain a dialog. Gate
+                // interpolation on its HUD before presenting either picture.
+                let enabled = menu
+                    .as_ref()
+                    .map_or(o.interpolation, |m| m.interpolation.unwrap_or(false));
+                let smooth = enabled && field.visible.walking();
+                if smooth != s.gpu.interpolates() {
+                    s.set_interpolation(smooth);
+                }
             }
             if outcome != FrameOutcome::Completed {
                 return Err(format!("{outcome:?} at {frame}").into());
             }
             completed = frame;
+            interpolated += u64::from(s.shows_between());
             let samples = s.take_audio();
             audio += samples.len();
             if hash_audio {
@@ -298,7 +322,7 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                 && (video.is_some() || priming || !o.dump.is_empty());
             if dump || filming || history || (desktop.is_some() && !priming) {
                 let read = |s: &mut zakuro_core::System, screen| {
-                    s.upright_screen(screen, false)
+                    s.upright_screen(screen, screen == Screen::Top && s.shows_between())
                         .unwrap_or_else(|| s.read_screen_scaled(screen))
                 };
                 let bottom = read(&mut s, Screen::Bottom);
@@ -380,6 +404,9 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
         }
         if let Some(d) = &desktop {
             d.summary()
+        }
+        if interpolated > 0 || o.interpolation {
+            println!("interpolated={interpolated}");
         }
         println!("completed={completed} direct={} interpreted={} unmapped={} audio_samples={audio} pcm_sha256={}",s.recompiled_instructions,s.interpreted_instructions,s.memory.fault_summary().len(),if hash_audio{format!("{:x}",pcm.finalize())}else{"off".to_string()});
         if s.recompiled_instructions == 0 && completed > scene.start {

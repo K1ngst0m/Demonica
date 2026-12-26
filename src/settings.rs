@@ -101,6 +101,16 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
             .transpose()?
             .unwrap_or(false);
     }
+    if !explicit("--interpolation") && !explicit("--no-interpolation") {
+        o.interpolation = prefs
+            .get("interpolation")
+            .map(|v| {
+                v.as_bool()
+                    .ok_or("Use interpolation = true or false in settings.toml")
+            })
+            .transpose()?
+            .unwrap_or(false);
+    }
     if !explicit("--resolution") {
         o.resolution = number("resolution", 2, 1, 4)?;
     }
@@ -151,6 +161,29 @@ mod tests {
         assert!(fs::read_to_string(&file)?.starts_with(initial));
         assert!(stage_text_locale(root, "auto", "es", &mut Batch::new(root)).is_err());
         assert_eq!(text_locale(&read(root)?), "fr");
+        Ok(())
+    }
+
+    #[test]
+    fn motion_is_optional_and_keeps_console_timing() -> Result<()> {
+        let prefs = "interpolation = true".parse()?;
+        let mut o = Options::default();
+        configure(&mut o, &[], &DocumentMut::new())?;
+        assert!(!o.interpolation);
+        configure(&mut o, &[], &prefs)?;
+        assert!(o.interpolation);
+        assert!(configure(&mut o, &[], &"interpolation=1".parse()?).is_err());
+        for (flag, saved, enabled) in [
+            ("--interpolation", false, true),
+            ("--no-interpolation", true, false),
+        ] {
+            let args = [OsString::from(flag)];
+            let mut o = Options::parse(args.clone())?.unwrap();
+            configure(&mut o, &args, &format!("interpolation = {saved}").parse()?)?;
+            assert_eq!(o.interpolation, enabled);
+        }
+        let console = Options::parse(["--console".into(), "--interpolation".into()])?.unwrap();
+        assert!(!console.interpolation);
         Ok(())
     }
 

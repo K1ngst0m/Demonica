@@ -841,7 +841,7 @@ impl Desktop {
         if !hold && !native {
             let src = zakuro_common::Screen::Top;
             let top = s
-                .upright_screen(src, false)
+                .upright_screen(src, s.shows_between())
                 .unwrap_or_else(|| s.read_screen_scaled(src));
             upload(creator, &mut layers.top, &top)?;
         }

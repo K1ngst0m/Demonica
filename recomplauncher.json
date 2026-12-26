@@ -220,6 +220,17 @@
       }
     },
     {
+      "id": "interpolation",
+      "label": "Frame interpolation",
+      "group": "Display",
+      "help": "Smooth movement and turns in dungeons. Requires shared Vulkan and uses more GPU power.",
+      "choices": [
+        {"label": "Off", "set": {"interpolation": "false"}},
+        {"label": "On", "set": {"interpolation": "true"}}
+      ],
+      "defaults": {"interpolation": "false"}
+    },
+    {
       "id": "hd_font",
       "label": "English font",
       "group": "Display",
@@ -316,6 +327,7 @@
         "exp": "1",
         "macca": "1",
         "resolution": "2",
+        "interpolation": "false",
         "hd_font": "false",
         "minimap": "\"nearby\"",
         "window": "\"auto\"",

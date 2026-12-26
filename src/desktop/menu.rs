@@ -22,6 +22,7 @@ enum Item {
     Exp,
     Money,
     Resolution,
+    Interpolation,
     EnglishFont,
     Inset,
     Window,
@@ -35,9 +36,9 @@ enum Item {
 }
 use Item::{
     Art as Portraits, Backups, Campaign as Rules, Card, Controls, EnglishFont, Exp, Inset,
-    Language, Mods, Money, Packs, Resolution, Resume, Session, Volume, Window,
+    Interpolation, Language, Mods, Money, Packs, Resolution, Resume, Session, Volume, Window,
 };
-const ROWS: [Item; 17] = [
+const ROWS: [Item; 18] = [
     Resume,
     Backups,
     Rules,
@@ -45,6 +46,7 @@ const ROWS: [Item; 17] = [
     Exp,
     Money,
     Resolution,
+    Interpolation,
     EnglishFont,
     Inset,
     Window,
@@ -119,6 +121,7 @@ pub struct Menu {
     volume: u8,
     speed: speed::Config,
     pub(crate) minimap: Minimap,
+    pub(crate) interpolation: Option<bool>,
     scale: u32,
     exp: u32,
     money: u32,
@@ -146,6 +149,7 @@ impl Menu {
         cart: bool,
         active: Option<&crate::packages::Active>,
         editing_mods: bool,
+        direct: bool,
     ) -> Result<Self> {
         Ok(Self {
             row: 0,
@@ -156,6 +160,7 @@ impl Menu {
             volume: o.volume,
             speed: o.speed,
             minimap: o.minimap,
+            interpolation: direct.then_some(o.interpolation),
             scale: o.resolution,
             exp: o.boost.exp,
             money: o.boost.macca,
@@ -237,6 +242,16 @@ impl Menu {
                         "Internal resolution",
                         format!("{}×", self.scale),
                         self.scale != o.resolution,
+                    ),
+                    Interpolation => (
+                        mido::i18n::FRAME_INTERPOLATION,
+                        match self.interpolation {
+                            Some(true) => "On",
+                            Some(false) => "Off",
+                            None => "Unavailable",
+                        }
+                        .into(),
+                        false,
                     ),
                     EnglishFont => (
                         "English font",
@@ -347,6 +362,8 @@ impl Menu {
             Exp => "Scale battle EXP for the protagonist, party and reserves.",
             Money => "Scale battle winnings. Shop prices and treasure stay the same.",
             Resolution => "Higher values improve 3D detail and increase GPU usage.",
+            Interpolation if self.interpolation.is_none() => "Frame interpolation requires shared Vulkan.",
+            Interpolation => "Smooth dungeon movement and turns. Uses more GPU power.",
             EnglishFont => "HD overrides matching font textures. Use Vulkan and 2× resolution or higher.",
             Inset => "Choose the walking view in immersive mode. You can still open the full map.",
             Window => "Automatic uses fullscreen on Steam Deck or in Big Picture.",
@@ -586,6 +603,12 @@ impl Menu {
                     art.switch(gpu, true, false)?;
                 }
                 self.art = next;
+            }
+            Interpolation => {
+                if let Some(current) = &mut self.interpolation {
+                    settings::set(&self.root, "interpolation", value(!*current))?;
+                    *current = !*current;
+                }
             }
             EnglishFont => art.toggle_font(&self.root, &mut system.gpu)?,
             Exp | Money | Resolution => {

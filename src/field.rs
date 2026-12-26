@@ -92,6 +92,12 @@ pub struct Hud {
     pub(crate) lab_header_or_shade: bool,
 }
 
+impl Hud {
+    pub fn walking(&self) -> bool {
+        self.search && self.party && !self.scanning && !self.dialogue
+    }
+}
+
 thread_local! {static BATCH: Cell<Hud> = Cell::new(Hud::default());}
 
 #[derive(Default)]
