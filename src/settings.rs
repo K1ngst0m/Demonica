@@ -1,5 +1,5 @@
 //! Launcher and standalone preferences. Recordings always use explicit flags.
-use crate::{campaign::Campaign, ds::art::Art, options::Options};
+use crate::{campaign::Campaign, options::Options};
 use mido::Result;
 use std::{ffi::OsString, fs, io::ErrorKind, path::Path};
 use toml_edit::DocumentMut;
@@ -15,31 +15,24 @@ pub fn read(root: &Path) -> Result<DocumentMut> {
 }
 
 pub fn apply(o: &mut Options, args: &[OsString]) -> Result<()> {
-    // Offline recovery and package checks must use the campaign selected
-    // in the menu, even if graphics settings cannot be loaded.
-    if o.saves.is_some() || (o.prepare && o.package.is_some()) {
+    // Recovery only needs the profile, even if artwork or display settings
+    // cannot be loaded. It never requires either cartridge.
+    if o.saves.is_some() {
         if !o.campaign_locked() {
             o.campaign = campaign(&read(&o.preferences_dir()?)?)?;
         }
         return Ok(());
     }
-    if o.verify || o.prepare || o.headless || o.replay.is_some() || o.console {
+    if !o.prepare && (o.verify || o.headless || o.replay.is_some() || o.console) {
         return Ok(());
     }
     let prefs = read(&o.preferences_dir()?)?;
     configure(o, args, &prefs)?;
-    if o.ds.is_none() && crate::options::launcher().is_none() {
+    if o.ds.is_none() && crate::options::launcher().is_none() && (!o.prepare || o.needs_ds()) {
         o.ds = fs::read_to_string(o.preferences_dir()?.join("ds.path"))
             .ok()
             .map(std::path::PathBuf::from)
             .filter(|p| p.is_file());
-    }
-    if !o.use_saved_game()
-        && o.ds.is_none()
-        && (o.art == Art::Ds || o.campaign == Campaign::ClassicPreview)
-    {
-        println!("wrong-input ds");
-        return Err("Choose the original US Strange Journey .nds file, or switch both Campaign and Artwork to Redux.".into());
     }
     Ok(())
 }
@@ -83,6 +76,11 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
     if !explicit("--art") {
         o.art = name("art")?.parse()?;
     }
+    // The Launcher can change either choice before Setup, with or without
+    // a mod ZIP. Check the same inputs as Play, without opening a display.
+    if o.prepare {
+        return Ok(());
+    }
     if !explicit("--exp") {
         o.boost.exp = number("exp", 1, 1, 8)?;
     }
@@ -118,6 +116,53 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ds::art::Art;
+
+    #[test]
+    fn setup_and_play_resolve_the_same_cartridges() -> Result<()> {
+        for (saved, rules, art, required) in [
+            ("", Campaign::Redux, Art::Redux, false),
+            (
+                "campaign='classic-preview'",
+                Campaign::ClassicPreview,
+                Art::Redux,
+                true,
+            ),
+            ("art='ds'", Campaign::Redux, Art::Ds, true),
+            (
+                "campaign='classic-preview'\nart='ds'",
+                Campaign::ClassicPreview,
+                Art::Ds,
+                true,
+            ),
+        ] {
+            let prefs = saved.parse::<DocumentMut>()?;
+            for flags in [
+                "",
+                "--prepare",
+                "--prepare --textures t.zip",
+                "--prepare --mod m.zip",
+            ] {
+                let args: Vec<_> = flags.split_whitespace().map(OsString::from).collect();
+                let mut o = Options::parse(args.clone())?.unwrap();
+                configure(&mut o, &args, &prefs)?;
+                assert_eq!((o.campaign, o.art, o.needs_ds()), (rules, art, required));
+            }
+        }
+        let prefs = "campaign='classic-preview'\nart='ds'\nvolume=150".parse::<DocumentMut>()?;
+        for flags in ["--campaign=redux --art=redux", "--data private --art redux"] {
+            let args: Vec<_> = format!("--prepare {flags}")
+                .split_whitespace()
+                .map(OsString::from)
+                .collect();
+            let mut o = Options::parse(args.clone())?.unwrap();
+            configure(&mut o, &args, &prefs)?;
+            assert_eq!(o.campaign, Campaign::Redux);
+            assert!(!o.needs_ds());
+        }
+        Ok(())
+    }
+
     #[test]
     fn switches_do_not_override_explicit_or_isolated_profiles() -> Result<()> {
         let file:DocumentMut="campaign='classic-preview'\nart='ds'\nexp=8\nmacca=7\nresolution=3\nvolume=45\nwindow='fullscreen'".parse()?;

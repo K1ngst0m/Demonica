@@ -61,6 +61,7 @@ pub(crate) enum GamePrompt {
     Redux,
     RetryRedux,
     Ds,
+    LauncherDs,
 }
 
 fn choose_redux(o: &Options) -> Result<Choice<Vec<u8>>> {
@@ -133,13 +134,19 @@ pub fn game(o: &mut Options) -> Result<Option<Game>> {
     } else {
         return Err("Supply --game PATH. See --help".into());
     };
-    let ds = if standalone {
+    // The launcher lets players change Campaign and Artwork after Setup.
+    // It owns the input paths, so only offer a way back or an explicit switch.
+    let launcher_prompt = o.ds.is_none() && o.can_prompt() && crate::options::launcher().is_some();
+    let ds = if standalone || launcher_prompt {
         let saved = o.ds.as_deref().and_then(|p| Cartridge::open(p).ok());
-        if saved.is_none()
-            && (o.campaign != crate::campaign::Campaign::Redux || o.art == crate::ds::art::Art::Ds)
-        {
+        if saved.is_none() && o.needs_ds() {
             picked = true;
-            match crate::desktop::menu::pick_game(o, GamePrompt::Ds, |p| Cartridge::open(p))? {
+            let prompt = if launcher_prompt {
+                GamePrompt::LauncherDs
+            } else {
+                GamePrompt::Ds
+            };
+            match crate::desktop::menu::pick_game(o, prompt, |p| Cartridge::open(p))? {
                 Choice::Cancel => return Ok(None),
                 Choice::File(path, ds) => {
                     atomic(
@@ -175,14 +182,14 @@ pub fn game(o: &mut Options) -> Result<Option<Game>> {
                 }
             })?
     };
+    // Validate before opening a save session or staging either package.
+    // Point the Launcher to the optional DS input that this profile needs.
+    if ds.is_none() && o.needs_ds() {
+        let reason = "Choose the original US Strange Journey .nds file, or switch both Campaign and Artwork to Redux.";
+        println!("wrong-input ds {reason}");
+        return Err(reason.into());
+    }
     if o.prepare {
-        if o.package.is_some()
-            && o.campaign == crate::campaign::Campaign::ClassicPreview
-            && ds.is_none()
-        {
-            println!("wrong-input ds Classic mod checks require the DS game");
-            return Err("Missing DS game".into());
-        }
         let data = o.data()?;
         let _session = o.campaign.session(&data)?;
         let _library = crate::packs::lock(o, &data)?;

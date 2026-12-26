@@ -10,14 +10,26 @@ pub(crate) fn pick_game<T>(
     prompt: GamePrompt,
     verify: impl Fn(&Path) -> Result<T>,
 ) -> Result<Choice<T>> {
-    let ds = matches!(prompt, GamePrompt::Ds);
-    let mut browser = Browser::open(&o.preferences_dir()?, false)?.with_extensions(if ds {
-        &["nds"]
+    let ds = matches!(prompt, GamePrompt::Ds | GamePrompt::LauncherDs);
+    let mut browser = if matches!(prompt, GamePrompt::LauncherDs) {
+        None
     } else {
-        &["3ds", "cci", "cia"]
-    });
+        Some(
+            Browser::open(&o.preferences_dir()?, false)?.with_extensions(if ds {
+                &["nds"]
+            } else {
+                &["3ds", "cci", "cia"]
+            }),
+        )
+    };
     let lang = language::Language::new(&o.menu_language);
-    let (title, format, help) = if ds {
+    let (title, format, help) = if browser.is_none() {
+        (
+            "DS GAME REQUIRED",
+            "RecompLauncher",
+            "Choose your original US .nds in RecompLauncher Setup.",
+        )
+    } else if ds {
         (
             "SELECT DS GAME",
             "BMTE  /  .nds",
@@ -63,14 +75,27 @@ pub(crate) fn pick_game<T>(
     });
     let classic = o.campaign == Campaign::ClassicPreview;
     loop {
-        let mut rows: Vec<_> = browser
-            .rows()
-            .iter()
-            .map(|(name, v)| Line::Setting(lang.path(name), v.clone(), false))
-            .collect();
-        // Only offer switching at the list of locations, just above Back.
-        let fallback =
-            (ds && browser.hint() == mido::i18n::MOD_BROWSE_HINT).then_some(rows.len() - 1);
+        let (mut rows, fallback) = if let Some(browser) = &browser {
+            let rows: Vec<_> = browser
+                .rows()
+                .into_iter()
+                .map(|(name, v)| Line::Setting(lang.path(&name), v, false))
+                .collect();
+            // Only offer switching at the list of locations, just above Back.
+            let fallback =
+                (ds && browser.hint() == mido::i18n::MOD_BROWSE_HINT).then_some(rows.len() - 1);
+            (rows, fallback)
+        } else {
+            // Confirming the default exits without modifying the profile.
+            (
+                vec![Line::Setting(
+                    lang.text("Return to Launcher"),
+                    String::new(),
+                    false,
+                )],
+                Some(1),
+            )
+        };
         if let Some(row) = fallback {
             let label = if classic {
                 "Switch to Redux"
@@ -128,9 +153,16 @@ pub(crate) fn pick_game<T>(
             }
             Action::Quit | Action::Close => return Ok(Choice::Cancel),
             Action::Edit(0) if fallback == Some(selected) => return Ok(Choice::UseRedux),
-            Action::Edit(0) if selected + 1 == rows.len() => browser.back(),
-            Action::Edit(0) => browser.select(selected),
-            Action::Back => browser.back(),
+            Action::Edit(0) | Action::Back => {
+                let Some(browser) = &mut browser else {
+                    return Ok(Choice::Cancel);
+                };
+                if matches!(action, Action::Back) || selected + 1 == rows.len() {
+                    browser.back()
+                } else {
+                    browser.select(selected)
+                }
+            }
             _ => continue,
         };
         match picked {

@@ -131,6 +131,8 @@ pub(super) const LOCAL: &[(&str, &str, &str)] = &[
     ("Use Redux artwork", "Redux のイラストを使用", "使用 Redux 美术"),
     ("Use Redux saves and artwork. Your Classic saves will stay separate.", "Redux のセーブデータとイラストを使用します。Classic のセーブデータは別に保持されます。", "使用 Redux 存档和美术。Classic 存档单独保留。"),
     ("Keep your current saves and use Redux artwork without the DS file.", "現在のセーブデータを維持し、DS ファイルなしで Redux のイラストを使用します。", "保留当前存档，使用 Redux 美术，无需 DS 文件。"),
+    ("DS GAME REQUIRED", "DS 版が必要です", "需要 DS 版游戏"),
+    ("Return to Launcher", "RecompLauncher に戻る", "返回 RecompLauncher"),
     ("SELECT DS GAME", "DS 版を選択", "选择 DS 版游戏"),
     ("DS file verified. Choose a campaign or artwork, then restart.", "DS 版を確認しました。モードかイラストを選んで再起動してください。", "DS 文件已验证。选择游戏模式或美术后重启。"),
     ("Yellow values apply on restart", "黄色の項目は再起動後に反映されます", "黄色选项在重启后生效"),

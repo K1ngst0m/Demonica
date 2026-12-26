@@ -231,11 +231,18 @@ impl Options {
         self.data.is_some() || self.campaign_explicit
     }
 
+    pub fn needs_ds(&self) -> bool {
+        self.campaign == Campaign::ClassicPreview || self.art == Art::Ds
+    }
+
     // A flag such as --safe-mode should not force players to supply the
     // cartridge again. Keep automated jobs and launcher setup noninteractive.
     pub fn use_saved_game(&self) -> bool {
-        self.game.is_none()
-            && !self.campaign_locked()
+        self.game.is_none() && self.can_prompt() && launcher().is_none()
+    }
+
+    pub fn can_prompt(&self) -> bool {
+        !self.campaign_locked()
             && !self.prepare
             && !self.verify
             && self.saves.is_none()
@@ -244,7 +251,6 @@ impl Options {
             && self.replay.is_none()
             && self.record.is_none()
             && self.frames == u64::MAX
-            && launcher().is_none()
     }
     pub fn use_packages(&self) -> bool {
         !self.safe_mode
@@ -356,8 +362,10 @@ mod tests {
             assert!(safe.use_saved_game());
             assert!(!safe.use_packages());
         }
+        let supplied = parse("--game file.3ds");
+        assert!(supplied.can_prompt());
+        assert!(!supplied.use_saved_game());
         for flags in [
-            "--game file.3ds",
             "--prepare",
             "--verify",
             "--data private",
@@ -367,7 +375,7 @@ mod tests {
             "--safe-mode --raw-replay lane",
             "--safe-mode --console",
         ] {
-            assert!(!parse(flags).use_saved_game(), "{flags}");
+            assert!(!parse(flags).can_prompt(), "{flags}");
         }
     }
 
