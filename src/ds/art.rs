@@ -168,30 +168,156 @@ fn make(ds: &Cartridge, game: &Title, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-// Resolve mounts at startup or on installation. F7 and F8 can be pressed while a game
-// is saving. They must never rescan a removed directory or end the session.
+// A texture pack can come from a command line directory or from the library,
+// where the player may have disabled individual categories.
+struct Source {
+    root: std::path::PathBuf,
+    entry: Option<Entry>,
+}
+
+impl Source {
+    fn library(root: &Path, entry: &Entry) -> Self {
+        Self {
+            root: root.to_owned(),
+            entry: Some(entry.clone()),
+        }
+    }
+
+    fn open(&self) -> Result<Pack> {
+        match &self.entry {
+            Some(entry) => entry.open_with(&self.root, None),
+            None => Pack::open(&self.root),
+        }
+        .ok_or_else(|| "No usable replacement textures".into())
+    }
+}
+
+// F7 and F8 can be pressed during a save. Prepare both states before
+// publishing a change so neither shortcut has to touch the filesystem.
+#[derive(Default)]
+struct Mounts {
+    plain: Option<Arc<Pack>>,
+    with_pack: Option<Arc<Pack>>,
+    live: Live,
+    pack_labels: bool,
+}
+
+impl Mounts {
+    fn open(ds: Option<&Path>, user: Option<&Source>, font: Option<&Path>) -> Result<Self> {
+        let compose = |user: Option<&Source>| -> Result<Option<Arc<Pack>>> {
+            let mut pack: Option<Pack> = None;
+            // Only the generated font sheets take priority over the player's
+            // pack. A custom portrait still overrides its DS counterpart.
+            for layer in [
+                ds.map(|p| Pack::open(p).ok_or("Cannot read DS artwork"))
+                    .transpose()?,
+                user.map(Source::open).transpose()?,
+                font.map(|p| Pack::open(p).ok_or("Cannot read HD font"))
+                    .transpose()?,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if let Some(base) = &mut pack {
+                    base.overlay(layer);
+                } else {
+                    pack = Some(layer);
+                }
+            }
+            Ok(pack.map(Arc::new))
+        };
+        let mut mounts = Self {
+            plain: compose(None)?,
+            ..Default::default()
+        };
+        if let Some(src) = user {
+            mounts.with_pack = compose(Some(src))?;
+            if let Some(pack) = &mounts.with_pack {
+                let entry = src.entry.as_ref();
+                mounts.live.bind(&src.root, entry, pack);
+                let base = entry.map_or_else(|| src.root.clone(), |e| e.folder(&src.root));
+                mounts.pack_labels = pack.counts_in(&base.join(crate::hd_font::SHEET)).0 != 0;
+            }
+        }
+        Ok(mounts)
+    }
+}
+
 pub struct Artwork {
     files: Option<TempDir>,
-    original: Option<Arc<Pack>>,
-    portraits: Option<Arc<Pack>>,
-    combined: Option<Arc<Pack>>,
+    game_path: std::path::PathBuf,
+    font_files: Option<TempDir>,
+    source: Option<Source>,
+    redux: Mounts,
+    ds: Option<Mounts>,
     art: Art,
     allow_software: bool,
     mods: bool,
-    noto: bool,
-    live: [Live; 2],
 }
 
 impl Artwork {
+    pub fn font_enabled(&self) -> bool {
+        self.redux.plain.is_some()
+    }
     pub fn hd_labels(&self) -> bool {
-        self.mods && self.noto
+        self.font_enabled() || (self.mods && self.active().pack_labels)
     }
     pub fn current(&self) -> Art {
         self.art
     }
     pub fn can_switch(&self) -> bool {
-        self.portraits.is_some()
+        self.ds.is_some()
     }
+
+    fn active(&self) -> &Mounts {
+        match (&self.ds, self.art) {
+            (Some(ds), Art::Ds) => ds,
+            _ => &self.redux,
+        }
+    }
+
+    fn prepare_font(&mut self) -> Result<()> {
+        if self.font_files.is_none() {
+            let folder = tempfile::tempdir()?;
+            fs::create_dir(folder.path().join("Fonts"))?;
+            crate::hd_font::write(&Title::load(&self.game_path)?, |name, bytes| {
+                fs::write(folder.path().join(name), bytes)?;
+                Ok(())
+            })?;
+            self.font_files = Some(folder);
+        }
+        Ok(())
+    }
+
+    fn build(&self, user: Option<&Source>, hd: bool) -> Result<(Mounts, Option<Mounts>)> {
+        let font = if hd {
+            Some(self.font_files.as_ref().ok_or("Missing HD font")?.path())
+        } else {
+            None
+        };
+        let redux = Mounts::open(None, user, font)?;
+        let ds = self
+            .files
+            .as_ref()
+            .map(|d| Mounts::open(Some(d.path()), user, font))
+            .transpose()?;
+        Ok((redux, ds))
+    }
+
+    pub fn toggle_font(&mut self, root: &Path, gpu: &mut Gpu) -> Result<()> {
+        if !gpu.draws_on_gpu() {
+            return Err("HD text needs Vulkan.".into());
+        }
+        let hd = !self.font_enabled();
+        if hd {
+            self.prepare_font()?;
+        }
+        let next = self.build(self.source.as_ref(), hd)?;
+        crate::settings::set(root, "hd_font", toml_edit::value(hd))?;
+        (self.redux, self.ds) = next;
+        self.apply(gpu)
+    }
+
     pub fn open(o: &Options, game: &crate::setup::Game, data: &Path) -> Result<Self> {
         let root = o.preferences_dir()?;
         let library = if packs::managed(o) && !o.safe_mode {
@@ -207,7 +333,6 @@ impl Artwork {
             .iter()
             .find(|e| e.enabled && e.selected() != 0);
         let mut files = None;
-        let mut portraits = None;
         if let Some(cart) = game
             .ds
             .as_ref()
@@ -215,64 +340,57 @@ impl Artwork {
         {
             let dir = tempfile::tempdir_in(data)?;
             make(cart, &Title::load(&game.path)?, dir.path())?;
-            let open = || Pack::open(dir.path()).ok_or("Cannot read DS artwork");
-            portraits = Some(Arc::new(open()?));
             files = Some(dir);
         }
         let mut art = Self {
             files,
-            original: None,
-            portraits,
-            combined: None,
+            game_path: game.path.clone(),
+            font_files: None,
+            source: None,
+            redux: Mounts::default(),
+            ds: None,
             art: o.art,
             allow_software: packs::managed(o),
             mods: false,
-            noto: false,
-            live: Default::default(),
         };
-        if let Some(path) = o.textures.as_ref() {
-            art.load(None, path, || Pack::open(path))
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-        } else if let Some(e) = entry {
-            if let Err(err) = art.load(Some(e), &root, || e.open_with(&root, None)) {
-                log::warn!("Cannot mount {}: {err}", e.name);
+        if o.hd_font {
+            if let Err(e) = art.prepare_font() {
+                if !art.allow_software {
+                    return Err(e);
+                }
+                log::warn!("HD text unavailable for this session: {e}");
             }
+        }
+        let hd = art.font_files.is_some();
+        if let Some(path) = &o.textures {
+            let source = Source {
+                root: path.clone(),
+                entry: None,
+            };
+            art.load(Some(source), hd)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+        } else if let Some(entry) = entry {
+            if let Err(e) = art.load(Some(Source::library(&root, entry)), hd) {
+                log::warn!("Cannot mount {}: {e}", entry.name);
+                art.load(None, hd)?;
+            }
+        } else {
+            art.load(None, hd)?;
         }
         Ok(art)
     }
 
-    fn load(
-        &mut self,
-        entry: Option<&Entry>,
-        root: &Path,
-        open: impl Fn() -> Option<Pack>,
-    ) -> Result<()> {
-        let pack = Arc::new(open().ok_or("No usable replacement textures")?);
-        let combined = if let Some(ds) = &self.files {
-            let mut both = Pack::open(ds.path()).ok_or("Cannot read DS artwork")?;
-            both.overlay(open().ok_or("Cannot reopen texture pack")?);
-            Some(Arc::new(both))
-        } else {
-            None
-        };
-        let mut live = [Live::default(), Live::default()];
-        live[0].bind(root, entry, &pack);
-        if let Some(both) = &combined {
-            live[1].bind(root, entry, both);
-        }
-        let base = entry.map_or_else(|| root.to_owned(), |e| e.folder(root));
-        self.noto = pack.counts_in(&base.join(crate::hd_font::SHEET)).0 != 0;
-        self.live = live;
-        self.original = Some(pack);
-        self.combined = combined;
-        self.mods = true;
+    fn load(&mut self, source: Option<Source>, hd: bool) -> Result<()> {
+        (self.redux, self.ds) = self.build(source.as_ref(), hd)?;
+        self.mods = source.is_some();
+        self.source = source;
         Ok(())
     }
 
     pub fn pack_status(&self) -> &'static str {
         if self.mods {
             "Active"
-        } else if self.original.is_some() {
+        } else if self.source.is_some() {
             "Paused"
         } else {
             "Off"
@@ -283,30 +401,26 @@ impl Artwork {
         if !self.mods {
             return None;
         }
-        self.live[usize::from(self.art == Art::Ds)].counts(entry)
+        self.active().live.counts(entry)
     }
 
     pub fn reload(&mut self, root: &Path, entry: Option<&Entry>, gpu: &mut Gpu) -> Result<()> {
-        if let Some(e) = entry.filter(|e| e.selected() != 0) {
-            if !gpu.draws_on_gpu() {
-                return Err("Texture packs need Vulkan".into());
-            }
-            self.load(Some(e), root, || e.open_with(root, None))?;
-        } else {
-            self.original = None;
-            self.combined = None;
-            self.mods = false;
-            self.live = Default::default();
+        let source = entry
+            .filter(|e| e.selected() != 0)
+            .map(|e| Source::library(root, e));
+        if source.is_some() && !gpu.draws_on_gpu() {
+            return Err("Texture packs need Vulkan".into());
         }
+        self.load(source, self.font_enabled())?;
         self.apply(gpu)
     }
 
     fn selected(&self) -> Option<Arc<Pack>> {
-        match (self.art, self.mods) {
-            (Art::Redux, false) => None,
-            (Art::Redux, true) => self.original.clone(),
-            (Art::Ds, false) => self.portraits.clone(),
-            (Art::Ds, true) => self.combined.clone(),
+        let mounts = self.active();
+        if self.mods {
+            mounts.with_pack.clone()
+        } else {
+            mounts.plain.clone()
         }
     }
 
@@ -314,7 +428,8 @@ impl Artwork {
         // Startup recovery can land on a software renderer after the
         // artwork preference has been loaded. Let players reach settings
         // without rewriting that preference or changing their campaign.
-        if self.allow_software && self.art == Art::Ds && !gpu.draws_on_gpu() {
+        if self.allow_software && self.selected().is_some() && !gpu.draws_on_gpu() {
+            self.redux.plain = None;
             self.art = Art::Redux;
             self.mods = false;
             log::warn!(
@@ -329,6 +444,7 @@ impl Artwork {
             );
         }
         println!("art={:?} replacement_textures={}", self.art, self.mods);
+        println!("hd_font={}", self.font_enabled());
         Ok(())
     }
 
@@ -336,8 +452,8 @@ impl Artwork {
         if !gpu.draws_on_gpu() {
             return Ok(());
         }
-        let art = art && self.portraits.is_some();
-        let mods = mods && self.original.is_some();
+        let art = art && self.can_switch();
+        let mods = mods && self.source.is_some();
         if art {
             self.art = if self.art == Art::Ds {
                 Art::Redux
@@ -358,6 +474,35 @@ impl Artwork {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_font_only_overrides_its_own_keys() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let make = |name: &str, keys: &[&str]| -> Result<_> {
+            let folder = dir.path().join(name);
+            fs::create_dir_all(&folder)?;
+            crate::save(&folder.join("sample.png"), &(vec![255; 256].into(), 8, 8))?;
+            let keys: BTreeMap<_, _> = keys.iter().map(|k| (*k, "sample.png")).collect();
+            fs::write(
+                folder.join("pack.json"),
+                serde_json::to_vec(&serde_json::json!({"textures":keys}))?,
+            )?;
+            Ok(folder)
+        };
+        let ds = make("ds", &["0101010101010101", "0202020202020202"])?;
+        let user = Source {
+            root: make("pack", &["0202020202020202", "0303030303030303"])?,
+            entry: None,
+        };
+        let hd = make("font", &["0303030303030303"])?;
+        let mounts = Mounts::open(Some(&ds), Some(&user), Some(&hd))?;
+        let winners = |p: &Pack| [&ds, &user.root, &hd].map(|path| p.counts_in(path).0);
+        assert_eq!(winners(mounts.with_pack.as_ref().unwrap()), [1, 1, 1]);
+        assert_eq!(winners(mounts.plain.as_ref().unwrap()), [2, 0, 1]);
+        let off = Mounts::open(Some(&ds), Some(&user), None)?;
+        assert_eq!(winners(off.with_pack.as_ref().unwrap()), [1, 2, 0]);
+        Ok(())
+    }
 
     #[test]
     fn label_metrics_follow_the_mounted_sheet() -> Result<()> {
@@ -412,15 +557,21 @@ mod tests {
         let mut options = Options {
             data: Some(dir.path().to_owned()),
             art: Art::Ds,
+            hd_font: true,
             ..Options::default()
         };
         let mut gpu = Gpu::new();
         let mut live = Artwork::open(&options, &game, dir.path())?;
+        assert!(live.font_enabled() && live.hd_labels());
         assert!(live.selected().is_some());
         live.apply(&mut gpu)?;
         live.switch(&mut gpu, true, true)?;
         assert_eq!(live.current(), Art::Redux);
         assert!(live.selected().is_none());
+        assert!(!live.hd_labels());
+        assert!(options.hd_font);
+        assert!(live.toggle_font(dir.path(), &mut gpu).is_err());
+        assert!(!dir.path().join("settings.toml").exists());
         assert_eq!(options.art, Art::Ds);
 
         options.headless = true;

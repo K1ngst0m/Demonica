@@ -21,6 +21,7 @@ enum Item {
     Exp,
     Money,
     Resolution,
+    EnglishFont,
     Window,
     Language,
     Volume,
@@ -31,12 +32,26 @@ enum Item {
     Session,
 }
 use Item::{
-    Art as Portraits, Backups, Campaign as Rules, Card, Controls, Exp, Language, Mods, Money,
-    Packs, Resolution, Resume, Session, Volume, Window,
+    Art as Portraits, Backups, Campaign as Rules, Card, Controls, EnglishFont, Exp, Language, Mods,
+    Money, Packs, Resolution, Resume, Session, Volume, Window,
 };
-const ROWS: [Item; 15] = [
-    Resume, Backups, Rules, Portraits, Exp, Money, Resolution, Window, Language, Volume, Controls,
-    Packs, Mods, Card, Session,
+const ROWS: [Item; 16] = [
+    Resume,
+    Backups,
+    Rules,
+    Portraits,
+    Exp,
+    Money,
+    Resolution,
+    EnglishFont,
+    Window,
+    Language,
+    Volume,
+    Controls,
+    Packs,
+    Mods,
+    Card,
+    Session,
 ];
 const MODES: [&str; 3] = ["auto", "windowed", "fullscreen"];
 const LABELS: [&str; 3] = ["Automatic", "Windowed", "Fullscreen"];
@@ -67,7 +82,8 @@ fn step(v: u32, by: i32, n: u32) -> u32 {
 
 impl Item {
     fn bypassed(self, o: &Options) -> bool {
-        o.safe_mode && (self == Mods || (self == Packs && o.textures.is_none()))
+        o.safe_mode
+            && (matches!(self, Mods | EnglishFont) || (self == Packs && o.textures.is_none()))
     }
 
     fn slider(self) -> bool {
@@ -210,6 +226,16 @@ impl Menu {
                         format!("{}×", self.scale),
                         self.scale != o.resolution,
                     ),
+                    EnglishFont => (
+                        "English font",
+                        if art.font_enabled() {
+                            "HD"
+                        } else {
+                            "Game or pack"
+                        }
+                        .into(),
+                        false,
+                    ),
                     Window => (
                         "Window mode",
                         LABELS[self.mode].into(),
@@ -291,6 +317,7 @@ impl Menu {
             Exp => "Scale battle EXP for the protagonist, party and reserves.",
             Money => "Scale battle winnings. Shop prices and treasure stay the same.",
             Resolution => "Higher values improve 3D detail and increase GPU usage.",
+            EnglishFont => "HD overrides matching font textures. Use Vulkan and 2× resolution or higher.",
             Window => "Automatic uses fullscreen on Steam Deck or in Big Picture.",
             Language => "Only changes System Config. For game text, use a translation mod.",
             Volume => "Adjust game audio. The new volume takes effect when you resume.",
@@ -531,6 +558,7 @@ impl Menu {
                 }
                 self.art = next;
             }
+            EnglishFont => art.toggle_font(&self.root, &mut system.gpu)?,
             Exp | Money | Resolution => {
                 let (field, key, n) = match item {
                     Exp => (&mut self.exp, "exp", 8),

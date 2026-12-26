@@ -87,6 +87,16 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
     if !explicit("--macca") {
         o.boost.macca = number("macca", 1, 1, 8)?;
     }
+    if !o.safe_mode && !explicit("--hd-font") {
+        o.hd_font = prefs
+            .get("hd_font")
+            .map(|v| {
+                v.as_bool()
+                    .ok_or("Use hd_font = true or false in settings.toml")
+            })
+            .transpose()?
+            .unwrap_or(false);
+    }
     if !explicit("--resolution") {
         o.resolution = number("resolution", 2, 1, 4)?;
     }
@@ -117,6 +127,25 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
 mod tests {
     use super::*;
     use crate::ds::art::Art;
+
+    #[test]
+    fn english_font_is_optional_and_skipped_in_safe_mode() -> Result<()> {
+        let mut o = Options::default();
+        configure(&mut o, &[], &DocumentMut::new())?;
+        assert!(!o.hd_font);
+        configure(&mut o, &[], &"hd_font = true".parse()?)?;
+        assert!(o.hd_font);
+        configure(&mut o, &["--hd-font".into()], &"hd_font = false".parse()?)?;
+        assert!(o.hd_font);
+        assert!(configure(&mut o, &[], &"hd_font = 2".parse()?).is_err());
+        let mut safe = Options {
+            safe_mode: true,
+            ..Default::default()
+        };
+        configure(&mut safe, &[], &"hd_font = true".parse()?)?;
+        assert!(!safe.hd_font);
+        Ok(())
+    }
 
     #[test]
     fn setup_and_play_resolve_the_same_cartridges() -> Result<()> {

@@ -32,6 +32,8 @@ Press **M** or **RT** to expand the map. Pan with movement controls or drag with
 
 Open settings with **F6** or **LT + Start** to adjust volume, display and battle rewards (1× to 8×). For yellow values, save your progress and choose **Restart or quit → Apply and restart**. The settings menu supports English, Japanese and Simplified Chinese. This setting only changes the menu.
 
+For sharper English text, choose **English font → HD** in System Config or RecompLauncher. It uses your US game and Vulkan. Try 2× resolution or higher. Select **Game or pack** to restore your usual font.
+
 Hold **Left Shift** or push the **right stick up** for 2× speed. Release to return to normal speed.
 
 Use **Control bindings** to remap gameplay keys and buttons. Select an action and press its new key or button. If it’s in use, the two actions swap. Settings navigation stays unchanged.
@@ -58,5 +60,3 @@ git clone --recurse-submodules https://github.com/K1ngst0m/Demonica.git
 cd Demonica
 cargo run --release --locked
 ```
-
-For sharper English text, run `cargo run --release --locked --example hd-font -- game.3ds Demonica-HD-Font.zip` with your US Redux game. Drop the ZIP onto the game window and use 2× or higher resolution.

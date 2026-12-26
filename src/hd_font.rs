@@ -6,3 +6,7 @@ pub const MARGIN: f32 = 0.1;
 pub const LETTERS: &str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 pub const FIRST: usize = 305;
 pub const PERIOD: usize = 162;
+
+#[path = "hd_font/pack.rs"]
+mod pack;
+pub use pack::write;

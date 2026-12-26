@@ -21,6 +21,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --mod PATH         With --prepare, install a Mido API 1 ZIP
   --with-mods        Use installed packages during a diagnostic run
   --safe-mode        Skip installed mods, texture packs and loose file overrides
+  --hd-font          Use HD English text from your US game (Vulkan)
   --textures PATH    Texture folder (F7 toggles). With --prepare, install ZIP or folder
   --fullscreen       Open fullscreen
   --windowed         Open in a window
@@ -71,6 +72,7 @@ pub struct Options {
     pub package: Option<PathBuf>,
     pub with_mods: bool,
     pub safe_mode: bool,
+    pub hd_font: bool,
     pub textures: Option<PathBuf>,
     pub frames: u64,
     pub dump_lcd: bool,
@@ -122,6 +124,7 @@ impl Options {
                 "--game" => o.game = Some(value()?.into()),
                 "--data" => o.data = Some(value()?.into()),
                 "--mod" => o.package = Some(value()?.into()),
+                "--hd-font" => o.hd_font = true,
                 "--textures" => o.textures = Some(value()?.into()),
                 "--backup" | "--list-backups" | "--restore" => {
                     use crate::backups::Command;
@@ -210,7 +213,10 @@ impl Options {
                 "DS portraits require your USA copy of Strange Journey via --ds PATH".into(),
             );
         }
-        if o.console && (o.textures.is_some() || o.art == Art::Ds) {
+        if o.hd_font && o.safe_mode {
+            return Err("HD text is disabled in safe mode".into());
+        }
+        if o.console && (o.hd_font || o.textures.is_some() || o.art == Art::Ds) {
             return Err("--console uses original textures".into());
         }
         if o.saves.is_some()
@@ -347,6 +353,8 @@ mod tests {
             "--dump 2 --frames 1",
             "--record a --raw-replay b",
             "--console --textures abc",
+            "--console --hd-font",
+            "--safe-mode --hd-font",
             "--prepare --verify",
             "--take-over 2",
             "--take-over 21 --frames 20 --raw-replay a",

@@ -186,6 +186,19 @@
       }
     },
     {
+      "id": "hd_font",
+      "label": "English font",
+      "group": "Display",
+      "help": "HD uses your US game and takes priority over matching textures in packs. Requires Vulkan. Recommended at 2× resolution or higher.",
+      "choices": [
+        {"label": "Game or pack", "set": {"hd_font": "false"}},
+        {"label": "HD", "set": {"hd_font": "true"}}
+      ],
+      "defaults": {
+        "hd_font": "false"
+      }
+    },
+    {
       "id": "window",
       "help": "Automatic uses fullscreen on Steam Deck or in Big Picture and a window on desktop.",
       "label": "Window mode",
@@ -257,6 +270,7 @@
         "exp": "1",
         "macca": "1",
         "resolution": "2",
+        "hd_font": "false",
         "window": "\"auto\"",
         "menu_language": "\"en\"",
         "volume": "100"
