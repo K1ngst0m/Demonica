@@ -42,9 +42,15 @@ pub(super) fn mount(
     dir: &Path,
     files: &mut BTreeMap<u64, String>,
 ) -> Result<()> {
-    // The later block includes several aliases of the same Redux material
-    // with different DS art. Leave those and unknown slots unchanged.
-    for id in 1..=291 {
+    // Several later IDs share a texture between the recruit and the
+    // boss fight. Register a shared key once, only where both editions
+    // agree on the aliases. Asura (300/329) and McClane (295/347/348)
+    // each have distinct DS art behind a single Redux key. Leave those
+    // alone, along with Redux-only aliases and Jack and Ryan's faces.
+    for id in (1..=291).chain([
+        292, 293, 294, 296, 297, 298, 299, 301, 302, 303, 304, 305, 306, 309, 311, 312, 313, 316,
+        317, 318, 319, 320, 321, 322, 323, 324, 325, 333, 334, 335, 336, 345, 350,
+    ]) {
         let path = format!("Tex/stex/CharIcon/icon_en{id:03}.stex");
         let hash =
             key(romfs(game, &path)?).ok_or_else(|| format!("Unsupported Redux icon {path}"))?;
@@ -102,13 +108,46 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let mut entries = BTreeMap::new();
         mount(&ds, &game, dir.path(), &mut entries)?;
-        assert_eq!(entries.len(), 291);
+        assert_eq!(entries.len(), 324);
         assert_eq!(entries[&0x16b1_d797_93ea_3874], "icon111.png");
         assert_eq!(entries[&0xefb7_1867_a0e3_3177], "icon128.png");
-        for id in 292..=500 {
+        let icon = |id: usize| -> Result<u64> {
             let path = format!("Tex/stex/CharIcon/icon_en{id:03}.stex");
-            assert!(!entries.contains_key(&key(romfs(&game, &path)?).unwrap()));
+            key(romfs(&game, &path)?).ok_or_else(|| format!("Invalid icon {id}").into())
+        };
+        // Check every alternate material, including the story allies.
+        let mut matched = 0;
+        for id in 292..=500 {
+            let canonical = match id {
+                310 => 301,
+                314 => 335,
+                326 => 324,
+                327 => 297,
+                328 => 299,
+                330 => 292,
+                331 => 296,
+                332 => 309,
+                337 => 311,
+                338 | 349 => 306,
+                339 => 333,
+                340 => 334,
+                341 => 336,
+                295 | 300 | 307 | 308 | 315 | 329 | 342..=344 | 346..=348 | 351.. => {
+                    assert!(!entries.contains_key(&icon(id)?), "unexpected icon {id}");
+                    continue;
+                }
+                _ => id,
+            };
+            let name = format!("icon{canonical:03}.png");
+            assert_eq!(entries[&icon(id)?], name);
+            if id != canonical {
+                let original =
+                    |n| ds.packed(&format!("Data/Tex/Common/CharIcon/icon_en{n:03}.gfnt"));
+                assert_eq!(original(id)?, original(canonical)?);
+            }
+            matched += 1;
         }
+        assert_eq!(matched, 47);
         Ok(())
     }
 }
