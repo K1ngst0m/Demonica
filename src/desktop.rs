@@ -68,13 +68,9 @@ pub struct Desktop {
     shared_frames: u64,
     _sdl: sdl3::Sdl,
 }
-fn viewport((w, h): (u32, u32)) -> (f32, f32, f32) {
-    let scale = (w as f32 / 400.).min(h as f32 / 240.);
-    (
-        (w as f32 - 400. * scale) * 0.5,
-        (h as f32 - 240. * scale) * 0.5,
-        scale,
-    )
+fn viewport(size: (u32, u32)) -> (f32, f32, f32) {
+    let dst = presenter::viewport(size, 400. / 240.);
+    (dst.x, dst.y, dst.h / 240.)
 }
 
 impl Desktop {
