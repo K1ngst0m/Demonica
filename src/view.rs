@@ -129,6 +129,14 @@ impl Layout {
             plan.add(true, LOWER, 40., 0., 1.);
         } else if dual {
             plan.pair()
+        } else if hud.panorama {
+            // Every scrolling name reaches the top LCD. Keep the lower
+            // scenery out of menu detection, including during dialogue.
+            plan.page = "panorama";
+            plan.add(false, TOP, 0., 0., 1.);
+            if hud.credit_footer {
+                plan.badge([0., 210., 320., 30.], 40., 210., 1.);
+            }
         } else if hud.tutorial && !Grid(bottom).panel() {
             plan.scroll_hint = hud.scroll_hint;
             if plan.documents(&Grid(bottom)) {

@@ -45,6 +45,9 @@ pub struct Hud {
     pub equipment: bool,
     pub map: bool,
     pub legend: bool,
+    pub panorama: bool,
+    pub credit_footer: bool,
+    panorama_texture: u32,
     seen: bool,
     docked: bool,
     lab_header_or_shade: bool,
@@ -143,8 +146,19 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
     let layer = (z * 256.).round() as i32;
     let dim = r[REG_TEXTURE0_DIMENSIONS];
     let mut state = BATCH.get();
+    // The credits roll and ending illustrations span both LCDs. The
+    // game draws the same full-sized tiles on two different layers.
+    let tile = matches!(dim, 0x2000200 | 0x2000400 | 0x4000200)
+        && right - x == (dim >> 16) as f32
+        && bottom - y == (dim & 0xffff) as f32;
     match r[REG_FRAMEBUFFER_DIMENSIONS] {
         BOTTOM => {
+            if layer == 255 && tile && state.panorama_texture == dim {
+                state.panorama = true;
+                // The roll stops with the last tile flush against the
+                // bottom edge. Its copyright line stays below the logo.
+                state.credit_footer = dim == 0x2000200 && x == -96. && bottom == 240.;
+            }
             if dim == 0x1000100 && layer == 254 && [x, y, right, bottom] == [-8., -8., 328., 248.] {
                 state.map = true
             }
@@ -154,7 +168,12 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
             BATCH.set(state);
             return;
         }
-        TOP => state.seen = true,
+        TOP => {
+            state.seen = true;
+            if layer == 53 && tile {
+                state.panorama_texture = dim;
+            }
+        }
         _ => return,
     }
     if layer == 43 && dim == 0x800040 && x >= 300. && y == 9. && right - x == 12. && bottom == 35. {
@@ -286,6 +305,33 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panorama_requires_matching_artwork_on_both_screens() {
+        let mut vs = ShaderUnit::new();
+        vs.program[0] = 0x90000006;
+        let draw = |screen, layer: f32, dim: u32, x: f32, y: f32| {
+            let mut regs = [0u32; 0x300];
+            regs[REG_FRAMEBUFFER_DIMENSIONS] = screen;
+            regs[REG_TEXTURE0_DIMENSIONS] = dim;
+            let mut verts = [[[0.; 4]; 16]; 4];
+            verts[0][0] = [x, y, layer / 256., 1.];
+            verts[3][0] = [x + (dim >> 16) as f32, y + (dim & 0xffff) as f32, 0., 1.];
+            quad(1., &regs, &vs, &mut verts);
+        };
+        BATCH.set(Hud::default());
+        draw(TOP, 53., 0x2000200, -56., 40.);
+        draw(BOTTOM, 255., 0x2000400, -76., -408.);
+        assert!(!BATCH.get().panorama);
+        draw(BOTTOM, 255., 0x2000200, -96., -271.);
+        assert!(BATCH.get().panorama && !BATCH.get().credit_footer);
+        draw(BOTTOM, 255., 0x2000200, -96., -272.);
+        assert!(BATCH.take().credit_footer);
+        draw(TOP, 53., 0x4000200, -444., -201.);
+        draw(BOTTOM, 255., 0x4000200, -531., -221.);
+        let scene = BATCH.take();
+        assert!(scene.panorama && !scene.credit_footer);
+    }
 
     #[test]
     fn lesson_excludes_the_mission_sheet_and_waits_for_both_lcds() {
