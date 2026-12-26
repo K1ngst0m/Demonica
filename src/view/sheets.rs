@@ -484,6 +484,18 @@ impl Grid<'_> {
             && self.rgb(233, 228)[1] > 180
             && self.rgb(251, 230)[1] > 180
     }
+    fn mission_index(&self) -> bool {
+        // The grey Objective / State header remains on the touch LCD
+        // through the swap that retires the upper mission letter.
+        let [r, _, b] = self.rgb(2, 14);
+        r >= 80
+            && b.abs_diff(r) < 52
+            && self.rgb(245, 18)[0] >= 80
+            && matches!(
+                self.strip_keys(),
+                [false, false, false, false, true, true] | [true, true, false, false, true, true]
+            )
+    }
     pub(super) fn strip_keys(&self) -> [bool; 6] {
         [0, 53, 106, 159, 212, 265].map(|x| self.strip_key(x))
     }
@@ -855,20 +867,81 @@ impl Layout {
         }
         self.key_strip = Some(keys);
     }
-    fn mission(&mut self, g: &Grid<'_>, hud: Hud) {
-        self.page = "mission";
-        // Only the task log has the Main/Extra tabs, a blue divider and a
-        // status column. A new assignment also uses this letter background.
-        let keys = g.strip_keys();
-        if keys == [true, true, false, false, true, true]
-            && g.rgb(5, 10) == [45, 95, 159]
-            && g.rgb(245, 18)[0] >= 80
-        {
-            self.page = "mission-log";
-            self.scroll_hint = hud.scroll_hint;
-            self.reader(g, keys);
+    pub(super) const MISSION_BODY: Rect = [13., 80., 387., 142.];
+
+    // Keep the selected title, client and reward at native size across
+    // both panes. The index and the letter never share a hit region.
+    fn journal(&mut self, g: &Grid<'_>, hud: Hud, index: bool) {
+        self.page = "mission-transition";
+        if !index {
+            // While the letter slides, the upper LCD is one continuous
+            // scene. Wait for the index before separating header and body.
+            self.add(false, TOP, 0., 0., 1.);
             return;
         }
+        self.console_back();
+        self.add(false, [0., 0., 400., 72.], 0., 0., 1.);
+        self.add(
+            false,
+            Self::MISSION_BODY,
+            168.,
+            101.,
+            232. / Self::MISSION_BODY[2],
+        );
+        if hud.scroll_hint {
+            self.add(false, [0., 224., 400., 16.], 168., 192., 232. / 400.);
+        }
+        let keys = g.strip_keys();
+        let live = hud.mission && g.rgb(5, 10) == [45, 95, 159];
+        let rows = g.row_list(&[ListColumn::Document]);
+        if live {
+            self.page = "mission-log";
+            self.scroll_hint = hud.scroll_hint;
+            self.key_strip = Some(keys);
+            self.row_list = rows;
+        }
+        // Main missions are available before the Extra tab unlocks.
+        self.badge([99., 0., 122., 11.], 1., 79., 1.);
+        if keys[1] {
+            self.add(true, [69., 224., 35., 12.], 123., 78., 1.);
+        }
+        let k = 165. / 320.;
+        let focus = rows.map(|r| r.focus).or_else(|| {
+            // The black plate is already visible underneath the fading
+            // blue tint, before its bright outline becomes interactive.
+            (0..9).find(|&i| {
+                let y = 23 + usize::from(i) * 18;
+                g.rgb(230, y)[2] < 32 && g.rgb(230, y + 17)[2] < 32
+            })
+        });
+        for i in 0..9 {
+            if focus != Some(i) && g.rgb(230, 28 + usize::from(i) * 18)[1] < 120 {
+                continue;
+            }
+            // A raised title owns the four pixels above its normal cell.
+            // Clip that overlap out of the preceding strip.
+            let start = if focus == Some(i) { 0. } else { 4. };
+            let end = if focus == Some(i + 1) { 18. } else { 22. };
+            self.add(
+                true,
+                [0., 21. + 18. * f32::from(i) + start, 306., end - start],
+                0.,
+                95. + 16. * f32::from(i) + start * k,
+                k,
+            );
+        }
+        if rows.is_some_and(|r| r.thumb.is_some()) {
+            self.add(true, [306., 24., 14., 164.], 306. * k, 96., k);
+            self.parts.last_mut().unwrap().dest[3] = 139.;
+        }
+        if !live {
+            for part in &mut self.parts {
+                part.active = false;
+            }
+        }
+    }
+    fn mission(&mut self, g: &Grid<'_>) {
+        self.page = "mission";
         // Keep the full scrolling letter, stamp and scroll thumb on one
         // plane. The right side of the client/offer header is the index.
         self.add(false, TOP, 0., 0., 1.);
@@ -1014,6 +1087,9 @@ impl Layout {
         {
             self.page = "message";
             self.add(false, TOP, 0., 0., 1.);
+        } else if hud.mission && !hud.dialogue && g.mission_index() {
+            // The fading index can look like the first party portrait.
+            self.journal(g, hud, true);
         } else if let Some(list) = g.lab_apps(hud) {
             self.page = "list";
             self.key_strip = Some(g.strip_keys());
@@ -1051,7 +1127,7 @@ impl Layout {
         } else if g.file() {
             self.files();
         } else if hud.mission && g.rgb(2, 14)[0] > 80 {
-            self.mission(g, hud);
+            self.mission(g);
         } else {
             let end = g.end();
             // A retracting header keeps the previous category's help text.
@@ -1347,6 +1423,7 @@ impl Layout {
 #[derive(Default)]
 pub struct PageFlow {
     deck: bool,
+    journal: Option<u64>,
     orders: super::orders::Orders,
     reward: bool,
     file: Option<(Screen, usize, u64)>,
@@ -1392,6 +1469,33 @@ impl PageFlow {
             for p in &mut plan.parts {
                 p.active = false;
             }
+        }
+        // The displays leave the journal on different swaps. During
+        // the eight-update slide the outgoing index can still look like
+        // a dossier or equipment list. Never carry its input forward.
+        if plan.page == "mission-log" || plan.page == "deck" && hud.mission && !hud.stats {
+            self.journal = Some(frame);
+        } else if self.journal.is_some_and(|last| frame <= last + 16)
+            && !hud.dialogue
+            && !hud.search
+            && !hud.tutorial
+            && !hud.stats
+            && matches!(
+                plan.page,
+                "scene" | "mission-transition" | "list" | "dossier" | "deck"
+            )
+        {
+            let index = grid.mission_index();
+            if plan.page != "mission-transition" && (plan.page == "scene" || index || hud.mission) {
+                plan.parts.clear();
+                plan.commands = None;
+                plan.row_list = None;
+                plan.key_strip = None;
+                plan.scroll_hint = false;
+                plan.journal(&grid, hud, index);
+            }
+        } else {
+            self.journal = None;
         }
         self.deck = matches!(plan.page, "deck" | "deck-transition");
         if plan.page == "files" {
@@ -1736,6 +1840,7 @@ mod tests {
     #[test]
     fn mission_log_keeps_the_status_column_out_of_the_row_probe() {
         let mut s = lcd();
+        pixel(&mut s, 2, 14, [98, 103, 109]);
         pixel(&mut s, 5, 10, [45, 95, 159]);
         pixel(&mut s, 245, 18, [98, 103, 109]);
         for x in [0, 53, 212, 265] {
@@ -1753,14 +1858,56 @@ mod tests {
         hud.scroll_hint = true;
         let mut page = Layout::new(&s, false, false, Hud::default(), false);
         page.parts.clear();
-        page.mission(&Grid(&s), hud);
+        page.sheet(&Grid(&s), hud);
         assert_eq!(page.page, "mission-log");
         let list = page.row_list.unwrap();
         assert_eq!(list.row(281, 50), Some(1));
         assert_eq!(list.row(281, 68), None);
-        assert_eq!(page.article_scroll(371., 101., 0), 1);
-        assert_eq!(page.article_scroll(371., 54., 0), 0);
-        assert_eq!(page.article_scroll(371., 220., 0), -1);
+        assert_eq!(page.article_scroll(395., 104., 0), 1);
+        assert_eq!(page.article_scroll(158., 104., 0), 0);
+        assert_eq!(page.article_scroll(395., 183., 0), -1);
+        assert_eq!(page.article_scroll(130., 115., 1), 0);
+        assert_eq!(page.article_scroll(207., 115., 1), 1);
+        assert_eq!(page.touch(395., 104.), None);
+        assert_eq!(page.touch(137., 83.).unwrap().1, 229);
+        let pick = |p: &Layout, y| p.touch(90., y).and_then(|(x, y)| list.row(x, y));
+        assert_eq!(pick(&page, 101.), Some(0));
+        assert_eq!(pick(&page, 117.), Some(1));
+        assert_eq!(pick(&page, 133.), None);
+
+        // With no Extra tab the same list remains on the left. An
+        // outgoing row cannot accept another click during the LCD swap.
+        for x in [0, 53] {
+            pixel(&mut s, x + 15, 222, [0; 3]);
+        }
+        page.parts.clear();
+        page.sheet(&Grid(&s), hud);
+        assert_eq!(page.page, "mission-log");
+        assert!(page.touch(137., 83.).is_none());
+        assert_eq!(pick(&page, 117.), Some(1));
+        let mut flow = PageFlow::default();
+        flow.advance(&mut page, &s, 1, hud);
+        let mut outgoing = Layout::new(&s, false, false, Hud::default(), false);
+        outgoing.page = "dossier";
+        flow.advance(&mut outgoing, &s, 2, Hud::default());
+        assert_eq!(outgoing.page, "mission-transition");
+        assert!(outgoing.parts.iter().all(|p| !p.active));
+        assert_eq!(outgoing.parts[2].dest, page.parts[2].dest);
+        outgoing.page = "deck";
+        outgoing.commands = Some(CommandGrid::default());
+        flow.advance(&mut outgoing, &s, 3, Hud::default());
+        assert_eq!(outgoing.page, "mission-transition");
+        assert!(outgoing.commands.is_none());
+        let blank = lcd();
+        outgoing.page = "scene";
+        flow.advance(&mut outgoing, &blank, 4, Hud::default());
+        assert_eq!(outgoing.parts.len(), 1);
+        assert_eq!(outgoing.parts[0].source, TOP);
+        assert_eq!(outgoing.parts[0].dest, TOP);
+        assert!(outgoing.touch(80., 101.).is_none());
+        outgoing.page = "scene";
+        flow.advance(&mut outgoing, &s, 20, Hud::default());
+        assert_eq!(outgoing.page, "scene");
     }
     #[test]
     fn document_index_keeps_the_new_badge_and_excludes_the_lab_list() {

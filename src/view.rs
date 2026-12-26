@@ -310,14 +310,19 @@ impl Layout {
         if !self.scroll_hint {
             return 0;
         }
-        let Some(part) = self.parts.iter().find(|p| !p.lower) else {
+        let Some(part) = self
+            .parts
+            .iter()
+            .find(|p| !p.lower && (p.source == TOP || p.source == Self::MISSION_BODY))
+        else {
             return 0;
         };
         let [dx, dy, w, h] = part.dest;
-        let (u, v) = ((x - dx) * 400. / w, (y - dy) * 240. / h);
-        if !(0.0..400.).contains(&u) || !(0.0..240.).contains(&v) {
+        if !(dx..dx + w).contains(&x) || !(dy..dy + h).contains(&y) {
             return 0;
         }
+        let [sx, sy, sw, sh] = part.source;
+        let (u, v) = (sx + (x - dx) * sw / w, sy + (y - dy) * sh / h);
         if wheel != 0 {
             return wheel.signum();
         }
