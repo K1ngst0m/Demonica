@@ -32,6 +32,7 @@ pub enum ListColumn {
     MainApp,
     SubApp,
     LabApp,
+    Gear,
     Battle,
     Condition,
     Document,
@@ -49,6 +50,13 @@ impl ListColumn {
             Self::Battle => 93,
             Self::Parent | Self::Destination => 75,
             _ => 21,
+        }
+    }
+    fn raised(self, row: u8) -> u8 {
+        if self == Self::Gear && row == 0 {
+            10
+        } else {
+            self.top() + 18 * row
         }
     }
     fn rows(self) -> u8 {
@@ -93,6 +101,7 @@ impl RowList {
             | ListColumn::MainApp
             | ListColumn::SubApp
             | ListColumn::Battle
+            | ListColumn::Gear
             | ListColumn::LabApp => (4, 301, 8, 292),
             ListColumn::Parent => (154, 152, 2, 148),
             ListColumn::Destination => (0, 152, 2, 148),
@@ -117,10 +126,15 @@ impl RowList {
                 ..inset + width - (j + bevel + 1).saturating_sub(height))
                 .contains(&x)
         };
-        if hit(top + 18 * u16::from(self.focus), width, 22, 0) {
+        if hit(u16::from(self.column.raised(self.focus)), width, 22, 0) {
             return Some(self.focus);
         }
         (0..self.column.rows()).find(|&i| {
+            if self.column == ListColumn::Gear && i == 0 {
+                // The comparison is a real cursor stop. The grey header
+                // beneath it and an off-screen route to it are not.
+                return self.thumb.is_none() && hit(12, normal, 16, inset);
+            }
             self.visible & (1 << i) != 0 && hit(top + 5 + 18 * u16::from(i), normal, 16, inset)
         })
     }
@@ -138,12 +152,13 @@ impl Grid<'_> {
                 ListColumn::Battle => [176, 232],
                 ListColumn::Source => [191, 237],
                 ListColumn::Document => [249, 230],
+                ListColumn::Gear => [136, 143],
                 ListColumn::Condition => [211, 251],
                 ListColumn::Parent => [174, 257],
                 ListColumn::Destination => [20, 103],
             };
             let focus = (0..rows).find(|&i| {
-                let y = top + usize::from(i) * 18;
+                let y = usize::from(column.raised(i));
                 probes.into_iter().all(|u| {
                     [y, y + 21].into_iter().all(|v| {
                         let [_, g, b] = self.rgb(u, v);
@@ -156,7 +171,7 @@ impl Grid<'_> {
             if let Some(focus) = focus {
                 let mut visible = 0;
                 for i in 0..rows {
-                    let y = top + 7 + 18 * usize::from(i);
+                    let y = usize::from(column.raised(i)) + 7;
                     let [_, g, b] = self.rgb(probes[1], y);
                     // No Demon Source scrolls off the list. Confirm stays fixed.
                     if g > 172 && b > 150
@@ -170,7 +185,12 @@ impl Grid<'_> {
                         visible |= 1 << i;
                     }
                 }
-                let thumb = (top as u8 + 14..177).find(|&y| {
+                let track = if column == ListColumn::Gear {
+                    53
+                } else {
+                    top as u8 + 14
+                };
+                let thumb = (track..177).find(|&y| {
                     let [r, g, b] = self.rgb(312, usize::from(y));
                     r < 125 && g > 90 && b > 200
                 });
@@ -226,6 +246,19 @@ impl Grid<'_> {
             return None;
         }
         self.row_list(&[ListColumn::LabApp])
+    }
+    fn equipment(&self, hud: Hud) -> Option<RowList> {
+        // The blue comparison just above NAME brightens slightly when
+        // raised. An equipped item can also appear again in the inventory.
+        if !hud.stats
+            || !hud.equipment
+            || hud.dialogue
+            || !matches!(self.rgb(2, 14), [72..=73, 152..=153, 254..=255])
+            || !matches!(self.strip_keys(), [true, true, _, _, true, _])
+        {
+            return None;
+        }
+        self.row_list(&[ListColumn::Gear])
     }
     pub(super) fn disembark(&self) -> bool {
         // A long destination list also has ink in all three title-menu
@@ -875,6 +908,23 @@ impl Layout {
             let k = 214. / 320.;
             self.add(true, [0., 0., 320., 188.], 186., 31., k);
             self.note(186., 31. + 188. * k, k);
+        } else if let Some(list) = g.equipment(hud) {
+            self.page = "list";
+            self.key_strip = Some(g.strip_keys());
+            self.row_list = Some(list);
+            self.add(false, TOP, 0., 0., 1.);
+            // Keep the candidate rows stationary as the last item lifts
+            // or the cursor wraps to the equipped comparison.
+            let last = (list.visible | (1 << list.focus)).ilog2();
+            let h = if list.thumb.is_some() {
+                188.
+            } else {
+                44. + 18. * last as f32
+            };
+            let k = 0.595;
+            let x = 400. - 320. * k;
+            self.add(true, [0., 0., 320., h], x, 240. - (h + 30.) * k, k);
+            self.note(x, 240. - 30. * k, k);
         } else if !hud.search && g.seam() && g.team_stock() {
             self.reserves(g, hud.style, false);
         } else if g.seam()
@@ -1315,6 +1365,38 @@ mod tests {
         hud.tutorial = false;
         pixel(&mut lcd, 265 + 15, 222, [0; 3]);
         assert!(Grid(&lcd).lab_apps(hud).is_none());
+    }
+
+    #[test]
+    fn equipped_comparison_survives_the_cursor_pulse_without_confirming() {
+        let mut hud = Hud::default();
+        hud.stats = true;
+        hud.equipment = true;
+        for tint in [[72, 152, 254], [72, 153, 255], [73, 153, 255]] {
+            let mut s = lcd();
+            pixel(&mut s, 2, 14, tint);
+            for x in [0, 53, 212] {
+                pixel(&mut s, x + 15, 222, [255; 3]);
+            }
+            for x in [136, 143] {
+                for y in [10, 31] {
+                    pixel(&mut s, x, y, [141, 255, 255]);
+                }
+            }
+            pixel(&mut s, 143, 46, [187, 218, 255]);
+            let rows = Grid(&s).equipment(hud).unwrap();
+            assert_eq!(rows.focus, 0);
+            assert_eq!(rows.row(155, 31), Some(0));
+            assert_eq!(rows.row(155, 35), None);
+            assert_eq!(rows.row(155, 46), Some(1));
+            assert_eq!(rows.row(155, 64), None);
+            let mut click = crate::desktop_choice::RowClick::default();
+            let mut pad = Pad::empty();
+            click.poll(Some(rows), Some((155, 18)), &mut pad);
+            assert!(pad.is_empty());
+            click.poll(Some(rows), Some((155, 46)), &mut pad);
+            assert_eq!(pad, Pad::DOWN);
+        }
     }
 
     #[test]

@@ -276,7 +276,8 @@ impl RowClick {
                 && list.thumb.is_some()
             {
                 match y {
-                    26..=31 if list.column.full_height() => -1,
+                    44..=49 if list.column == ListColumn::Gear => -1,
+                    26..=31 if list.column.full_height() && list.column != ListColumn::Gear => -1,
                     80..=85 if list.column == ListColumn::Parent => -1,
                     104..=109 if list.column == ListColumn::Battle => -1,
                     178..=183 if list.column == ListColumn::Battle => 1,
@@ -290,6 +291,9 @@ impl RowClick {
                 if list.column == ListColumn::Parent && row == 5 {
                     self.repeat = Some((list, Pad::Y));
                     buttons.insert(Pad::Y);
+                    return;
+                }
+                if row == list.focus && row == 0 && list.column == ListColumn::Gear {
                     return;
                 }
                 if row == list.focus
