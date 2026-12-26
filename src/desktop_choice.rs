@@ -1,7 +1,7 @@
 //! Not all Redux touchscreen widgets accept a stylus. Paper lists require
 //! directional input. Wait for a visible change after each step; never
 //! confirm after a move, including when a guest skips a disabled entry.
-use crate::view::{ChoiceRows, CommandGrid, FileList, SkillList, NEXT_ONLY};
+use crate::view::{ChoiceRows, CommandGrid, FileList, FusionColumn, SkillList, NEXT_ONLY};
 use zakuro_core::services::hid::PadState as Pad;
 
 // On a dialogue choice the guest can sample every other refresh. Keep a
@@ -235,7 +235,7 @@ impl SkillClick {
             return;
         }
         let steps = if let Some((old, left, wait)) = self.movement.take() {
-            if old.parent != list.parent || wait == 0 {
+            if old.column != list.column || wait == 0 {
                 return;
             }
             if wait >= 22 || (old.focus == list.focus && old.thumb == list.thumb) {
@@ -244,9 +244,13 @@ impl SkillClick {
             }
             left
         } else if let Some((x, y)) = click {
-            if list.parent && (307..=316).contains(&x) && list.thumb.is_some() {
+            if list.column != FusionColumn::Destination
+                && (307..=316).contains(&x)
+                && list.thumb.is_some()
+            {
                 match y {
-                    80..=85 => -1,
+                    26..=31 if list.column == FusionColumn::Source => -1,
+                    80..=85 if list.column == FusionColumn::Parent => -1,
                     180..=185 => 1,
                     _ => return,
                 }
@@ -254,7 +258,7 @@ impl SkillClick {
                 let Some(row) = list.row(x, y) else {
                     return;
                 };
-                if list.parent && row == 5 {
+                if list.column == FusionColumn::Parent && row == 5 {
                     self.repeat = Some((list, Pad::Y));
                     buttons.insert(Pad::Y);
                     return;

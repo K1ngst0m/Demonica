@@ -27,7 +27,7 @@ impl ChoiceRows {
     }
 }
 mod sheets;
-pub use sheets::{CommandGrid, FileList, PageFlow, SkillList};
+pub use sheets::{CommandGrid, FileList, FusionColumn, PageFlow, SkillList};
 pub type Rect = [f32; 4];
 #[derive(Clone, Copy, Debug)]
 pub struct Part {

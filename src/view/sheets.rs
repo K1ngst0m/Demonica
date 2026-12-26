@@ -26,19 +26,49 @@ impl CommandGrid {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FusionColumn {
+    Source,
+    Parent,
+    Destination,
+}
+
+impl FusionColumn {
+    fn top(self) -> u8 {
+        if self == Self::Source {
+            21
+        } else {
+            75
+        }
+    }
+    fn rows(self) -> u8 {
+        if self == Self::Source {
+            9
+        } else {
+            6
+        }
+    }
+}
+
 // The parent column scrolls under its cursor. Its sixth row is always
 // Confirm. The destination column has six fixed slots instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SkillList {
-    pub parent: bool,
+    pub column: FusionColumn,
     pub focus: u8,
     pub thumb: Option<u8>,
-    visible: u8,
+    visible: u16,
 }
 
 impl SkillList {
     pub fn row(self, x: u16, y: u16) -> Option<u8> {
-        let x = x.checked_sub(if self.parent { 154 } else { 0 })?;
+        let top = u16::from(self.column.top());
+        let (left, width, inset, normal) = match self.column {
+            FusionColumn::Source => (4, 300, 8, 292),
+            FusionColumn::Parent => (154, 152, 2, 148),
+            FusionColumn::Destination => (0, 152, 2, 148),
+        };
+        let x = x.checked_sub(left)?;
         let hit = |top: u16, width: u16, height: u16, inset: u16| {
             let Some(j) = y.checked_sub(top).filter(|&j| j < height) else {
                 return false;
@@ -48,21 +78,35 @@ impl SkillList {
                 ..inset + width - (j + bevel + 1).saturating_sub(height))
                 .contains(&x)
         };
-        if hit(75 + 18 * u16::from(self.focus), 152, 22, 0) {
+        if hit(top + 18 * u16::from(self.focus), width, 22, 0) {
             return Some(self.focus);
         }
-        (0..6).find(|&i| self.visible & (1 << i) != 0 && hit(80 + 18 * u16::from(i), 148, 16, 2))
+        (0..self.column.rows()).find(|&i| {
+            self.visible & (1 << i) != 0 && hit(top + 5 + 18 * u16::from(i), normal, 16, inset)
+        })
     }
 }
 
 impl Grid<'_> {
-    fn skill_list(&self) -> Option<SkillList> {
+    fn skill_list(&self, source: bool) -> Option<SkillList> {
         // Read the cyan rim and solid black interior at both ends of the
         // raised row. The unselected Confirm button has a gold rim.
-        for (parent, x) in [(true, 154), (false, 0)] {
-            let focus = (0u8..6).find(|&i| {
-                let y = 75 + usize::from(i) * 18;
-                [x + 20, x + 103].into_iter().all(|u| {
+        let columns = if source {
+            &[FusionColumn::Source][..]
+        } else {
+            &[FusionColumn::Parent, FusionColumn::Destination][..]
+        };
+        for &column in columns {
+            let top = usize::from(column.top());
+            let rows = column.rows();
+            let probes = match column {
+                FusionColumn::Source => [191, 237],
+                FusionColumn::Parent => [174, 257],
+                FusionColumn::Destination => [20, 103],
+            };
+            let focus = (0..rows).find(|&i| {
+                let y = top + usize::from(i) * 18;
+                probes.into_iter().all(|u| {
                     [y, y + 21].into_iter().all(|v| {
                         let [_, g, b] = self.rgb(u, v);
                         g > 180 && b > 180
@@ -73,21 +117,25 @@ impl Grid<'_> {
             });
             if let Some(focus) = focus {
                 let mut visible = 0;
-                for i in 0..6 {
-                    let y = 82 + 18 * i;
-                    let [_, g, b] = self.rgb(x + 103, y);
+                for i in 0..rows {
+                    let y = top + 7 + 18 * usize::from(i);
+                    let [_, g, b] = self.rgb(probes[1], y);
+                    // No Demon Source scrolls off the list. Confirm stays fixed.
                     if g > 172 && b > 150
-                        || (parent && i == 5 && self.rgb(257, 170) == [255, 255, 0])
+                        || (source && i == 0 && self.rgb(237, 26) == [255, 255, 0])
+                        || (column == FusionColumn::Parent
+                            && i == 5
+                            && self.rgb(257, 170) == [255, 255, 0])
                     {
                         visible |= 1 << i;
                     }
                 }
-                let thumb = (89u8..177).find(|&y| {
+                let thumb = (top as u8 + 14..177).find(|&y| {
                     let [r, g, b] = self.rgb(312, usize::from(y));
                     r < 125 && g > 90 && b > 200
                 });
                 return Some(SkillList {
-                    parent,
+                    column,
                     focus,
                     thumb,
                     visible,
@@ -714,10 +762,8 @@ impl Layout {
             .into_iter()
             .all(|i| (90..110).contains(&g.rgb(i, 16)[0]));
         let inherit = keys == [false, false, true, true, true, true];
-        if inherit && !source {
-            self.skill_list = g.skill_list();
-        }
         if source || inherit {
+            self.skill_list = g.skill_list(source);
             let h = if source {
                 (g.end() + 5).clamp(46, 188) as f32
             } else {
@@ -917,6 +963,35 @@ mod tests {
 
     use zakuro_core::services::hid::PadState as Pad;
     #[test]
+    fn demon_sources_scroll_past_no_source_and_exclude_blank_rows() {
+        let mut s = lcd();
+        for i in [191, 237] {
+            for y in [39, 60] {
+                pixel(&mut s, i, y, [114, 250, 255]);
+            }
+        }
+        pixel(&mut s, 237, 26, [255, 255, 0]);
+        pixel(&mut s, 312, 39, [72, 152, 255]);
+        let list = Grid(&s).skill_list(true).unwrap();
+        assert_eq!(
+            (list.column, list.focus, list.thumb),
+            (FusionColumn::Source, 1, Some(39))
+        );
+        assert_eq!(list.row(51, 33), Some(0));
+        assert_eq!(list.row(51, 39), Some(1));
+        assert_eq!(list.row(51, 60), Some(1));
+        assert_eq!(list.row(51, 178), None);
+        assert_eq!(list.row(305, 55), None);
+        pixel(&mut s, 237, 26, [187, 217, 253]);
+        pixel(&mut s, 237, 28, [187, 217, 253]);
+        pixel(&mut s, 237, 172, [187, 217, 253]);
+        let scrolled = Grid(&s).skill_list(true).unwrap();
+        assert_eq!(scrolled.row(230, 33), Some(0));
+        assert_eq!(scrolled.row(155, 178), Some(8));
+        assert_eq!(scrolled.row(155, 186), None);
+    }
+
+    #[test]
     fn inheritance_distinguishes_raised_rows_from_the_fixed_confirm_button() {
         for (parent, x, index) in [
             (true, 154, 0),
@@ -935,9 +1010,9 @@ mod tests {
             if !parent || index != 5 {
                 pixel(&mut s, 257, 170, [255, 255, 0]);
             }
-            let list = Grid(&s).skill_list().unwrap();
+            let list = Grid(&s).skill_list(false).unwrap();
             assert_eq!(
-                (list.parent, list.focus, list.thumb),
+                (list.column == FusionColumn::Parent, list.focus, list.thumb),
                 (parent, index as u8, Some(113))
             );
             let mid = x as u16 + 50;
@@ -957,7 +1032,7 @@ mod tests {
         let mut tick = |focus, thumb, click, mut pad| {
             cursor.poll(
                 Some(SkillList {
-                    parent: true,
+                    column: FusionColumn::Parent,
                     focus,
                     thumb: Some(thumb),
                     visible: 63,
