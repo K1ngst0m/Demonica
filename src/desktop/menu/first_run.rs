@@ -50,6 +50,7 @@ pub(crate) fn pick_game<T>(
         })
     };
     let mut pad = connect();
+    let mut stick = Stick::new(pad.as_ref());
     let mut selected = 0;
     let mut note = lang.text(help);
     loop {
@@ -69,11 +70,15 @@ pub(crate) fn pick_game<T>(
         canvas.copy(&texture, None, FRect::new(x, y, k * 400., k * 240.))?;
         canvas.present();
         let action = loop {
-            if let Some(action) = navigation(events.wait_event(), || {
-                if !pad.as_ref().is_some_and(Gamepad::connected) {
-                    pad = connect()
-                }
-            }) {
+            let ev = events.wait_event();
+            if matches!(
+                ev,
+                Event::GamepadAdded { .. } | Event::GamepadRemoved { .. }
+            ) && !pad.as_ref().is_some_and(Gamepad::connected)
+            {
+                pad = connect();
+            }
+            if let Some(action) = navigation(ev, &mut stick, pad.as_ref()) {
                 break action;
             }
         };

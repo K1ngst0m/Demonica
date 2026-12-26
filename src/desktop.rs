@@ -40,6 +40,7 @@ pub struct Desktop {
     deadline: Option<Instant>,
     pub settings: bool,
     rearm: bool,
+    center_stick: bool,
     bindings: Bindings,
     pub switch_art: bool,
     pub switch_pack: bool,
@@ -118,6 +119,7 @@ impl Desktop {
             deadline: None,
             settings: false,
             rearm: restarting,
+            center_stick: restarting,
             bindings: if o.console || o.replay.is_some() {
                 Bindings::default()
             } else {
@@ -257,6 +259,7 @@ impl Desktop {
         };
         let lt = axis(Axis::TriggerLeft) > 0.5;
         if self.rearm {
+            self.center_stick = true;
             self.rearm = lt
                 || axis(Axis::TriggerRight) > 0.5
                 || self
@@ -306,15 +309,19 @@ impl Desktop {
             }
         }
         let [forward, backward, left, right] = self.bindings.movement(held);
-        let x = if left || right {
+        // A held menu direction must not step into the dungeon. Only mute
+        // the stick itself so a drifting pad cannot disable other controls.
+        let (sx, sy) = (axis(Axis::LeftX), -axis(Axis::LeftY));
+        self.center_stick &= sx.hypot(sy) > 0.18;
+        let x = if left || right || self.center_stick {
             (right as i8 - left as i8) as f32
         } else {
-            axis(Axis::LeftX)
+            sx
         };
-        let y = if forward || backward {
+        let y = if forward || backward || self.center_stick {
             (forward as i8 - backward as i8) as f32
         } else {
-            -axis(Axis::LeftY)
+            sy
         };
         let len = x.hypot(y);
         if len > 0.18 {

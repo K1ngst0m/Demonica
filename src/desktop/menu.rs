@@ -75,6 +75,8 @@ impl Item {
 }
 mod controls;
 mod history;
+mod stick;
+use stick::Stick;
 mod language;
 mod packages;
 mod textures;
@@ -527,15 +529,24 @@ fn accessing_saves(system: &System) -> bool {
 mod draw;
 mod first_run;
 pub(crate) use first_run::pick_game;
-fn navigation(ev: Event, mut reconnect: impl FnMut()) -> Option<Action> {
+fn navigation(ev: Event, stick: &mut Stick, pad: Option<&Gamepad>) -> Option<Action> {
     use Action::*;
     Some(match ev {
         Event::Quit { .. } => Quit,
-        Event::Window { .. } => Refresh,
-        Event::GamepadAdded { .. } | Event::GamepadRemoved { .. } => {
-            reconnect();
+        Event::Window {
+            win_event: sdl3::event::WindowEvent::FocusGained,
+            ..
+        }
+        | Event::GamepadAdded { .. }
+        | Event::GamepadRemoved { .. } => {
+            *stick = Stick::new(pad);
             Refresh
         }
+        Event::Window { .. } => Refresh,
+        Event::GamepadAxisMotion {
+            axis: Axis::LeftX | Axis::LeftY,
+            ..
+        } => return stick.motion(pad),
         Event::KeyDown {
             keycode: Some(k),
             repeat,
@@ -641,6 +652,7 @@ impl Desktop {
         texture.set_scale_mode(sdl3::render::ScaleMode::Linear);
         let mut redraw = true;
         let mut offset = 0usize;
+        let mut stick = Stick::new(self.pad.as_ref());
         let mut updated = Instant::now();
         loop {
             if m.editing_mods {
@@ -713,6 +725,12 @@ impl Desktop {
             };
             use Action::*;
             if let Some(c) = &mut m.controls {
+                if c.mode == controls::Mode::Capture
+                    && matches!(ev, Event::GamepadAxisMotion { .. })
+                {
+                    stick = Stick::new(self.pad.as_ref());
+                    continue;
+                }
                 match c.capture(&ev, m.row, &m.root) {
                     Ok(false) => (),
                     result => {
@@ -722,7 +740,13 @@ impl Desktop {
                     }
                 }
             }
-            let Some(command) = navigation(ev, || self.connect()) else {
+            if matches!(
+                ev,
+                Event::GamepadAdded { .. } | Event::GamepadRemoved { .. }
+            ) {
+                self.connect();
+            }
+            let Some(command) = navigation(ev, &mut stick, self.pad.as_ref()) else {
                 continue;
             };
             redraw = true;
