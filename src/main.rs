@@ -289,13 +289,14 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
             }
             let dump = o.dump.contains(&frame);
             let filming = video.is_some() && frame >= o.video_start;
-            // Prime turn history during a battle lead-in, including the
-            // commands selected before a replay hands control to SDL.
-            let turn = !o.console
-                && field.visible.search
-                && !field.visible.party
+            // A replay can open directly on a confirmation. The mission
+            // sheet behind FIELD SAVE stays visible while the white prompt
+            // covers the selected file. Track its header through the lead-in
+            // just like battle orders, even between sparse screenshots.
+            let history = !o.console
+                && ((field.visible.search && !field.visible.party) || field.visible.mission)
                 && (video.is_some() || priming || !o.dump.is_empty());
-            if dump || filming || turn || (desktop.is_some() && !priming) {
+            if dump || filming || history || (desktop.is_some() && !priming) {
                 let read = |s: &mut zakuro_core::System, screen| {
                     s.upright_screen(screen, false)
                         .unwrap_or_else(|| s.read_screen_scaled(screen))
