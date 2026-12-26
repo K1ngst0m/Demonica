@@ -86,6 +86,20 @@ def main():
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         intro, play = readme.split("## Play", 1)
         player = intro.partition("\n|")[0] + "## Play" + play.partition("## Build on Linux")[0]
+        # Ship the editable source and a ready-to-install example in the same tree.
+        sample = Path("examples/load-prompt/mod.toml")
+        source = tree / sample
+        source.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / sample, source)
+        source.chmod(0o644)
+        archive = tree / "examples/load-prompt.zip"
+        # Package identity is a digest. Keep timestamps independent of build time.
+        entry = zipfile.ZipInfo("mod.toml")
+        entry.create_system = 3
+        entry.external_attr = 0o100644 << 16
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr(entry, source.read_bytes())
+        archive.chmod(0o644)
         (tree / "README.md").write_text(player.rstrip() + "\n", encoding="utf-8")
         for doc in ("LICENSE", "CLASSIC.md", "assets/OFL.txt", "engine/vendor/LICENSE-zakuro",
                     "engine/vendor/LICENSE-uprising"):

@@ -31,7 +31,7 @@ Use **Control bindings** to remap gameplay keys and buttons. Select an action an
 
 Use **Save backups** to preview or restore all slots, including the field save. Redux and Classic keep separate histories. Restoring backs up the current files and restarts the game.
 
-Install ZIPs for file mods and translations under **Mod packages** or during RecompLauncher setup. To try one, zip [this mod.toml](examples/load-prompt/mod.toml) and install it to change the load prompt. Save before choosing **Apply and restart**. Use `--safe-mode` to skip file overrides.
+Install ZIPs for file mods and translations under **Mod packages** or during RecompLauncher setup. Try `examples/load-prompt.zip` in the extracted game folder or zip [this mod.toml](examples/load-prompt/mod.toml) yourself. Save before choosing **Apply and restart**. Use `--safe-mode` to skip file overrides.
 
 In **Texture packs**, choose a Citra or Azahar ZIP or folder. Both campaigns share the library. You can update a pack, turn categories on or off, or remove the installed copy. Press **F7** to compare with the pack off.
 
