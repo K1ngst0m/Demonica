@@ -4,6 +4,8 @@
 
 [Masakado · Shin Megami Tensei IV](https://github.com/K1ngst0m/Masakado) · [Dagda · Shin Megami Tensei IV: Apocalypse](https://github.com/K1ngst0m/Dagda)
 
+<a href="https://recomplauncher.com/game/demonica"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 Demonica is a single-screen PC port of *Shin Megami Tensei: Strange Journey Redux* built on [Mido](https://github.com/K1ngst0m/Mido).
 
 Explore the Schwarzwelt with your map and party in view. Scan for hidden enemies, plan a full turn of attacks, and choose which skills your demons inherit.
@@ -20,6 +22,7 @@ Bring your own decrypted US copy of *Strange Journey Redux* (`.3ds`, `.cci` or `
 
 [Download Demonica for Windows or Linux](https://github.com/K1ngst0m/Demonica/releases). You’ll need a Vulkan driver.
 
+- **RecompLauncher** — Choose your copy in Easy Setup, then press Play. Game Settings and F6 use the same preferences.
 - **Windows** — Extract the ZIP and run `demonica.exe`.
 - **Linux** — Extract the tarball and run `./demonica`, or make the AppImage executable and open it.
 
@@ -38,6 +41,8 @@ Install ZIPs for file mods and translations under **Mod packages** or during Rec
 In **Texture packs**, choose a Citra or Azahar ZIP or folder. Both campaigns share the library. You can update a pack, turn categories on or off, or remove the installed copy. Press **F7** to compare with the pack off.
 
 To [try Classic or switch artwork](CLASSIC.md), choose your untrimmed US `.nds` under **Original DS game** or in **RecompLauncher Setup**. If the DS file moves, select it again at startup or switch to Redux. Your Classic saves stay separate.
+
+Standalone data lives in `%APPDATA%\demonica` on Windows or `$XDG_DATA_HOME/demonica` (usually `~/.local/share/demonica`) on Linux. RecompLauncher keeps its own profiles in `recompdata` inside the game folder.
 
 ## Build on Linux
 
