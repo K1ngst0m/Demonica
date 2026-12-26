@@ -46,7 +46,7 @@ pub(crate) fn pick_game<T>(
     let video = sdl.video()?;
     let mut window = video.window("Demonica", W as u32, H as u32);
     window.position_centered().resizable();
-    if o.fullscreen || (!o.windowed && mido::pacing::steam_deck()) {
+    if o.open_fullscreen() {
         window.fullscreen();
     }
     let window = window.build()?;

@@ -116,7 +116,7 @@ pub(super) const LOCAL: &[(&str, &str, &str)] = &[
     ("Scale battle EXP for the protagonist, party and reserves.", "主人公と戦闘中の仲魔、ストックの仲魔が得る経験値の倍率です。", "调整主角、出战及后备仲魔获得的战斗经验倍率。"),
     ("Scale battle winnings. Shop prices and treasure stay the same.", "戦闘で得るマッカの倍率です。店の価格や宝箱の中身は変わりません。", "只调整战斗魔货奖励，商店价格与宝箱内容保持不变。"),
     ("Higher values improve 3D detail and increase GPU usage.", "値を上げると 3D 表示が精細になり、GPU の負荷が増えます。", "提高分辨率可以显示更多 3D 细节，也会增加 GPU 负担。"),
-    ("Automatic opens fullscreen on Steam Deck and windowed on desktop.", "自動では Steam Deck はフルスクリーン、PC はウィンドウ表示になります。", "自动模式下，Steam Deck 默认全屏，桌面电脑默认窗口显示。"),
+    ("Automatic uses fullscreen on Steam Deck or in Big Picture.", "自動では Steam Deck と Big Picture はフルスクリーンになります。", "自动模式下，Steam Deck 和 Big Picture 默认全屏。"),
     ("Only changes System Config. For game text, use a translation mod.", "システム設定の言語を変更します。ゲームの翻訳には MOD を使用してください。", "仅更改系统设置的语言。游戏正文请使用翻译模组。"),
     ("Adjust game audio. The new volume takes effect when you resume.", "ゲームに戻ると新しい音量が反映されます。", "回到游戏后使用新音量。"),
     ("Install, update or remove packs and choose which textures to use.", "パックの追加、更新、削除や使用するテクスチャの選択ができます。", "安装、更新或卸载贴图包，选择要使用的贴图分类。"),

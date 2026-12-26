@@ -226,6 +226,19 @@ impl Options {
         }
         Ok(Some(o))
     }
+    pub fn open_fullscreen(&self) -> bool {
+        // Resolve Auto at window creation. Saving settings in Big Picture must
+        // not make the next desktop launch fullscreen.
+        self.fullscreen_for(
+            env::var("RECOMPLAUNCHER_MODE").ok().as_deref(),
+            mido::pacing::steam_deck(),
+        )
+    }
+
+    fn fullscreen_for(&self, mode: Option<&str>, deck: bool) -> bool {
+        self.fullscreen || (!self.windowed && (deck || mode == Some("bigpicture")))
+    }
+
     // A restart reuses the launch arguments. Changing the preference in
     // either case would switch a different profile on its next launch.
     pub fn campaign_locked(&self) -> bool {
@@ -299,6 +312,19 @@ pub fn launcher() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn automatic_window_mode_follows_the_launch_session() {
+        let auto = Options::default();
+        assert!(auto.fullscreen_for(Some("bigpicture"), false));
+        assert!(!auto.fullscreen_for(Some("desktop"), false));
+        assert!(!auto.fullscreen_for(None, false));
+        assert!(auto.fullscreen_for(None, true));
+        let window = Options::parse(["--windowed".into()]).unwrap().unwrap();
+        assert!(!window.fullscreen_for(Some("bigpicture"), true));
+        let full = Options::parse(["--fullscreen".into()]).unwrap().unwrap();
+        assert!(full.fullscreen_for(Some("desktop"), false));
+    }
+
     #[test]
     fn invalid_jobs_do_not_open_a_profile() {
         for bad in [

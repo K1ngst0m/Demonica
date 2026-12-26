@@ -122,7 +122,7 @@ impl Desktop {
             if vulkan {
                 win.vulkan();
             }
-            if o.fullscreen || (!o.windowed && pacing::steam_deck()) {
+            if o.open_fullscreen() {
                 win.fullscreen();
             }
             let mut win = win.build()?;

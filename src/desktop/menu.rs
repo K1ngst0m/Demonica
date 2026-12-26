@@ -291,7 +291,7 @@ impl Menu {
             Exp => "Scale battle EXP for the protagonist, party and reserves.",
             Money => "Scale battle winnings. Shop prices and treasure stay the same.",
             Resolution => "Higher values improve 3D detail and increase GPU usage.",
-            Window => "Automatic opens fullscreen on Steam Deck and windowed on desktop.",
+            Window => "Automatic uses fullscreen on Steam Deck or in Big Picture.",
             Language => "Only changes System Config. For game text, use a translation mod.",
             Volume => "Adjust game audio. The new volume takes effect when you resume.",
             Controls => "Remap gameplay controls. System Config keeps its original controls.",
