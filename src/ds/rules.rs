@@ -99,6 +99,43 @@ fn battles(ds: &[u8], game: &mut [u8], ds_enc: &[u8], game_enc: &[u8]) -> Result
     translate_enemy(&ds[old..], &mut game[new..], 418)
 }
 
+// Antlia 1F uses pools 0, 1 and 2. B1F shares 2. Redux maps 09_06
+// through 09_10 also reference these pools. Keep all formation IDs,
+// including Redux-only group 458, and transfer only the draw weights.
+fn encounter_weights(ds: &[u8], game: &mut [u8]) -> Result<()> {
+    let old = records(ds, 1, 106, 173 * 106)?;
+    let new = records(game, 1, 106, 217 * 106)?;
+    let a = records(ds, 2, 24, 611 * 24)?;
+    let b = records(game, 2, 24, 772 * 24)?;
+    for pool in 0..3 {
+        let src = &ds[old + 106 * pool..][..106];
+        let pos = new + 106 * pool;
+        if src[..6] != game[pos..pos + 6] {
+            return Err("Unexpected encounter pool header".into());
+        }
+        for at in (6..106).step_by(4) {
+            let group = usize::from(u16::from_le_bytes(src[at..at + 2].try_into()?));
+            let target = &game[pos + at..pos + at + 2];
+            if group == 0 {
+                // An empty DS slot can correspond to Tangata Manu + Angel.
+                // DS formation 458 is Frost Ace and must never be imported.
+                if src[at + 2..at + 4] != [0, 0]
+                    || (target != [0, 0] && target != 458u16.to_le_bytes())
+                {
+                    return Err("Unexpected extra encounter group".into());
+                }
+            } else if !matches!(group, 10..=18 | 455..=457)
+                || target != &src[at..at + 2]
+                || ds[a + group * 24..][..24] != game[b + group * 24..][..24]
+            {
+                return Err(format!("Mismatched encounter group #{group}").into());
+            }
+            game[pos + at + 2..pos + at + 4].copy_from_slice(&src[at + 2..at + 4]);
+        }
+    }
+    Ok(())
+}
+
 fn skill_parameters(ds: &[u8], game: &mut [u8]) -> Result<()> {
     let old = records(ds, 0, 64, 350 * 64)?;
     let new = records(game, 0, 76, 650 * 76)?;
@@ -264,12 +301,15 @@ pub fn mount(ds: &Cartridge, path: &Path, data: &Path) -> Result<Arc<Donor>> {
     )?;
     let antlia = events::antlia(ds, super::romfs(&game, events::ANTLIA)?.to_vec())?;
     let bootes = events::bootes(ds, super::romfs(&game, events::BOOTES)?.to_vec())?;
+    let mut pools = encounter.to_vec();
+    encounter_weights(ds.file("Data/Enemy/EncountData.tbb")?, &mut pools)?;
     let scripts = ai::translate(ds, &game, &skills)?;
     let translated = story::translate(ds, &game)?;
     let mut files = std::collections::BTreeMap::new();
     let mut offset = 0;
     for (path, bytes) in [
         (BASE, enemies.as_slice()),
+        (ENCOUNTERS, pools.as_slice()),
         (SKILLS, skills.as_slice()),
         (FUSION, recipes.as_slice()),
         (equipment::TABLE, gear.as_slice()),
@@ -348,7 +388,6 @@ fn verify_layer(title: &Title, donor: &Donor) -> Result<()> {
         check(path, expected)?;
     }
     for path in [
-        ENCOUNTERS,
         "Enemy/SK/sk_ASURA.bin",
         "Enemy/SK/sk_UROBOROS1.bin",
         "Battle/Event/BtlEvent25.bf",
@@ -443,6 +482,23 @@ mod tests {
             format!("{:x}", Sha256::digest(&enemies)),
             "da9c40fe7ca8114912f6c8e9e02b4b5b963c8d44628b443215286a86db4cc2e5"
         );
+        let mut pools = encounters.to_vec();
+        encounter_weights(old_encounters, &mut pools)?;
+        assert_eq!(
+            format!("{:x}", Sha256::digest(&pools)),
+            "d6555bf11d66c2bbda7206daf7d95df399a81b6f725594f4ee86b407afffa3dc"
+        );
+        let changes: Vec<_> = pools
+            .iter()
+            .zip(encounters)
+            .enumerate()
+            .filter_map(|(i, (a, b))| (a != b).then_some(i))
+            .collect();
+        assert_eq!(changes, [316, 320, 324, 418, 422, 426, 430, 454, 462, 568]);
+        let mut wrong_group = encounters.to_vec();
+        let group = records(encounters, 2, 24, 772 * 24)? + 12 * 24;
+        wrong_group[group + 4] ^= 1;
+        assert!(encounter_weights(old_encounters, &mut wrong_group).is_err());
         let old_skills = ds.file("Data/Skill/SkillData.tbb")?;
         skill_parameters(old_skills, &mut skills)?;
         assert_eq!(
