@@ -68,6 +68,7 @@ pub(crate) fn pick_game<T>(
     };
     let mut pad = connect();
     let mut stick = Stick::new(pad.as_ref());
+    let mut focus = focus::Focus::default();
     let mut selected = 0;
     let mut note = lang.text(match prompt {
         GamePrompt::RetryRedux => REJECTED,
@@ -124,7 +125,18 @@ pub(crate) fn pick_game<T>(
         canvas.copy(&texture, None, FRect::new(x, y, k * 400., k * 240.))?;
         canvas.present();
         let action = loop {
-            let ev = events.wait_event();
+            let ev = if focus.waiting_for_keys(canvas.window()) {
+                let Some(ev) = events.wait_event_timeout(std::time::Duration::from_millis(12))
+                else {
+                    continue;
+                };
+                ev
+            } else {
+                events.wait_event()
+            };
+            if !focus.accepts(canvas.window(), &ev) {
+                continue;
+            }
             if matches!(
                 ev,
                 Event::GamepadAdded { .. } | Event::GamepadRemoved { .. }

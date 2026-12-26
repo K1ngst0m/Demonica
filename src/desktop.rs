@@ -1,4 +1,5 @@
 mod bindings;
+mod focus;
 use bindings::Bindings;
 pub mod menu;
 use crate::{view::Layout, Options, Result};
@@ -74,6 +75,7 @@ pub struct Desktop {
     pads: Option<sdl3::GamepadSubsystem>,
     deadline: Option<Instant>,
     fast: FastForward,
+    focus: focus::Focus,
     pub settings: bool,
     rearm: bool,
     center_stick: bool,
@@ -154,6 +156,7 @@ impl Desktop {
             pads: sdl.gamepad().ok(),
             deadline: None,
             fast: FastForward::default(),
+            focus: focus::Focus::default(),
             settings: false,
             rearm: restarting,
             center_stick: restarting,
@@ -203,6 +206,24 @@ impl Desktop {
                 .find_map(|id| pads.open(id).ok())
         });
     }
+    fn release_inputs(&mut self) {
+        self.rearm = true;
+        self.block_click = true;
+        self.map_return = Default::default();
+        self.answer_tap = Default::default();
+        self.selection = Default::default();
+        self.map_tap = Default::default();
+        self.lesson_click = Default::default();
+        self.file_click = Default::default();
+        self.row_click = Default::default();
+        self.reserve_click = Default::default();
+        self.partner_click = Default::default();
+        self.target_click = Default::default();
+        self.strip_click = Default::default();
+        self.command_click = Default::default();
+        self.legend_hold = None;
+        self.peek = false;
+    }
     pub fn poll(&mut self, live: bool) -> Result<Option<InputState>> {
         let mut reconnect = false;
         let mut click = None;
@@ -215,6 +236,9 @@ impl Desktop {
         let mut buttons = Vec::new();
         let page = self.last.as_ref().map_or("", |p| p.page);
         for event in self.events.poll_iter() {
+            if !self.focus.accepts(self.canvas.window(), &event) {
+                continue;
+            }
             match event {
                 Event::Window {
                     win_event: sdl3::event::WindowEvent::FocusLost,
@@ -287,6 +311,13 @@ impl Desktop {
         if reconnect {
             self.connect()
         }
+        let ready = self.focus.ready(self.canvas.window());
+        if lost_focus || !ready {
+            self.release_inputs();
+            self.switch_art = false;
+            self.switch_pack = false;
+            self.settings = false;
+        }
         let keys = self.events.keyboard_state();
         let held = |key| keys.is_scancode_pressed(key) || pressed.contains(&key);
         let axis = |key| {
@@ -314,7 +345,8 @@ impl Desktop {
         }
         if self.rearm {
             self.center_stick = true;
-            self.rearm = lt
+            self.rearm = !ready
+                || lt
                 || axis(Axis::TriggerRight) > 0.5
                 || self
                     .pad
@@ -339,10 +371,7 @@ impl Desktop {
             return Ok(Some(InputState::default()));
         }
         if self.settings {
-            self.map_return = Default::default();
-            self.partner_click = Default::default();
-            self.target_click = Default::default();
-            self.peek = false;
+            self.release_inputs();
             return Ok(Some(InputState::default()));
         }
         self.peek = held(self.bindings.keys[bindings::PEEK]) || lt;

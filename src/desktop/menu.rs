@@ -649,16 +649,7 @@ impl Desktop {
         }
         let result = self.settings_loop(m, o, s, art);
         self.deadline = None;
-        self.rearm = true;
-        self.block_click = true;
-        self.answer_tap = Default::default();
-        self.map_tap = Default::default();
-        self.lesson_click = Default::default();
-        self.file_click = Default::default();
-        self.row_click = Default::default();
-        self.strip_click = Default::default();
-        self.command_click = Default::default();
-        self.legend_hold = None;
+        self.release_inputs();
         result
     }
     fn settings_loop(
@@ -744,9 +735,13 @@ impl Desktop {
                 redraw = false;
             }
             let Some(ev) = self.events.poll_event() else {
+                self.focus.waiting_for_keys(self.canvas.window());
                 std::thread::sleep(std::time::Duration::from_millis(12));
                 continue;
             };
+            if !self.focus.accepts(self.canvas.window(), &ev) {
+                continue;
+            }
             use Action::*;
             if let Some(c) = &mut m.controls {
                 if c.mode == controls::Mode::Capture
