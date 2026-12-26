@@ -167,8 +167,8 @@ impl Layout {
             parts: Vec::with_capacity(6),
         }
     }
-    pub fn hold_journal(&self) -> bool {
-        self.page == "mission-transition" && self.parts.is_empty()
+    pub fn hold_menu(&self) -> bool {
+        matches!(self.page, "mission-transition" | "camp-transition") && self.parts.is_empty()
     }
     pub fn new(bottom: &Screen, dual: bool, peek: bool, hud: Hud, expand: bool) -> Self {
         let mut plan = Self::empty("scene");

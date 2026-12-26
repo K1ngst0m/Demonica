@@ -84,6 +84,16 @@ pub struct RowList {
 }
 
 impl RowList {
+    // Keep the raised border of the last entry inside the crop even when
+    // another row has focus. A scrollbar or a gap needs the whole sheet.
+    fn sheet_height(self) -> f32 {
+        let mask = self.visible | (1 << self.focus);
+        if self.thumb.is_some() || !(mask + 1).is_power_of_two() {
+            return 188.;
+        }
+        (46. + 18. * mask.ilog2() as f32).min(188.)
+    }
+
     pub fn steps(self, target: u8) -> i8 {
         let delta = target as i8 - self.focus as i8;
         if !matches!(self.column, ListColumn::Condition | ListColumn::Compendium) {
@@ -621,13 +631,21 @@ impl Layout {
         // The only other mouse action here is changing tabs. Use one copy
         // of the opposite tab name beside the current title.
         let k = 232. / 320.;
-        let header = 240. - 206. * k - 12.;
-        self.add(false, [0., 0., 168., 240.], 0., 0., 1.);
-        self.add(false, [246., 0., 106., 84.], 168., 0., header / 84.);
-        self.add(false, [234., 84., 133., header], 267., 0., 1.);
+        // Three rows fit below all four pieces of equipment. Keep the
+        // tab at the same height switching between short app lists.
+        let compact = list.sheet_height() <= 82.;
+        let height = if compact { 82. } else { 188. };
+        let header = 240. - (height - 12. + 30.) * k - 12.;
+        if compact {
+            self.add(false, TOP, 0., 0., 1.);
+        } else {
+            self.add(false, [0., 0., 168., 240.], 0., 0., 1.);
+            self.add(false, [246., 0., 106., 84.], 168., 0., header / 84.);
+            self.add(false, [234., 84., 133., header], 267., 0., 1.);
+        }
         self.badge([44., 0., 232., 12.], 168., header, 1.);
         self.add(true, [69., 224., 35., 12.], 365., header, 1.);
-        self.add(true, [0., 12., 320., 176.], 168., header + 12., k);
+        self.add(true, [0., 12., 320., height - 12.], 168., header + 12., k);
         self.note(168., 240. - 30. * k, k);
     }
     pub(super) fn start(&mut self) {
@@ -996,7 +1014,16 @@ impl Layout {
         self.row_list = Some(list);
         self.key_strip = Some(g.strip_keys());
         self.add(false, TOP, 0., 0., 1.);
-        if hud.stats {
+        if hud.style == Style::Immersive
+            && matches!(list.column, ListColumn::Skill | ListColumn::Expendables)
+        {
+            // The inventory and skill pages have no comparison column.
+            // They can extend to the edge of the stat bars.
+            let k = 232. / 320.;
+            let h = list.sheet_height();
+            self.add(true, [0., 0., 320., h], 168., 240. - (h + 30.) * k, k);
+            self.note(168., 240. - 30. * k, k);
+        } else if hud.stats {
             self.status_list();
         } else {
             // Empty password slots have no upper status sheet.
@@ -1144,7 +1171,10 @@ impl Layout {
         } else if g.seam()
             && !hud.search
             && g.rgb(19, 18)[0] < 110
-            && (g.roster() || hud.stats && g.occupied(0) && g.count(10..73, 26..90) > 250)
+            // The command grid and names can return before the first
+            // portrait's border finishes lighting up.
+            && (g.roster() || g.occupied(0) && g.count(10..73, 26..90) > 250
+                && (hud.stats || g.commands().is_some()))
         {
             self.deck(g, hud);
         } else if g.file() {
@@ -1448,6 +1478,7 @@ pub struct PageFlow {
     frames: super::panel::Cache,
     deck: bool,
     journal: Option<u64>,
+    camp: Option<u64>,
     orders: super::orders::Orders,
     reward: bool,
     file: Option<(Screen, usize, u64)>,
@@ -1514,6 +1545,34 @@ impl PageFlow {
             *plan = Layout::empty("mission-transition");
         } else {
             self.journal = None;
+        }
+        // On the way to and from the skill list the upper LCD briefly
+        // exposes the mission letter behind the menu. The lower LCD can
+        // already show a list while its help still belongs to the deck.
+        // Keep the outgoing picture only across this non-interactive gap.
+        if plan
+            .row_list
+            .is_some_and(|l| matches!(l.column, ListColumn::Skill | ListColumn::Expendables))
+            || (plan.page == "deck"
+                && !hud.stats
+                && plan
+                    .commands
+                    .is_some_and(|c| c.focus == 0 && c.enabled & 0xf0 != 0))
+        {
+            self.camp = Some(frame);
+        } else if self.camp.is_some_and(|last| frame <= last + 16)
+            && hud.style == Style::Immersive
+            && !hud.stats
+            && !hud.dialogue
+            && !hud.search
+            && !hud.tutorial
+            && !hud.map
+            && matches!(plan.page, "scene" | "list")
+            && plan.row_list.is_none()
+        {
+            *plan = Layout::empty("camp-transition");
+        } else {
+            self.camp = None;
         }
         self.deck = matches!(plan.page, "deck" | "deck-transition");
         if plan.page == "files" {
@@ -1758,6 +1817,90 @@ mod tests {
     }
 
     #[test]
+    fn short_camp_lists_keep_the_last_row_and_full_scroll_tracks() {
+        let screen = lcd();
+        let mut hud = Hud::default();
+        hud.stats = true;
+        for column in [ListColumn::Skill, ListColumn::Expendables] {
+            for focus in [0, 3] {
+                let list = RowList {
+                    column,
+                    focus,
+                    thumb: None,
+                    visible: 15 ^ (1 << focus),
+                };
+                assert_eq!(list.sheet_height(), 100.);
+                assert_eq!(
+                    RowList {
+                        thumb: Some(60),
+                        ..list
+                    }
+                    .sheet_height(),
+                    188.
+                );
+                assert_eq!(RowList { visible: 9, ..list }.sheet_height(), 188.);
+                let mut page = Layout::empty("scene");
+                page.camp(&Grid(&screen), list, hud);
+                let (x, y) = page.touch(248., 207.).unwrap();
+                assert_eq!(list.row(x, y), Some(3));
+                assert_eq!(page.touch(248., 110.), None);
+                assert_eq!(page.touch(248., 225.), None);
+            }
+        }
+        for (column, visible) in [(ListColumn::MainApp, 6), (ListColumn::SubApp, 0)] {
+            let mut page = Layout::empty("scene");
+            page.apps(
+                RowList {
+                    column,
+                    focus: 0,
+                    thumb: None,
+                    visible,
+                },
+                [true; 6],
+            );
+            assert_eq!(page.touch(382., 84.), None);
+            assert!(matches!(page.touch(382., 162.), Some((86, 228..=231))));
+            assert_eq!(page.parts[0].source, TOP);
+        }
+    }
+
+    #[test]
+    fn camp_transition_only_keeps_the_picture_until_the_next_page() {
+        let screen = lcd();
+        let mut flow = PageFlow::default();
+        let mut menu = Layout::empty("deck");
+        menu.commands = Some(CommandGrid {
+            focus: 0,
+            enabled: 0x7f,
+        });
+        flow.advance(&mut menu, &screen, 1, Hud::default());
+        let mut gap = Layout::empty("list");
+        gap.add(true, [0., 0., 320., 188.], 40., 11., 1.);
+        flow.advance(&mut gap, &screen, 2, Hud::default());
+        assert!(gap.hold_menu());
+        assert!(gap.commands.is_none() && gap.touch(100., 55.).is_none());
+        let mut skills = Layout::empty("list");
+        let mut hud = Hud::default();
+        hud.stats = true;
+        let list = RowList {
+            column: ListColumn::Skill,
+            focus: 0,
+            thumb: None,
+            visible: 0,
+        };
+        skills.camp(&Grid(&screen), list, hud);
+        flow.advance(&mut skills, &screen, 3, hud);
+        assert!(!skills.hold_menu());
+        assert_eq!(skills.row_list, Some(list));
+        let mut gap = Layout::empty("scene");
+        flow.advance(&mut gap, &screen, 4, Hud::default());
+        assert!(gap.hold_menu());
+        let mut later = Layout::empty("scene");
+        flow.advance(&mut later, &screen, 25, Hud::default());
+        assert!(!later.hold_menu());
+    }
+
+    #[test]
     fn equipment_apps_keep_the_active_row_and_only_toggle_sub_apps() {
         for (focus, column) in [(0, ListColumn::MainApp), (8, ListColumn::SubApp)] {
             let mut s = lcd();
@@ -1952,7 +2095,7 @@ mod tests {
         flow.advance(&mut outgoing, &s, 2, Hud::default());
         assert_eq!(outgoing.page, "mission-transition");
         assert!(outgoing.parts.iter().all(|p| !p.active));
-        assert!(outgoing.hold_journal());
+        assert!(outgoing.hold_menu());
         outgoing.page = "deck";
         outgoing.commands = Some(CommandGrid::default());
         flow.advance(&mut outgoing, &s, 3, Hud::default());
@@ -1961,7 +2104,7 @@ mod tests {
         let blank = lcd();
         outgoing.page = "scene";
         flow.advance(&mut outgoing, &blank, 4, Hud::default());
-        assert!(outgoing.hold_journal());
+        assert!(outgoing.hold_menu());
         assert!(outgoing.parts.is_empty());
         assert!(outgoing.touch(80., 101.).is_none());
         outgoing.page = "scene";

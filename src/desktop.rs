@@ -791,7 +791,7 @@ impl Desktop {
         let top_size = (400 * s.gpu.scale(), 240 * s.gpu.scale());
         // Reuse the prior textures without a GPU readback. Only the
         // drawing rectangles survive the swap, with all hits disabled.
-        let hold = plan.hold_journal();
+        let hold = plan.hold_menu();
         if hold {
             if let Some(previous) = &mut self.last {
                 std::mem::swap(&mut plan.parts, &mut previous.parts);
