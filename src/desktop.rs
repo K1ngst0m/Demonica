@@ -760,6 +760,14 @@ impl Desktop {
         );
         Ok(Some(input))
     }
+    pub fn minimap(&self, setting: crate::field::Minimap) -> crate::field::Minimap {
+        if self.map_return.recentering() {
+            crate::field::Minimap::Off
+        } else {
+            setting
+        }
+    }
+
     pub fn audio(&mut self, samples: &[[i16; 2]]) -> Result<()> {
         if let Some(stream) = &self.audio {
             let speed = self.fast.audio_rate(stream, self.playback.target())?;

@@ -29,6 +29,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
                      F6 / LT + Start opens settings
   --volume 0..100    Playback volume (default 100)
   --layout NAME      immersive, navigation or visor
+  --minimap NAME     nearby, overview or off in immersive mode
                      Left Shift / right stick up holds 2x speed
                      M / RT expands the map
                      Tab / LT peeks at touch, F10 quits
@@ -54,6 +55,7 @@ pub struct Options {
     pub art: Art,
     pub ds: Option<PathBuf>,
     pub layout: crate::field::Style,
+    pub minimap: crate::field::Minimap,
     pub video: Option<PathBuf>,
     pub video_start: u64,
     pub take_over: Option<u64>,
@@ -103,6 +105,7 @@ impl Options {
             };
             match key {
                 "--layout" => o.layout = value()?.to_string_lossy().parse()?,
+                "--minimap" => o.minimap = value()?.to_string_lossy().parse()?,
                 "--video-out" => o.video = Some(value()?.into()),
                 "--video-start" => o.video_start = value()?.to_string_lossy().parse()?,
                 "--exp" | "--macca" => {

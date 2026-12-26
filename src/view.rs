@@ -1,6 +1,6 @@
 //! Compose native pixels from the two LCDs. Source and destination rectangles
 //! use the game's coordinates. Drawing and touch picking use the same plan.
-use crate::field::{Hud, Style, FIELD_W, SOURCE_W};
+use crate::field::{Hud, Minimap, Style, FIELD_W, SOURCE_W};
 use std::sync::Arc;
 use zakuro_core::Screen;
 
@@ -565,6 +565,7 @@ impl Layout {
         let muted = g.rgb(115, 17)[2] < 175;
         let legend = hud.legend || g.legend();
         let nav = hud.style == Style::Navigation && hud.party && !hud.scanning && !panel;
+        let browsing = hud.party && g.map_back();
         self.page = "field";
         if nav {
             self.navigation();
@@ -583,9 +584,13 @@ impl Layout {
             if hud.dialogue {
                 self.page = "field-message";
             }
-            self.compass(hud.style, hud.dialogue);
+            // On close, the lower LCD can still show a different floor
+            // until the game finishes recentering. Never use it as a locator.
+            if hud.style != Style::Immersive || !browsing {
+                self.compass(hud.style, hud.minimap, hud.dialogue);
+            }
         }
-        self.map_back = matches!(self.page, "field" | "map") && hud.party && g.map_back();
+        self.map_back = matches!(self.page, "field" | "map") && browsing;
     }
     fn expanded_map(&mut self, style: Style) {
         self.parts.clear();
@@ -634,7 +639,10 @@ impl Layout {
             );
         }
     }
-    fn compass(&mut self, style: Style, locked: bool) {
+    fn compass(&mut self, style: Style, minimap: Minimap, locked: bool) {
+        if style == Style::Immersive && minimap == Minimap::Off {
+            return;
+        }
         let (x, y, w, opacity) = match style {
             Style::Immersive => (5., 55., 88., 185),
             Style::Visor => (296., 73., 104., 225),
@@ -645,9 +653,18 @@ impl Layout {
         let h = w * 18. / 184.;
         self.add(true, [68., 0., 184., 18.], x, y, w / 184.);
         self.parts.last_mut().unwrap().active = false;
-        self.add(true, [0., 18., 320., 202.], x, y + h, w / 320.);
+        // Redux centres the party on the 11 px grid. Include both outer
+        // grid lines for 15 × 9 cells and keep the original floor banner.
+        // The edge buttons only work on the expanded map in immersive mode.
+        let nearby = style == Style::Immersive && minimap == Minimap::Nearby;
+        let area = if nearby {
+            [77., 70., 166., 100.]
+        } else {
+            [0., 18., 320., 202.]
+        };
+        self.add(true, area, x, y + h, w / area[2]);
         let part = self.parts.last_mut().unwrap();
-        part.alpha = opacity;
+        part.alpha = if nearby { 225 } else { opacity };
         part.active = !locked && style != Style::Immersive;
     }
 }
@@ -762,7 +779,7 @@ mod tests {
             if style == Style::Navigation {
                 layout.navigation()
             } else {
-                layout.compass(style, false)
+                layout.compass(style, Minimap::Overview, false)
             }
             let grid = layout
                 .parts
@@ -787,7 +804,7 @@ mod tests {
                 assert!(layout.touch(385., 230.).is_some());
             }
             let mut locked = plan();
-            locked.compass(style, true);
+            locked.compass(style, Minimap::Nearby, true);
             assert!(locked.parts.iter().all(|p| !p.active));
         }
     }
@@ -871,6 +888,24 @@ mod tests {
         let open = Layout::new(&lower, false, false, hud, true);
         assert_eq!(open.page, "map");
         assert_eq!(open.touch(359., 168.), Some((304, 152)));
+        for mode in Minimap::CHOICES {
+            hud.minimap = mode;
+            let plan = Layout::new(&lower, false, false, hud, false);
+            let show = mode != Minimap::Off;
+            assert_eq!(plan.inset(30., 60.), show);
+            assert_eq!(plan.inset(30., 80.), show);
+            assert_eq!(plan.touch(30., 80.), None);
+            if mode == Minimap::Nearby {
+                assert!(plan
+                    .parts
+                    .iter()
+                    .any(|p| p.lower && p.source == [77., 70., 166., 100.]));
+            }
+            let expanded = Layout::new(&lower, false, false, hud, true);
+            assert_eq!(expanded.page, "map");
+            assert_eq!(expanded.touch(359., 168.), Some((304, 152)));
+        }
+        hud.minimap = Minimap::Nearby;
         hud.dialogue = true;
         let message = Layout::new(&lower, false, false, hud, true);
         assert_eq!(message.page, "field-message");

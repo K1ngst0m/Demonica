@@ -233,6 +233,18 @@
       }
     },
     {
+      "id": "minimap",
+      "label": "Minimap",
+      "group": "Display",
+      "help": "Choose the walking view in immersive mode. You can still open the full map with M or RT.",
+      "choices": [
+        {"label": "Nearby", "set": {"minimap": "\"nearby\""}},
+        {"label": "Overview", "set": {"minimap": "\"overview\""}},
+        {"label": "Off", "set": {"minimap": "\"off\""}}
+      ],
+      "defaults": {"minimap": "\"nearby\""}
+    },
+    {
       "id": "window",
       "help": "Automatic uses fullscreen on Steam Deck or in Big Picture and a window on desktop.",
       "label": "Window mode",
@@ -305,6 +317,7 @@
         "macca": "1",
         "resolution": "2",
         "hd_font": "false",
+        "minimap": "\"nearby\"",
         "window": "\"auto\"",
         "menu_language": "\"en\"",
         "speed_tenths": "20",

@@ -43,6 +43,8 @@ Hold for 2× speed by default. In **Controls & fast-forward** or RecompLauncher,
 
 System Config and RecompLauncher share display, volume and battle rewards (1×–8×). Try **English font → HD** at 2× resolution or higher. For yellow changes, save first, then choose **Restart or quit → Apply and restart**.
 
+Use **Minimap** to see nearby paths, keep a wider overview or hide it. M or RT always opens the full map while walking.
+
 In System Config, remap controls or switch the settings menu to English, Japanese or Simplified Chinese.
 
 To import US Redux saves, close Citra or Azahar. Choose **Save backups → Import saves**, select a profile or its `sdmc` folder and review the slots. Confirming backs up your saves and replaces all Redux slots, including the field save.

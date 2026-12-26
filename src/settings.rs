@@ -81,6 +81,9 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
     if o.prepare {
         return Ok(());
     }
+    if !explicit("--minimap") && prefs.contains_key("minimap") {
+        o.minimap = name("minimap")?.parse()?;
+    }
     o.speed = crate::desktop::speed::Config::read(prefs);
     if !explicit("--exp") {
         o.boost.exp = number("exp", 1, 1, 8)?;
@@ -148,6 +151,24 @@ mod tests {
         assert!(fs::read_to_string(&file)?.starts_with(initial));
         assert!(stage_text_locale(root, "auto", "es", &mut Batch::new(root)).is_err());
         assert_eq!(text_locale(&read(root)?), "fr");
+        Ok(())
+    }
+
+    #[test]
+    fn minimap_setting_is_overridable_for_replays() -> Result<()> {
+        use crate::field::Minimap;
+        let mut o = Options::default();
+        assert_eq!(o.minimap, Minimap::Nearby);
+        for m in Minimap::CHOICES {
+            let doc = format!("minimap = '{}'", m.key()).parse()?;
+            configure(&mut o, &[], &doc)?;
+            assert_eq!(o.minimap, m);
+        }
+        let flags = [OsString::from("--minimap=overview")];
+        let mut replay = Options::parse(flags.clone())?.unwrap();
+        configure(&mut replay, &flags, &"minimap='off'".parse()?)?;
+        assert_eq!(replay.minimap, Minimap::Overview);
+        assert!(Options::parse(["--minimap=auto".into()]).is_err());
         Ok(())
     }
 

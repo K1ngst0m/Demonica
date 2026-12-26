@@ -6,6 +6,7 @@ use crate::{
         art::{Art, Artwork},
         Cartridge,
     },
+    field::Minimap,
     settings, End,
 };
 use mido::mods::browser::{Browser, Pick};
@@ -22,6 +23,7 @@ enum Item {
     Money,
     Resolution,
     EnglishFont,
+    Inset,
     Window,
     Language,
     Volume,
@@ -32,10 +34,10 @@ enum Item {
     Session,
 }
 use Item::{
-    Art as Portraits, Backups, Campaign as Rules, Card, Controls, EnglishFont, Exp, Language, Mods,
-    Money, Packs, Resolution, Resume, Session, Volume, Window,
+    Art as Portraits, Backups, Campaign as Rules, Card, Controls, EnglishFont, Exp, Inset,
+    Language, Mods, Money, Packs, Resolution, Resume, Session, Volume, Window,
 };
-const ROWS: [Item; 16] = [
+const ROWS: [Item; 17] = [
     Resume,
     Backups,
     Rules,
@@ -44,6 +46,7 @@ const ROWS: [Item; 16] = [
     Money,
     Resolution,
     EnglishFont,
+    Inset,
     Window,
     Language,
     Volume,
@@ -100,7 +103,7 @@ use stick::Stick;
 mod language;
 mod packages;
 mod textures;
-const VISIBLE: usize = ROWS.len();
+const VISIBLE: usize = 16; // Scrollable lists and dialogs
 
 struct DsPicker {
     browser: Browser,
@@ -115,6 +118,7 @@ pub struct Menu {
     art: Art,
     volume: u8,
     speed: speed::Config,
+    pub(crate) minimap: Minimap,
     scale: u32,
     exp: u32,
     money: u32,
@@ -151,6 +155,7 @@ impl Menu {
             art: o.art,
             volume: o.volume,
             speed: o.speed,
+            minimap: o.minimap,
             scale: o.resolution,
             exp: o.boost.exp,
             money: o.boost.macca,
@@ -239,6 +244,16 @@ impl Menu {
                             "HD"
                         } else {
                             "Game or pack"
+                        }
+                        .into(),
+                        false,
+                    ),
+                    Inset => (
+                        "Minimap",
+                        match self.minimap {
+                            Minimap::Nearby => "Nearby",
+                            Minimap::Overview => "Overview",
+                            Minimap::Off => "Off",
                         }
                         .into(),
                         false,
@@ -333,6 +348,7 @@ impl Menu {
             Money => "Scale battle winnings. Shop prices and treasure stay the same.",
             Resolution => "Higher values improve 3D detail and increase GPU usage.",
             EnglishFont => "HD overrides matching font textures. Use Vulkan and 2× resolution or higher.",
+            Inset => "Choose the walking view in immersive mode. You can still open the full map.",
             Window => "Automatic uses fullscreen on Steam Deck or in Big Picture.",
             Language => "Only changes System Config. For game text, use a translation mod.",
             Volume => "Adjust game audio. The new volume takes effect when you resume.",
@@ -582,6 +598,13 @@ impl Menu {
                 settings::set(&self.root, key, value(i64::from(next)))?;
                 *field = next;
             }
+            Inset => {
+                let choices = Minimap::CHOICES;
+                let next =
+                    choices[(self.minimap as i32 + by).rem_euclid(choices.len() as i32) as usize];
+                settings::set(&self.root, "minimap", value(next.key()))?;
+                self.minimap = next;
+            }
             Window => {
                 let next = (self.mode as i32 + by).rem_euclid(3) as usize;
                 settings::set(&self.root, "window", value(MODES[next]))?;
@@ -712,10 +735,11 @@ fn point_row(size: (u32, u32), x: f32, y: f32, n: usize) -> Option<(usize, f32)>
     let (left, top, k) = viewport(size);
     let (x, y) = ((x - left) * 3. / k, (y - top) * 3. / k);
     let top = draw::first_row(n);
-    if !(61.0..1139.).contains(&x) || !(top as f32..(top + n * draw::STEP) as f32).contains(&y) {
+    let step = draw::step(n);
+    if !(61.0..1139.).contains(&x) || !(top as f32..(top + n * step) as f32).contains(&y) {
         return None;
     }
-    Some(((y as usize - top) / draw::STEP, x))
+    Some(((y as usize - top) / step, x))
 }
 enum Action {
     Move(i32),
@@ -770,6 +794,7 @@ impl Desktop {
         texture.set_scale_mode(sdl3::render::ScaleMode::Linear);
         let mut redraw = true;
         let mut offset = 0usize;
+        let mut displayed = 0;
         let mut stick = Stick::new(self.pad.as_ref());
         let mut updated = Instant::now();
         loop {
@@ -816,11 +841,16 @@ impl Desktop {
                     m.lang.status(label(o.campaign), art_name(art.current()))
                 };
                 let rows = m.rows(o, art, self.pad.as_ref());
+                displayed = if title == "SYSTEM CONFIG" {
+                    rows.len()
+                } else {
+                    rows.len().min(VISIBLE)
+                };
                 offset = offset
-                    .min(rows.len().saturating_sub(VISIBLE))
+                    .min(rows.len() - displayed)
                     .min(m.row)
-                    .max((m.row + 1).saturating_sub(VISIBLE));
-                let visible = &rows[offset..rows.len().min(offset + VISIBLE)];
+                    .max((m.row + 1).saturating_sub(displayed));
+                let visible = &rows[offset..offset + displayed];
                 texture.update(
                     None,
                     paint.draw(
@@ -896,8 +926,8 @@ impl Desktop {
             m.note.clear();
             let action = match command {
                 Point(x, y) => {
-                    let n = (m.rows(o, art, self.pad.as_ref()).len() - offset).min(VISIBLE);
-                    let Some((index, x)) = point_row(self.canvas.window().size(), x, y, n) else {
+                    let Some((index, x)) = point_row(self.canvas.window().size(), x, y, displayed)
+                    else {
                         continue;
                     };
                     let row = offset + index;

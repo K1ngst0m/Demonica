@@ -301,6 +301,10 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                         .unwrap_or_else(|| s.read_screen_scaled(screen))
                 };
                 let bottom = read(&mut s, Screen::Bottom);
+                field.visible.minimap = match (&desktop, &menu) {
+                    (Some(d), Some(m)) => d.minimap(m.minimap),
+                    _ => o.minimap,
+                };
                 let mut plan = Layout::new(
                     &bottom,
                     o.console,

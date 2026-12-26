@@ -70,6 +70,11 @@ struct Recenter {
     turn: Option<(Pad, f32)>,
 }
 impl MapReturn {
+    pub fn recentering(&self) -> bool {
+        // The floor label and STEP return several frames before the tiles.
+        self.pending.as_ref().is_some_and(|h| h.panned || h.sent)
+    }
+
     // On the current floor the STEP labels stay lit even if the player
     // marker has scrolled out of view. Remember drags until we close.
     pub fn track_map(&mut self, touch: Option<(u16, u16)>) {
@@ -751,8 +756,10 @@ mod tests {
                 let mut next = InputState::default();
                 assert!(!home.poll(false, t < 12, true, &mut next));
                 assert_eq!(next, if matches!(t, 22 | 23) { turn } else { idle });
+                assert_eq!(home.recentering(), t < 23);
             }
             home.poll(true, false, true, &mut idle);
+            assert!(!home.recentering());
             tap = turn;
             home.poll(false, false, true, &mut tap);
             assert_eq!(tap, turn);

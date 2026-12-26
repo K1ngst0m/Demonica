@@ -7,10 +7,14 @@ use zakuro_gpu::texture::{sample_texel, TextureFormat};
 pub const W: usize = 1200;
 pub const H: usize = 720;
 const Y: usize = 75;
-pub(super) fn first_row(visible: usize) -> usize {
-    Y + (super::VISIBLE - visible) * STEP / 2
+const LIST_HEIGHT: usize = H - Y - 116;
+pub(super) fn step(visible: usize) -> usize {
+    // Keep short dialogs at their original size and fit the whole root menu.
+    (LIST_HEIGHT / visible.max(1)).min(33)
 }
-pub const STEP: usize = 33;
+pub(super) fn first_row(visible: usize) -> usize {
+    Y + super::VISIBLE.saturating_sub(visible) * step(visible) / 2
+}
 const WHITE: u32 = 0xf0f7ff;
 const BLUE: u32 = 0x64d9ff;
 const CYAN: u32 = 0x7dffed;
@@ -215,18 +219,19 @@ impl Paint {
                 CYAN,
             );
         }
+        let step = step(rows.len());
         for (i, line) in rows.iter().enumerate() {
-            let y = Y + i * STEP;
+            let y = Y + i * step;
             let active = i == selected;
             let slider = (title == "SYSTEM CONFIG" && super::ROWS[i].slider())
                 || (title == super::controls::TITLE
                     && matches!(line, Line::Setting(_, v, _) if !v.is_empty()));
             if active {
-                for dy in 0usize..STEP - 1 {
+                for dy in 0usize..step - 1 {
                     let cut = 17usize.saturating_sub(dy);
-                    let end = dy.saturating_sub(STEP - 19);
+                    let end = dy.saturating_sub(step - 19);
                     self.rect(61 + cut, y + dy, 1078 - cut - end, 1, 0x62ecff);
-                    if (3..STEP - 4).contains(&dy) {
+                    if (3..step - 4).contains(&dy) {
                         self.rect(64 + cut, y + dy, 1072 - cut - end, 1, 0x000000);
                     }
                 }
@@ -242,12 +247,12 @@ impl Paint {
                     72,
                     y + 2,
                     W - 144,
-                    STEP - 5,
+                    step - 5,
                     if i % 2 == 0 { 0x15385c } else { 0x122f50 },
                 );
             }
             // Keep descenders clear of the bevel on the focused row.
-            let baseline = y + STEP / 2 + 8;
+            let baseline = y + step / 2 + 8;
             let color = if active { GOLD } else { WHITE };
             let (k, v, later) = match line {
                 Line::Setting(k, v, later) => (k, v, later),
@@ -284,7 +289,7 @@ impl Paint {
                 if *later { GOLD } else { CYAN },
             );
         }
-        let note = Y + rows.len() * STEP + 16;
+        let note = Y + rows.len() * step + 16;
         self.rect(68, note, W - 136, 100, 0x081628);
         self.rect(68, note, 5, 100, 0x337bd5);
         self.rect(W - 73, note, 5, 100, 0x337bd5);
@@ -376,6 +381,8 @@ mod tests {
             for label in [
                 "Classic preview",
                 "Automatic",
+                "Nearby",
+                "Overview",
                 "Fullscreen",
                 "Windowed",
                 lang.label(),
@@ -385,7 +392,9 @@ mod tests {
             let status = lang.status("Classic preview", "Nintendo DS");
             assert!(fonts.width(&status, 29.) <= 472, "{status}");
         }
-        assert!(Y + super::super::VISIBLE * STEP + 116 <= H);
+        for n in 1..=super::super::ROWS.len() {
+            assert!(step(n) >= 31 && first_row(n) + n * step(n) + 116 <= H);
+        }
         Ok(())
     }
 }

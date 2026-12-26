@@ -30,8 +30,39 @@ impl FromStr for Style {
     }
 }
 
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Minimap {
+    #[default]
+    Nearby,
+    Overview,
+    Off,
+}
+
+impl Minimap {
+    pub const CHOICES: [Self; 3] = [Self::Nearby, Self::Overview, Self::Off];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Nearby => "nearby",
+            Self::Overview => "overview",
+            Self::Off => "off",
+        }
+    }
+}
+
+impl FromStr for Minimap {
+    type Err = &'static str;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::CHOICES
+            .into_iter()
+            .find(|m| m.key() == s)
+            .ok_or("Use nearby, overview or off for the minimap")
+    }
+}
+
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Hud {
+    pub minimap: Minimap,
     pub style: Style,
     pub(crate) rewards: rewards::Rewards,
     pub search: bool,
