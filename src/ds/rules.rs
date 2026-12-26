@@ -3,6 +3,7 @@
 mod affinity;
 mod ai;
 mod equipment;
+mod ranks;
 use super::{events, story, Cartridge};
 use mido::Result;
 use sha2::{Digest, Sha256};
@@ -361,6 +362,7 @@ pub fn mount(ds: &Cartridge, path: &Path, data: &Path) -> Result<Arc<Donor>> {
     )?;
     morax_recipe(ds, &enemies, &mut recipes)?;
     source_skills(ds, &enemies, &mut sources)?;
+    let growth = ranks::translate(ds, &game, &mut sources)?;
     innate_skills(ds, &mut enemies, &skills)?;
     let old_enemies = ds.file("Data/Enemy/NKMBaseTable.tbb")?;
     affinity::translate(old_enemies, &mut enemies)?;
@@ -386,6 +388,7 @@ pub fn mount(ds: &Cartridge, path: &Path, data: &Path) -> Result<Arc<Donor>> {
         (SKILLS, skills.as_slice()),
         (FUSION, recipes.as_slice()),
         (SOURCES, sources.as_slice()),
+        (ranks::GROWTH, growth.as_slice()),
         (equipment::TABLE, gear.as_slice()),
         (events::ANTLIA, antlia.as_slice()),
         (events::BOOTES, bootes.as_slice()),
@@ -462,6 +465,7 @@ fn verify_layer(title: &Title, donor: &Donor) -> Result<()> {
         check(path, expected)?;
     }
     for path in [
+        ranks::PRICES,
         "Enemy/SK/sk_ASURA.bin",
         "Enemy/SK/sk_UROBOROS1.bin",
         "Battle/Event/BtlEvent25.bf",
@@ -613,6 +617,16 @@ mod tests {
                 .count(),
             3
         );
+        let mut graded = sources.clone();
+        let growth = ranks::translate(&ds, &game, &mut graded)?;
+        assert_eq!(
+            format!("{:x}", Sha256::digest(&graded)),
+            "252115f766f8b8f370567fd06810813dd324a15b82959eb0c61df11bf87b06d4"
+        );
+        assert_eq!(growth, ds.packed("Data/Nkm/GrowEventTable.cmp")?);
+        let mut wrong = sources.clone();
+        wrong[records(original, 2, 6, 651 * 6)? + 395 * 6 + 4] ^= 64;
+        assert!(ranks::translate(&ds, &game, &mut wrong).is_err());
         sources[horkos] ^= 1;
         assert!(source_skills(&ds, &enemies, &mut sources).is_err());
         let mut wrong_skill = original.to_vec();

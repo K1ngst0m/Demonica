@@ -1,5 +1,7 @@
 //! US DS stock grows from 8 to 10 to 12. Redux stores the same counter
 //! in a larger roster. Preserve that layout and its monotone upgrades.
+mod mutation;
+
 use mido::Result;
 use zakuro_core::memory::Memory;
 
@@ -51,17 +53,21 @@ fn changes() -> impl Iterator<Item = Change> {
     )
 }
 
+fn edits() -> impl Iterator<Item = Change> {
+    changes().chain(mutation::changes())
+}
+
 fn check(source: &[u8], base: u32, read: impl Fn(u32) -> Option<u32>) -> Result<()> {
-    for c in changes() {
+    for c in edits() {
         let offset = c
             .address
             .checked_sub(base)
-            .ok_or("Invalid stock code address")? as usize;
+            .ok_or("Invalid Classic code address")? as usize;
         if source.get(offset..offset + 4) != Some(&c.original.to_le_bytes())
             || read(c.address) != Some(c.original)
         {
             return Err(format!(
-                "Unexpected stock instruction at {:#x}. Check the US revision and code mods.",
+                "Unexpected Classic instruction at {:#x}. Check the US revision and code mods.",
                 c.address
             )
             .into());
@@ -72,14 +78,15 @@ fn check(source: &[u8], base: u32, read: impl Fn(u32) -> Option<u32>) -> Result<
 
 pub fn translate(source: &[u8], base: u32, memory: &mut Memory) -> Result<Vec<u8>> {
     check(source, base, |pc| memory.plain_read32(pc))?;
+    mutation::check_context(source, base, memory)?;
     let mut copy = source.to_vec();
-    for c in changes() {
+    for c in edits() {
         let offset = (c.address - base) as usize;
         copy[offset..offset + 4].copy_from_slice(&c.revised.to_le_bytes());
         if !memory.write32_privileged(c.address, c.revised)
             || memory.plain_read32(c.address) != Some(c.revised)
         {
-            return Err("Cannot apply Classic stock limits".into());
+            return Err("Cannot apply Classic rules".into());
         }
     }
     Ok(copy)
@@ -89,7 +96,7 @@ pub fn translate(source: &[u8], base: u32, memory: &mut Memory) -> Result<Vec<u8
 // compilation must agree with the translated image. Normal saves contain
 // no code and remain readable across preview revisions.
 pub fn verify_scene(memory: &Memory) -> Result<()> {
-    if changes().any(|c| memory.plain_read32(c.address) != Some(c.revised)) {
+    if edits().any(|c| memory.plain_read32(c.address) != Some(c.revised)) {
         return Err(
             "Incompatible Classic checkpoint. Start a fresh replay from the matching save.".into(),
         );
@@ -137,7 +144,7 @@ mod tests {
             ))
         };
         check(&source, base, read)?;
-        for change in changes() {
+        for change in edits() {
             assert!(check(&source, base, |pc| if pc == change.address {
                 Some(change.revised)
             } else {
