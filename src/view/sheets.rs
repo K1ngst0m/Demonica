@@ -741,19 +741,24 @@ impl Layout {
                     && g.strip_keys() == [false, false, true, false, true, false]))
         {
             // ENEMY scrolls out when the cursor reaches stock. The title,
-            // name header and Help/Back keys stay on screen.
+            // name header and the Help toggle remain visible.
             self.page = "condition";
-            // The enemy modifiers end at y=118. The party occupies a
-            // separate row, with up to four slots between x=46 and 354.
-            self.add(false, [0., 123., 400., 20.], 0., 147., 1.);
-            self.parts.last_mut().unwrap().dest[3] = 93.;
-            self.add(false, [0., 147., 400., 11.], 0., 147., 0.56);
-            self.add(false, [44., 158., 312., 82.], 0., 154., 0.71);
-            self.add(true, [0., 0., 320., 188.], 224., 120., 0.55);
-            self.note(224., 223.4, 0.55);
+            // Keep the enemy and the actual room behind it intact. Fit
+            // the four party columns above the two-line status explanation.
+            self.parts.pop();
+            self.console_back();
+            self.add(false, [0., 0., 400., 147.], 0., 0., 1.);
+            self.add(false, [88., 147., 224., 11.], 0., 147., 1.);
+            self.add(false, [44., 158., 312., 82.], 0., 158., 224. / 312.);
+            self.note(0., 217., 0.7);
+            self.add(true, [0., 12., 320., 176.], 224., 143.2, 0.55);
+            self.badge([72., 0., 176., 12.], 224., 131.2, 1.);
             self.row_list = g.row_list(&[ListColumn::Condition]);
-            self.add(true, [0., 220., 320., 20.], 0., 223., 0.7);
-            self.key_strip = Some(g.strip_keys());
+            let keys = g.strip_keys();
+            if keys[2] {
+                self.add(true, [122., 224., 35., 12.], 365., 131.2, 1.);
+            }
+            self.key_strip = Some(keys);
         } else {
             self.add(true, [0., 0., 320., 218.], 40., 11., 1.);
         }
@@ -1252,14 +1257,12 @@ mod tests {
             -5
         );
         assert!(matches!(
-            page.touch(92., 230.),
-            Some((120..=148, 220..=239))
+            page.touch(380., 137.),
+            Some((135..=140, 228..=231))
         ));
-        assert!(matches!(
-            page.touch(165., 230.),
-            Some((214..=263, 220..=239))
-        ));
-        assert!(page.touch(288., 230.).is_none());
+        assert_eq!(page.touch(92., 230.), None);
+        assert_eq!(page.touch(165., 230.), None);
+        assert_eq!(page.touch(288., 230.), Some((116, 169)));
         let mut cursor = crate::desktop_choice::RowClick::default();
         let mut pad = Pad::empty();
         cursor.poll(Some(list), Some((70, 48)), &mut pad);
