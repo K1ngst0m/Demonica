@@ -1,7 +1,13 @@
 //! Swap draw-time textures only. Keep Redux animation, input, the original
 //! game assets and the user's texture directory untouched.
 use super::{romfs, Cartridge};
-use crate::options::Options;
+use crate::{
+    options::Options,
+    packs::{
+        self,
+        textures::{Entry, Library, Live},
+    },
+};
 use mido::Result;
 use std::{collections::BTreeMap, fs, path::Path, str::FromStr, sync::Arc};
 use tempfile::TempDir;
@@ -156,15 +162,16 @@ fn make(ds: &Cartridge, game: &Title, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-// Resolve mounts once at startup. F7 and F8 can be pressed while a game
+// Resolve mounts at startup or on installation. F7 and F8 can be pressed while a game
 // is saving. They must never rescan a removed directory or end the session.
 pub struct Artwork {
-    _files: Option<TempDir>,
+    files: Option<TempDir>,
     original: Option<Arc<Pack>>,
     portraits: Option<Arc<Pack>>,
     combined: Option<Arc<Pack>>,
     art: Art,
     mods: bool,
+    live: [Live; 2],
 }
 
 impl Artwork {
@@ -175,20 +182,21 @@ impl Artwork {
         self.portraits.is_some()
     }
     pub fn open(o: &Options, game: &crate::setup::Game, data: &Path) -> Result<Self> {
-        let user_pack = || {
-            o.textures
-                .as_ref()
-                .map(|dir| {
-                    Pack::open(dir).ok_or_else(|| {
-                        format!("No usable replacement textures in {}", dir.display())
-                    })
-                })
-                .transpose()
+        let root = o.preferences_dir()?;
+        let library = if packs::managed(o) {
+            Library::read(&root).unwrap_or_else(|e| {
+                log::warn!("Unable to read texture library: {e}");
+                Library::default()
+            })
+        } else {
+            Library::default()
         };
-        let original = user_pack()?.map(Arc::new);
+        let entry = library
+            .packs
+            .iter()
+            .find(|e| e.enabled && e.selected() != 0);
         let mut files = None;
         let mut portraits = None;
-        let mut combined = None;
         if let Some(cart) = game
             .ds
             .as_ref()
@@ -198,21 +206,84 @@ impl Artwork {
             make(cart, &Title::load(&game.path)?, dir.path())?;
             let open = || Pack::open(dir.path()).ok_or("Cannot read DS artwork");
             portraits = Some(Arc::new(open()?));
-            if let Some(user) = user_pack()? {
-                let mut both = open()?;
-                both.overlay(user);
-                combined = Some(Arc::new(both));
-            }
             files = Some(dir);
         }
-        Ok(Self {
-            _files: files,
-            original,
+        let mut art = Self {
+            files,
+            original: None,
             portraits,
-            combined,
+            combined: None,
             art: o.art,
-            mods: o.textures.is_some(),
-        })
+            mods: false,
+            live: Default::default(),
+        };
+        if let Some(path) = o.textures.as_ref() {
+            art.load(None, &root, || Pack::open(path))
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+        } else if let Some(e) = entry {
+            if let Err(err) = art.load(Some(e), &root, || e.open_with(&root, None)) {
+                log::warn!("Cannot mount {}: {err}", e.name);
+            }
+        }
+        Ok(art)
+    }
+
+    fn load(
+        &mut self,
+        entry: Option<&Entry>,
+        root: &Path,
+        open: impl Fn() -> Option<Pack>,
+    ) -> Result<()> {
+        let pack = Arc::new(open().ok_or("No usable replacement textures")?);
+        let combined = if let Some(ds) = &self.files {
+            let mut both = Pack::open(ds.path()).ok_or("Cannot read DS artwork")?;
+            both.overlay(open().ok_or("Cannot reopen texture pack")?);
+            Some(Arc::new(both))
+        } else {
+            None
+        };
+        let mut live = [Live::default(), Live::default()];
+        live[0].bind(root, entry, &pack);
+        if let Some(both) = &combined {
+            live[1].bind(root, entry, both);
+        }
+        self.live = live;
+        self.original = Some(pack);
+        self.combined = combined;
+        self.mods = true;
+        Ok(())
+    }
+
+    pub fn pack_status(&self) -> &'static str {
+        if self.mods {
+            "Active"
+        } else if self.original.is_some() {
+            "Paused"
+        } else {
+            "Off"
+        }
+    }
+
+    pub fn counts(&self, entry: &Entry) -> Option<(usize, usize)> {
+        if !self.mods {
+            return None;
+        }
+        self.live[usize::from(self.art == Art::Ds)].counts(entry)
+    }
+
+    pub fn reload(&mut self, root: &Path, entry: Option<&Entry>, gpu: &mut Gpu) -> Result<()> {
+        if let Some(e) = entry.filter(|e| e.selected() != 0) {
+            if !gpu.draws_on_gpu() {
+                return Err("Texture packs need Vulkan".into());
+            }
+            self.load(Some(e), root, || e.open_with(root, None))?;
+        } else {
+            self.original = None;
+            self.combined = None;
+            self.mods = false;
+            self.live = Default::default();
+        }
+        self.apply(gpu)
     }
 
     fn selected(&self) -> Option<Arc<Pack>> {

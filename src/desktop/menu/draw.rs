@@ -6,7 +6,10 @@ use zakuro_fs::Title;
 use zakuro_gpu::texture::{sample_texel, TextureFormat};
 pub const W: usize = 1200;
 pub const H: usize = 720;
-pub const Y: usize = 78;
+const Y: usize = 78;
+pub(super) fn first_row(visible: usize) -> usize {
+    Y + (super::VISIBLE - visible) * STEP / 2
+}
 pub const STEP: usize = 48;
 const WHITE: u32 = 0xf0f7ff;
 const BLUE: u32 = 0x64d9ff;
@@ -37,16 +40,20 @@ fn sheet(game: &Title, name: &str, compressed: bool) -> Option<Vec<u8>> {
     Some(data)
 }
 pub(super) struct Paint {
+    messages: mido::i18n::Catalog,
     font: FontRef<'static>,
     base: Vec<u8>,
+    parent: Vec<u8>,
     pixels: Vec<u8>,
     window: Option<Vec<u8>>,
 }
 impl Paint {
     pub fn new(game: &Title) -> Result<Self> {
         let mut p = Self {
+            messages: mido::i18n::Catalog::new("en", Default::default()),
             font: FontRef::try_from_slice(include_bytes!("../../../assets/NotoSans-SemiBold.ttf"))?,
             base: vec![],
+            parent: vec![],
             pixels: vec![0; W * H * 4],
             window: sheet(game, "Tex/stex/M_window/m_window001.cmp", true),
         };
@@ -57,9 +64,6 @@ impl Paint {
         p.rect(0, 0, W, 59, 0x122e50);
         p.rect(0, 59, W, 4, 0x398ff0);
         p.rect(0, 63, W, 1, BLUE);
-        p.rect(68, 580, W - 136, 105, 0x081628);
-        p.rect(68, 580, 5, 105, 0x337bd5);
-        p.rect(W - 73, 580, 5, 105, 0x337bd5);
         p.base = p.pixels.clone();
         Ok(p)
     }
@@ -150,7 +154,6 @@ impl Paint {
         rows: &[Line],
         selected: usize,
         help: &str,
-        pad: bool,
     ) -> &[u8] {
         self.pixels.copy_from_slice(&self.base);
         self.text(72, 41, 620, title, 40., BLUE);
@@ -163,6 +166,7 @@ impl Paint {
             CYAN,
         );
         for (i, Line(k, v, later)) in rows.iter().enumerate() {
+            let k = self.messages.get(k).into_owned();
             let y = Y + i * STEP;
             let active = i == selected;
             let slider = title == "SYSTEM CONFIG" && (1..=7).contains(&i);
@@ -189,7 +193,7 @@ impl Paint {
                     if i % 2 == 0 { 0x15385c } else { 0x122f50 },
                 );
             }
-            self.text(111, y + 33, 685, k, 34., if active { GOLD } else { WHITE });
+            self.text(111, y + 33, 685, &k, 34., if active { GOLD } else { WHITE });
             if slider {
                 self.pointer(823, y + 13, false, if active { CYAN } else { 0x548ac1 });
                 self.pointer(1086, y + 13, true, if active { CYAN } else { 0x548ac1 });
@@ -208,22 +212,46 @@ impl Paint {
                 if *later { GOLD } else { CYAN },
             );
         }
-        self.text(96, 622, 1008, help, 28., WHITE);
-        self.text(
-            96,
-            663,
-            590,
-            if pad {
-                "D-pad   Navigate      A   Choose      B   Back"
-            } else {
-                "Arrow keys   Navigate      Enter   Choose      Esc   Back"
-            },
-            24.,
-            BLUE,
-        );
-        if rows.iter().any(|l| l.2) {
+        let note = Y + rows.len() * STEP + 16;
+        self.rect(68, note, W - 136, 100, 0x081628);
+        self.rect(68, note, 5, 100, 0x337bd5);
+        self.rect(W - 73, note, 5, 100, 0x337bd5);
+        let help = self.messages.get(help).into_owned();
+        let mut line = String::new();
+        for word in help.split_whitespace() {
+            if !line.is_empty() && self.width(&format!("{line} {word}"), 28.) > 1008 {
+                break;
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        let rest = help.strip_prefix(&line).unwrap_or("").trim_start();
+        self.text(96, note + 39, 1008, &line, 28., WHITE);
+        if !rest.is_empty() {
+            self.text(96, note + 78, 1008, rest, 28., WHITE);
+        } else if rows.iter().any(|l| l.2) {
             let s = "Yellow values apply on restart";
-            self.text(1101 - self.width(s, 25.), 663, 412, s, 25., GOLD);
+            self.text(96, note + 78, 1008, s, 25., GOLD);
+        }
+        // Keep shorter dialogs together over a dimmed copy of System Config.
+        let dy = first_row(rows.len()) - Y;
+        if title == "SYSTEM CONFIG" {
+            self.parent.clone_from(&self.pixels);
+            for p in self.parent.chunks_exact_mut(4) {
+                for c in &mut p[..3] {
+                    *c /= 4;
+                }
+            }
+        } else if dy > 0 && !self.parent.is_empty() {
+            let end = note + 116;
+            self.rect(0, end - 3, W, 3, 0x398ff0);
+            let stride = 4 * W;
+            self.pixels.copy_within(..end * stride, dy * stride);
+            self.pixels[..dy * stride].copy_from_slice(&self.parent[..dy * stride]);
+            let start = (dy + end) * stride;
+            self.pixels[start..].copy_from_slice(&self.parent[start..]);
         }
         &self.pixels
     }

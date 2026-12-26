@@ -27,6 +27,8 @@ Select your game when prompted. Use the arrow keys to move, **Enter** to confirm
 
 Open settings with **F6** or **LT + Start** to adjust volume, display and battle rewards (1× to 8×). Yellow values take effect on restart.
 
+In **Texture packs**, choose a Citra or Azahar ZIP or folder. Both campaigns share the library. You can update a pack, turn categories on or off, or remove the installed copy. Press **F7** to compare with the pack off.
+
 To [try Classic or switch artwork](CLASSIC.md), choose your untrimmed US `.nds` under **Original DS game** or in **RecompLauncher Setup**. Each campaign keeps its own saves.
 
 ## Build on Linux

@@ -41,6 +41,17 @@
           "BMTE"
         ]
       }
+    },
+    {
+      "id": "textures",
+      "role": "other",
+      "optional": true,
+      "label": "Texture pack (optional)",
+      "help": "Choose a Citra or Azahar ZIP or folder for Strange Journey Redux. Manage installed packs and categories in System Config.",
+      "formats": [
+        { "type": "file", "extensions": ["zip"] },
+        { "type": "folder" }
+      ]
     }
   ],
   "prepare": {
@@ -52,7 +63,8 @@
       "--prepare",
       "--game",
       "{input:game}",
-      "--ds={input:ds}"
+      "--ds={input:ds}",
+      "--textures={input:textures}"
     ],
     "label": "Checking Strange Journey Redux",
     "done": [

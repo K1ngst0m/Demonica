@@ -15,7 +15,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --verify           Verify the game and exit without writing
   --prepare          Set up this profile for RecompLauncher
   --resolution 1..4  Internal rendering scale (default 2)
-  --textures PATH    Optional replacement textures (F7 toggles)
+  --textures PATH    Texture folder (F7 toggles). With --prepare, install ZIP or folder
   --fullscreen       Open fullscreen
   --windowed         Open in a window
                      F6 / LT + Start opens settings

@@ -29,6 +29,7 @@ fn save(path: &Path, (rgba, width, height): &zakuro_core::Screen) -> Result<()> 
 mod desktop;
 mod desktop_choice;
 mod options;
+mod packs;
 mod settings;
 mod setup;
 mod view;
@@ -57,6 +58,7 @@ fn run() -> Result<()> {
         }
     }
     let _guard = o.campaign.session(&data)?;
+    let _library = packs::lock(&o, &data)?;
     println!("campaign={}", o.campaign.id());
     if (o.replay.is_none() || o.take_over.is_some()) && !o.headless {
         if let Some(id) = saves::backup(&data)? {
@@ -66,9 +68,7 @@ fn run() -> Result<()> {
     let donor = match o.campaign {
         campaign::Campaign::Redux => None,
         campaign::Campaign::ClassicPreview => {
-            println!(
-                "Experimental DS preview uses selected DS encounter stats, skill parameters, innate moves, Morax fusion, stock limits, sword and vest parameters, tutorials and selected events in Bootes, Delphinus and Fornax. Other rules and events use Redux."
-            );
+            println!("Classic preview uses selected DS rules. See CLASSIC.md for coverage.");
             Some(ds::rules::mount(
                 game.ds.as_ref().ok_or("Missing --ds")?,
                 &game.path,

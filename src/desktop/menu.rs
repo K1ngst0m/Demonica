@@ -22,13 +22,15 @@ enum Item {
     Resolution,
     Window,
     Volume,
+    Packs,
     Card,
 }
 use Item::{
-    Art as Portraits, Campaign as Rules, Card, Exp, Money, Resolution, Resume, Volume, Window,
+    Art as Portraits, Campaign as Rules, Card, Exp, Money, Packs, Resolution, Resume, Volume,
+    Window,
 };
-const ROWS: [Item; 9] = [
-    Resume, Rules, Portraits, Exp, Money, Resolution, Window, Volume, Card,
+const ROWS: [Item; 10] = [
+    Resume, Rules, Portraits, Exp, Money, Resolution, Window, Volume, Packs, Card,
 ];
 const MODES: [&str; 3] = ["auto", "windowed", "fullscreen"];
 const LABELS: [&str; 3] = ["Automatic", "Windowed", "Fullscreen"];
@@ -57,6 +59,9 @@ fn step(v: u32, by: i32, n: u32) -> u32 {
     1 + (v as i32 - 1 + by).rem_euclid(n as i32) as u32
 }
 
+mod textures;
+const VISIBLE: usize = 10;
+
 pub struct Menu {
     row: usize,
     root: PathBuf,
@@ -71,6 +76,7 @@ pub struct Menu {
     new_card: bool,
     browser: Option<Browser>,
     note: String,
+    manager: Option<textures::Manager>,
 }
 
 struct Line(String, String, bool);
@@ -90,9 +96,13 @@ impl Menu {
             new_card: false,
             browser: None,
             note: String::new(),
+            manager: None,
         })
     }
     fn rows(&self, o: &Options, art: &Artwork) -> Vec<Line> {
+        if let Some(m) = &self.manager {
+            return m.rows(art);
+        }
         if let Some(b) = &self.browser {
             return b
                 .rows()
@@ -131,6 +141,7 @@ impl Menu {
                         self.mode != mode(o),
                     ),
                     Volume => ("Volume", format!("{}%", self.volume), false),
+                    Packs => ("Texture packs", art.pack_status().to_owned(), false),
                     Card => (
                         "Original DS game",
                         if self.cart {
@@ -146,12 +157,15 @@ impl Menu {
             })
             .collect()
     }
-    fn hint(&self, o: &Options) -> &str {
+    fn hint(&self, o: &Options, art: &Artwork) -> String {
         if !self.note.is_empty() {
-            return &self.note;
+            return self.note.clone();
+        }
+        if let Some(m) = &self.manager {
+            return m.hint(self.row, art);
         }
         if let Some(b) = &self.browser {
-            return b.hint();
+            return b.hint().into();
         }
         match ROWS[self.row] {
             Resume => "Return to the game.",
@@ -165,11 +179,13 @@ impl Menu {
             Resolution => "Higher values improve 3D detail and increase GPU usage.",
             Window => "Automatic opens fullscreen on Steam Deck and windowed on desktop.",
             Volume => "Adjust game audio. The new volume takes effect when you resume.",
+            Packs => "Install, update or remove packs and choose which textures to use.",
             Card if crate::options::launcher().is_some() => {
                 "Choose your original US .nds in RecompLauncher Setup."
             }
             Card => "Select your untrimmed US .nds for Classic preview and DS artwork.",
         }
+        .into()
     }
     fn browse(&mut self) -> Result<()> {
         if crate::options::launcher().is_some() {
@@ -215,6 +231,12 @@ impl Menu {
         gpu: &mut zakuro_gpu::Gpu,
         audio: Option<&AudioStreamOwner>,
     ) -> Result<bool> {
+        if let Some(m) = &mut self.manager {
+            if by == 0 {
+                m.choose(&mut self.row, &self.root, art, gpu)?;
+            }
+            return Ok(false);
+        }
         if self.browser.is_some() {
             if by == 0 {
                 self.pick(false)?;
@@ -222,7 +244,7 @@ impl Menu {
             return Ok(false);
         }
         let item = ROWS[self.row];
-        if matches!(item, Card | Resume) && by != 0 {
+        if matches!(item, Card | Resume | Packs) && by != 0 {
             return Ok(false);
         }
         if item == Rules && o.data.is_some() {
@@ -283,6 +305,16 @@ impl Menu {
                 }
                 self.volume = next;
             }
+            Packs => {
+                if !crate::packs::managed(o) {
+                    self.note =
+                        "Use a normal launch without --textures or a recording to manage packs."
+                            .into();
+                } else {
+                    self.manager = Some(textures::Manager::open(&self.root)?);
+                    self.row = 0;
+                }
+            }
             Card => unreachable!(),
         }
         Ok(false)
@@ -336,17 +368,31 @@ impl Desktop {
         s: &mut System,
         art: &mut Artwork,
     ) -> Result<bool> {
-        use draw::{H, STEP, W, Y};
+        use draw::{H, STEP, W};
         let mut paint = draw::Paint::new(s.title.as_ref().ok_or("Missing title")?)?;
         let creator = self.canvas.texture_creator();
         let mut texture =
             creator.create_texture_streaming(PixelFormat::RGBA32, W as u32, H as u32)?;
         texture.set_scale_mode(sdl3::render::ScaleMode::Linear);
         let mut redraw = true;
-        let mut pad = self.pad.is_some();
+        let mut offset = 0usize;
+        let mut updated = Instant::now();
         loop {
+            if let Some(result) = m.manager.as_mut().and_then(textures::Manager::poll) {
+                m.note = result.err().map(|e| e.to_string()).unwrap_or_default();
+                m.row = 0;
+                redraw = true;
+            }
+            if updated.elapsed().as_millis() >= 150
+                && m.manager.as_ref().is_some_and(textures::Manager::reading)
+            {
+                redraw = true;
+            }
             if redraw {
-                let title = if m.browser.is_some() {
+                updated = Instant::now();
+                let title = if let Some(manager) = &m.manager {
+                    manager.title()
+                } else if m.browser.is_some() {
                     "SELECT DS GAME"
                 } else {
                     "SYSTEM CONFIG"
@@ -357,9 +403,14 @@ impl Desktop {
                     art_name(art.current())
                 );
                 let rows = m.rows(o, art);
+                offset = offset
+                    .min(rows.len().saturating_sub(VISIBLE))
+                    .min(m.row)
+                    .max((m.row + 1).saturating_sub(VISIBLE));
+                let visible = &rows[offset..rows.len().min(offset + VISIBLE)];
                 texture.update(
                     None,
-                    paint.draw(title, &status, &rows, m.row, m.hint(o), pad),
+                    paint.draw(title, &status, visible, m.row - offset, &m.hint(o, art)),
                     W * 4,
                 )?;
                 let (x, y, k) = viewport(self.canvas.output_size()?);
@@ -380,50 +431,40 @@ impl Desktop {
                 Event::Window { .. } => Refresh,
                 Event::GamepadAdded { .. } | Event::GamepadRemoved { .. } => {
                     self.connect();
-                    pad = self.pad.is_some();
                     Refresh
                 }
                 Event::KeyDown {
                     keycode: Some(k),
                     repeat,
                     ..
-                } => {
-                    pad = false;
-                    match k {
-                        Keycode::Up => Move(-1),
-                        Keycode::Down => Move(1),
-                        Keycode::Left => Edit(-1),
-                        Keycode::Right => Edit(1),
-                        _ if repeat => continue,
-                        Keycode::Return => Edit(0),
-                        Keycode::Escape => Back,
-                        Keycode::F6 => Close,
-                        Keycode::F10 => Quit,
-                        _ => continue,
-                    }
-                }
-                Event::GamepadButtonDown { button, .. } => {
-                    pad = true;
-                    match button {
-                        Button::DPadUp => Move(-1),
-                        Button::DPadDown => Move(1),
-                        Button::DPadLeft => Edit(-1),
-                        Button::DPadRight => Edit(1),
-                        Button::South => Edit(0),
-                        Button::East => Back,
-                        Button::Start => Close,
-                        _ => continue,
-                    }
-                }
+                } => match k {
+                    Keycode::Up => Move(-1),
+                    Keycode::Down => Move(1),
+                    Keycode::Left => Edit(-1),
+                    Keycode::Right => Edit(1),
+                    _ if repeat => continue,
+                    Keycode::Return => Edit(0),
+                    Keycode::Escape => Back,
+                    Keycode::F6 => Close,
+                    Keycode::F10 => Quit,
+                    _ => continue,
+                },
+                Event::GamepadButtonDown { button, .. } => match button {
+                    Button::DPadUp => Move(-1),
+                    Button::DPadDown => Move(1),
+                    Button::DPadLeft => Edit(-1),
+                    Button::DPadRight => Edit(1),
+                    Button::South => Edit(0),
+                    Button::East => Back,
+                    Button::Start => Close,
+                    _ => continue,
+                },
                 Event::MouseButtonDown {
                     mouse_btn: sdl3::mouse::MouseButton::Left,
                     x,
                     y,
                     ..
-                } => {
-                    pad = false;
-                    Point(x, y)
-                }
+                } => Point(x, y),
                 Event::MouseButtonDown {
                     mouse_btn: sdl3::mouse::MouseButton::Right,
                     ..
@@ -440,14 +481,18 @@ impl Desktop {
                 Point(x, y) => {
                     let (left, top, k) = viewport(self.canvas.window().size());
                     let (x, y) = ((x - left) * 3. / k, (y - top) * 3. / k);
-                    let n = m.rows(o, art).len();
+                    let n = (m.rows(o, art).len() - offset).min(VISIBLE);
+                    let top = draw::first_row(n);
                     if !(61.0..1139.).contains(&x)
-                        || !(Y as f32..(Y + n * STEP) as f32).contains(&y)
+                        || !(top as f32..(top + n * STEP) as f32).contains(&y)
                     {
                         continue;
                     }
-                    m.row = (y as usize - Y) / STEP;
-                    if m.browser.is_some() || matches!(ROWS[m.row], Resume | Card) {
+                    m.row = offset + (y as usize - top) / STEP;
+                    if m.browser.is_some()
+                        || m.manager.is_some()
+                        || matches!(ROWS[m.row], Resume | Card | Packs)
+                    {
                         Edit(0)
                     } else if x >= 805. {
                         Edit(if x < 962. { -1 } else { 1 })
@@ -460,9 +505,19 @@ impl Desktop {
             let changed = match action {
                 Quit => return Ok(false),
                 Close => {
+                    m.manager = None;
                     m.browser = None;
                     m.row = 0;
                     return Ok(true);
+                }
+                Back if m.manager.is_some() => {
+                    m.manager.as_mut().unwrap().back(&mut m.row).map(|exit| {
+                        if exit {
+                            m.manager = None;
+                            m.row = ROWS.iter().position(|item| *item == Packs).unwrap();
+                        }
+                        false
+                    })
                 }
                 Back if m.browser.is_some() => m.pick(true).map(|_| false),
                 Back => return Ok(true),

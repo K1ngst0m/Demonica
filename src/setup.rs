@@ -1,4 +1,4 @@
-//! Game selection and the per-campaign save boundary. Art packs are transient.
+//! Game selection and the per-campaign save boundary. The two campaigns share installed texture packs.
 use crate::{ds::Cartridge, options::Options, redux};
 use mido::Result;
 use std::{
@@ -133,16 +133,27 @@ pub fn game(o: &Options) -> Result<Option<Game>> {
     if o.prepare {
         let data = o.data()?;
         let _session = o.campaign.session(&data)?;
-        atomic(
-            &data,
-            "setup.json",
-            &format!(
-                "{{\"campaign\":\"{}\",\"usa\":\"{}\",\"version\":\"{}\"}}\n",
-                o.campaign.id(),
-                redux::CODE,
-                env!("CARGO_PKG_VERSION")
-            ),
+        let _library = crate::packs::lock(o, &data)?;
+        let root = o.preferences_dir()?;
+        let mut batch = mido::mods::transaction::Batch::new(&root);
+        if let Some(path) = &o.textures {
+            crate::packs::textures::install_into(&root, path, &mut batch).inspect_err(|e| {
+                println!(
+                    "wrong-input textures {}",
+                    e.to_string().replace(['\r', '\n'], " ")
+                );
+            })?;
+        }
+        let mut receipt = tempfile::NamedTempFile::new_in(&root)?;
+        serde_json::to_writer(
+            receipt.as_file_mut(),
+            &serde_json::json!({
+                "campaign": o.campaign.id(), "usa": redux::CODE, "version": env!("CARGO_PKG_VERSION")
+            }),
         )?;
+        receipt.as_file().sync_all()?;
+        batch.publish(&root.join("setup.json"), receipt)?;
+        batch.finish()?;
         println!("progress 1 Ready");
     } else if let Some(data) = remember {
         atomic(
