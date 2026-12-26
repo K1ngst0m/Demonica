@@ -46,6 +46,7 @@ pub struct Layout {
     pub file_list: Option<FileList>,
     pub row_list: Option<RowList>,
     pub key_strip: Option<[bool; 6]>,
+    pub reserve_picker: bool,
     pub page: &'static str,
     pub map_back: bool,
     pub scroll_hint: bool,
@@ -122,6 +123,7 @@ impl Layout {
             file_list: None,
             row_list: None,
             key_strip: None,
+            reserve_picker: false,
             parts: Vec::with_capacity(6),
         };
         if peek {
@@ -261,6 +263,16 @@ impl Layout {
             (386.., 212..=222) => -1,
             _ => 0,
         }
+    }
+    pub fn on_sheet(&self, x: f32, y: f32) -> bool {
+        self.parts
+            .iter()
+            .rev()
+            .find(|part| {
+                let [l, t, w, h] = part.dest;
+                (l..l + w).contains(&x) && (t..t + h).contains(&y)
+            })
+            .is_some_and(|p| !p.lower && p.source == TOP)
     }
     pub fn touch(&self, x: f32, y: f32) -> Option<(u16, u16)> {
         for Part {
@@ -568,6 +580,7 @@ mod tests {
             file_list: None,
             row_list: None,
             key_strip: None,
+            reserve_picker: false,
             parts: vec![],
         }
     }

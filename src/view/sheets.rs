@@ -493,42 +493,31 @@ impl Layout {
     pub(super) fn reserves(&mut self, g: &Grid<'_>, style: Style, battle: bool) {
         self.page = if battle { "battle" } else { "deck" };
         self.console_back();
-        let keys = g.strip_keys();
-        self.key_strip = Some(keys);
+        self.reserve_picker = true;
+        self.key_strip = Some(g.strip_keys());
         // Team allows an empty destination. Battle shows a command stamp
         // above each fighter, in place of the single Member / Stock heading.
         let party = (0..4).filter(|&i| !battle || g.occupied(i));
         let top = if battle { 0. } else { 12. };
         let card = |i: usize| [80. * i as f32, top, 80., 96. - top];
         let count = party.clone().count();
-        if style == Style::Immersive {
-            // The stock grid fits below skill six and to the right of Luck,
-            // Analyze and Source (or the commander's equipment ratings).
-            self.add(false, TOP, 0., 2., 0.875);
-            if !battle {
-                self.badge([0., 0., 64., 12.], 350., 3., 50. / 64.);
-                self.badge([236., 0., 84., 12.], 150., 129.25, 0.875);
-            }
-            let mut y = (240. - count as f32 * (96. - top) * 0.625) / 2.;
-            for i in party {
-                self.add(true, card(i), 350., y, 0.625);
-                y += (96. - top) * 0.625;
-            }
-            self.add(true, [0., 96., 320., 92.], 150., 139.75, 0.625);
-            self.badge([0., 188., 320., 30.], 150., 197.25, 0.625);
-        } else {
-            // Navigation and Visor retain the tall skill list. Move the
-            // entire grid below it and put the party in two columns.
+        // Keep native command availability for input, but never paint the
+        // touchscreen buttons over the party or give them a separate footer.
+        let stock = [0., 96., 320., 92.];
+        let detail = [0., 188., 320., 30.];
+        if style != Style::Immersive {
+            // The original skill plate is taller in these modes.
             self.add(false, TOP, 0., 0., 2. / 3.);
             if !battle {
                 self.badge([0., 0., 64., 12.], 800. / 3., 0., 5. / 6.);
                 self.badge([236., 0., 84., 12.], 330., 0., 5. / 6.);
             }
             for (slot, i) in party.enumerate() {
-                let mut x = 800. / 3. + (slot % 2) as f32 * 200. / 3.;
-                if count % 2 == 1 && slot + 1 == count {
-                    x = 300.;
-                }
+                let x = if slot + 1 == count && count % 2 == 1 {
+                    300.
+                } else {
+                    (800. + (slot % 2) as f32 * 200.) / 3.
+                };
                 self.add(
                     true,
                     card(i),
@@ -537,26 +526,53 @@ impl Layout {
                     5. / 6.,
                 );
             }
-            self.add(true, [0., 96., 320., 92.], 0., 160., 80. / 122.);
-            self.badge(
-                [0., 188., 320., 30.],
-                0.,
-                240. - 30. * 80. / 122.,
-                80. / 122.,
-            );
+            let k = 0.625;
+            self.add(true, stock, 0., 200. - 46. * k, k);
+            self.badge(detail, 200., 200. - 15. * k, k);
+            return;
         }
-        for (i, &enabled) in keys.iter().enumerate() {
-            if enabled {
-                let u = i as f32 * 53.;
-                let w = if i == 5 { 55. } else { 53. };
-                let (x, y) = if style == Style::Immersive {
-                    (u * 350. / 320., 216.)
-                } else {
-                    (217. + (i % 3) as f32 * 60., 172. + (i / 3) as f32 * 31.)
-                };
-                self.add(true, [u, 218., w, 22.], x, y, 24. / 22.);
+        if count <= 1 {
+            // With just the commander, the party and stock both fit under
+            // the skill list without shrinking the original status sheet.
+            self.add(false, TOP, 0., 0., 1.);
+            if let Some(i) = party.into_iter().next() {
+                self.add(true, card(i), 330., 156., 0.875);
             }
+            self.add(true, stock, 170., 179., 0.5);
+            self.badge(detail, 170., 225., 0.5);
+            return;
         }
+        // A short party can share the right edge with the stock grid.
+        // Three or four cards exactly fill the height beside the whole sheet.
+        let pair = count == 2;
+        let rail = if pair { 134. } else { 240. };
+        let k = rail / (top + (96. - top) * count as f32);
+        let left = 400. - 80. * k;
+        let zoom = left / 400.;
+        let edge = if pair { 400. } else { left };
+        let note_scale = (edge / 320.).min((240. - 240. * zoom) / 30.);
+        let note_y = (240. + 240. * zoom - 30. * note_scale) / 2.;
+        self.add(false, TOP, 0., 0., zoom);
+        let grid_x = if pair {
+            edge - (240. * zoom - rail) * 320. / 92.
+        } else {
+            170. * zoom
+        };
+        let grid_k = (edge - grid_x) / 320.;
+        let grid_y = if pair {
+            rail
+        } else {
+            240. * zoom - 92. * grid_k
+        };
+        if !battle {
+            self.badge([0., 0., 64., 12.], left, 0., k);
+            self.badge([236., 0., 84., 12.], grid_x, grid_y - 12. * zoom, zoom);
+        }
+        for (n, i) in party.enumerate() {
+            self.add(true, card(i), left, (top + n as f32 * (96. - top)) * k, k);
+        }
+        self.add(true, stock, grid_x, grid_y, grid_k);
+        self.badge(detail, 0., note_y, note_scale);
     }
 
     fn deck(&mut self, g: &Grid<'_>, hud: Hud) {
@@ -729,6 +745,12 @@ impl Layout {
             // Profile, base/custom list and Analyze share the large portrait
             // and status plate. Only their right-hand data changes.
             let k = 0.68;
+            if profile {
+                let keys = g.strip_keys();
+                if keys == [true, true, false, false, true, false] {
+                    self.key_strip = Some(keys);
+                }
+            }
             let h = if profile { 218. } else { 188. };
             self.add(true, [0., 0., 320., h], 400. - 320. * k, 240. - 218. * k, k);
             if !profile {
@@ -820,6 +842,10 @@ impl Layout {
                 self.document(g, hud);
             } else {
                 self.page = "list";
+                let keys = g.strip_keys();
+                if keys[4] {
+                    self.key_strip = Some(keys);
+                }
                 self.add(false, TOP, 0., 0., 1.);
                 let gear = g.rgb(2, 14) == [72, 152, 255];
                 let h = (end + 5).clamp(46, 137) as f32;
@@ -1572,8 +1598,12 @@ mod tests {
             hud.stats = stats;
             plan.sheet(&Grid(&s), hud);
             assert_eq!(plan.page, "deck");
-            assert_eq!(plan.touch(375., 155.), Some((200, 68)));
-            assert_eq!(plan.touch(241., 185.), Some((145, 168)));
+            assert!(plan.reserve_picker);
+            assert!(matches!(plan.touch(375., 155.), Some((160..=239, 12..=95))));
+            assert!(matches!(
+                plan.touch(241., 185.),
+                Some((145..=160, 140..=180))
+            ));
             assert_eq!(plan.touch(181., 137.), None);
         }
     }
@@ -1591,25 +1621,61 @@ mod tests {
             let mut plan = Layout::new(&s, false, false, Hud::default(), false);
             plan.parts.clear();
             plan.reserves(&Grid(&s), style, true);
+            assert!(plan.reserve_picker);
+            assert!(plan
+                .parts
+                .iter()
+                .all(|p| !p.lower || p.source[1] + p.source[3] <= 218.));
             if style != Style::Immersive {
                 assert_eq!(plan.touch(92., 145.), None);
                 assert_eq!(plan.touch(244., 135.), None);
-                assert!(matches!(
-                    plan.touch(357., 216.),
-                    Some((280..=290, 225..=232))
-                ));
                 continue;
+            }
+            for x in [31., 86., 200., 264., 321.] {
+                assert_eq!(plan.touch(x, 228.), None);
             }
             assert_eq!(plan.touch(92., 202.), None);
             assert_eq!(plan.touch(276., 134.), None);
-            assert_eq!(plan.touch(200., 229.), None);
-            assert_eq!(plan.touch(375., 150.), Some((280, 0)));
-            assert!(matches!(plan.touch(171., 183.), Some((33, 165))));
-            assert!(matches!(
-                plan.touch(320., 228.),
-                Some((285..=300, 228..=230))
-            ));
+            assert!(matches!(plan.touch(366., 40.), Some((0..=79, 47..=49))));
+            assert!(matches!(plan.touch(366., 120.), Some((80..=159, 47..=49))));
+            assert!(matches!(plan.touch(366., 200.), Some((240..=319, 47..=49))));
+            assert!(matches!(plan.touch(171., 183.), Some((48..=50, 158..=160))));
             assert_eq!(plan.key_strip, Some([true, true, false, false, true, true]));
+        }
+    }
+
+    #[test]
+    fn battle_reserves_keep_the_party_and_stock_on_screen_at_each_size() {
+        for count in 1..=4 {
+            let mut s = lcd();
+            for x in count * 80..320 {
+                pixel(&mut s, x, 17, [40, 74, 140]);
+            }
+            let mut plan = Layout::new(&s, false, false, Hud::default(), false);
+            plan.parts.clear();
+            plan.reserves(&Grid(&s), Style::Immersive, true);
+            let cells: Vec<_> = plan.parts.iter().filter(|p| p.active).collect();
+            assert_eq!(cells.len(), count + 1);
+            for (i, p) in cells.iter().enumerate() {
+                let [x, y, w, h] = p.dest;
+                assert!(x >= 0. && y >= 0. && x + w <= 400.001 && y + h <= 240.001);
+                let (u, v) = plan.touch(x + w / 2., y + h / 2.).unwrap();
+                if i < count {
+                    assert_eq!(u as usize / 80, i);
+                    assert!(v < 96);
+                    if count >= 3 {
+                        assert!((y - 240. * i as f32 / count as f32).abs() < 0.001);
+                        assert!((x + w - 400.).abs() < 0.001);
+                    }
+                } else {
+                    assert!((96..188).contains(&v));
+                    assert!(
+                        (y + h - plan.parts.iter().find(|p| !p.lower).unwrap().dest[3]).abs()
+                            < 0.001
+                            || count == 1
+                    );
+                }
+            }
         }
     }
 

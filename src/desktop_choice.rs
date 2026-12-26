@@ -122,7 +122,16 @@ pub struct StripClick {
     next_delay: u8,
 }
 impl StripClick {
-    pub fn poll(&mut self, keys: Option<[bool; 6]>, press: Option<(u16, u16)>, buttons: &mut Pad) {
+    const KEYS: [Pad; 6] = [Pad::L, Pad::R, Pad::Y, Pad::X, Pad::B, Pad::A];
+
+    pub fn hit((x, y): (u16, u16)) -> Option<Pad> {
+        if !(220..240).contains(&y) || !(2..=51).contains(&(x % 53)) {
+            return None;
+        }
+        Self::KEYS.get(usize::from(x / 53)).copied()
+    }
+
+    pub fn poll(&mut self, keys: Option<[bool; 6]>, press: Option<Pad>, buttons: &mut Pad) {
         let held = self.held.take();
         if keys != Some(NEXT_ONLY) {
             self.next_delay = 0;
@@ -136,10 +145,12 @@ impl StripClick {
             buttons.insert(key);
         } else if self.next_delay != 0 {
             self.next_delay -= 1;
-        } else if let Some((x @ 0..=316, 220..=239)) = press {
-            let i = usize::from(x / 53);
-            if (2..=51).contains(&(x % 53)) && keys[i] {
-                let key = [Pad::L, Pad::R, Pad::Y, Pad::X, Pad::B, Pad::A][i];
+        } else if let Some(key) = press {
+            if Self::KEYS
+                .into_iter()
+                .zip(keys)
+                .any(|(k, active)| active && k == key)
+            {
                 buttons.insert(key);
                 self.held = Some((keys, key));
                 // The first battle command can already consume a second
@@ -432,7 +443,7 @@ mod tests {
     fn rapid_next_click_does_not_open_skill() {
         let mut strip = StripClick::default();
         let mut tick = |click: bool, mut buttons| {
-            strip.poll(Some(NEXT_ONLY), click.then_some((290, 230)), &mut buttons);
+            strip.poll(Some(NEXT_ONLY), click.then_some(Pad::A), &mut buttons);
             buttons
         };
         let off = Pad::empty();
@@ -452,8 +463,8 @@ mod tests {
         let inherit = Some([false, false, true, true, true, true]);
         let next = Some([false, false, false, false, false, true]);
         let mut click = StripClick::default();
-        let mut poll = |strip, hit, mut buttons| {
-            click.poll(strip, hit, &mut buttons);
+        let mut poll = |strip, hit: Option<(u16, u16)>, mut buttons| {
+            click.poll(strip, hit.and_then(StripClick::hit), &mut buttons);
             buttons
         };
         let off = Pad::empty();

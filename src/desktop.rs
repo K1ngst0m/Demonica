@@ -157,6 +157,7 @@ impl Desktop {
     pub fn poll(&mut self) -> Result<Option<InputState>> {
         let mut reconnect = false;
         let mut click = None;
+        let mut back = false;
         let mut toggle = false;
         let mut wheel = None;
         // Preserve a press and release that crossed the same presentation.
@@ -227,6 +228,10 @@ impl Desktop {
                     y,
                     ..
                 } => click = Some((x, y)),
+                Event::MouseButtonDown {
+                    mouse_btn: sdl3::mouse::MouseButton::Right,
+                    ..
+                } => back = true,
                 _ => (),
             }
         }
@@ -354,7 +359,7 @@ impl Desktop {
                     self.block_click = true;
                 } else if plan.key_strip.is_some() && matches!(touch, Some((_, 218..))) {
                     if click.is_some() && focused {
-                        strip_press = touch;
+                        strip_press = touch.and_then(crate::desktop_choice::StripClick::hit);
                     }
                     self.block_click = true;
                 } else if plan.row_list.is_some()
@@ -415,7 +420,34 @@ impl Desktop {
                 }
             }
         }
-        if self.row_click.moving() && matches!(strip_press, Some((266.., _))) {
+        // Only these pages label B as Back. On a picker, the wheel over
+        // the character sheet opens Profile or Skills. The roster owns its
+        // own space. Check live availability in StripClick for both paths.
+        if let Some(plan) = self
+            .last
+            .as_ref()
+            .filter(|_| focused && click.is_none() && !mouse.left() && !self.row_click.moving())
+        {
+            if back
+                && (plan.reserve_picker
+                    || page == "dossier"
+                        && plan.key_strip == Some([true, true, false, false, true, false])
+                    || matches!(
+                        page,
+                        "apps" | "condition" | "mission-log" | "documents" | "list" | "fusion-list"
+                    ))
+            {
+                strip_press = Some(Pad::B);
+            } else if let Some((x, y, delta)) = wheel.filter(|_| plan.reserve_picker && !scrollable)
+            {
+                let (dx, dy, k) = viewport(self.canvas.window().size());
+                let (x, y) = ((x - dx) / k, (y - dy) / k);
+                if plan.on_sheet(x, y) {
+                    strip_press = Some(if delta > 0 { Pad::L } else { Pad::R });
+                }
+            }
+        }
+        if self.row_click.moving() && strip_press == Some(Pad::A) {
             strip_press = None;
         }
         self.strip_click.poll(
