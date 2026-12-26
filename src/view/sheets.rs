@@ -297,7 +297,7 @@ impl Grid<'_> {
             })
         }) && (0..4).any(|n| self.count(10 + n * 80..73 + n * 80, 26..90) > 100)
     }
-    fn reserve_rows(&self) -> usize {
+    pub(super) fn reserve_rows(&self) -> usize {
         // A summoned member also appears as a dimmed duplicate in stock.
         // The two-row stock grid uses 100-pixel cells. Keep the whole grid
         // whenever a candidate is present, including the scroll thumb.
@@ -337,7 +337,7 @@ impl Grid<'_> {
                 .into_iter()
                 .any(|y| (x + 18..x + 48).step_by(2).any(|i| self.rgb(i, y)[1] < 120))
     }
-    fn strip_keys(&self) -> [bool; 6] {
+    pub(super) fn strip_keys(&self) -> [bool; 6] {
         [0, 53, 106, 159, 212, 265].map(|x| self.strip_key(x))
     }
     fn file(&self) -> bool {
@@ -1458,6 +1458,41 @@ mod tests {
                 }
             }
             assert_eq!(Grid(&lcd).reserve_rows(), n);
+        }
+    }
+
+    #[test]
+    fn battle_stock_leaves_the_target_stats_and_last_skill_clear() {
+        let mut s = lcd();
+        for x in 160..240 {
+            pixel(&mut s, x, 17, [40, 74, 140]);
+        }
+        for x in [0, 53, 212, 265] {
+            pixel(&mut s, x + 15, 222, [230; 3]);
+        }
+        for style in [Style::Immersive, Style::Navigation, Style::Visor] {
+            let mut plan = Layout::new(&s, false, false, Hud::default(), false);
+            plan.parts.clear();
+            plan.battle_reserves(&Grid(&s), style);
+            if style != Style::Immersive {
+                assert_eq!(plan.touch(92., 145.), None);
+                assert_eq!(plan.touch(244., 135.), None);
+                assert!(matches!(
+                    plan.touch(357., 216.),
+                    Some((280..=290, 225..=232))
+                ));
+                continue;
+            }
+            assert_eq!(plan.touch(92., 202.), None);
+            assert_eq!(plan.touch(276., 134.), None);
+            assert_eq!(plan.touch(200., 229.), None);
+            assert_eq!(plan.touch(375., 150.), Some((280, 0)));
+            assert!(matches!(plan.touch(171., 183.), Some((33, 165))));
+            assert!(matches!(
+                plan.touch(320., 228.),
+                Some((285..=300, 228..=230))
+            ));
+            assert_eq!(plan.key_strip, Some([true, true, false, false, true, true]));
         }
     }
 

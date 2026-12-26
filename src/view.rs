@@ -219,7 +219,11 @@ impl Layout {
         } else if g.tag(167) {
             self.results(&g, hud.dialogue)
         } else if g.battle() {
-            self.battle(&g, hud.dialogue)
+            if hud.stats && g.reserve_rows() != 0 {
+                self.battle_reserves(&g, hud.style)
+            } else {
+                self.battle(&g, hud.dialogue)
+            }
         } else if g.disembark() {
             self.disembark(&g)
         } else if let Some((list, keys)) = g.app_list(hud) {
