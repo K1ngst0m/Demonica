@@ -10,6 +10,7 @@ use std::{io::Write, path::Path, sync::Arc};
 use zakuro_fs::{layered::Donor, RomImage, Title};
 
 const FUSION: &str = "Camp/Unite/UniteTable.tbb";
+const SOURCES: &str = "Camp/Unite/InheritTable.tbb";
 const SKILLS: &str = "Skill/SkillData.tbb";
 const BASE: &str = "Enemy/NKMBaseTable.tbb";
 const ENCOUNTERS: &str = "Enemy/EncountData.tbb";
@@ -291,14 +292,57 @@ fn morax_recipe(ds: &Cartridge, demons: &[u8], recipes: &mut [u8]) -> Result<()>
     Ok(())
 }
 
+// A Source's three fixed moves follow its item ID. Preserve the Redux
+// inventory number, sort position and eligibility data for every skill.
+// Horkos has one fixed move on DS, so copy its two empty slots as well.
+fn source_skills(ds: &Cartridge, base: &[u8], game: &mut [u8]) -> Result<()> {
+    let old = ds.file("Data/Camp/Unite/InheritTable.tbb")?;
+    let old_base = ds.file("Data/Enemy/NKMBaseTable.tbb")?;
+    let src = records(old, 1, 12, 490 * 12)?;
+    let dst = records(game, 1, 12, 599 * 12)?;
+    let a = records(old_base, 0, 100, 491 * 100)?;
+    let b = records(base, 0, 104, 600 * 104)?;
+    let original = records(old, 2, 6, 421 * 6)?;
+    let current = records(game, 2, 6, 651 * 6)?;
+    for (species, item, mapped) in [(133, 543u16, 647u16), (390, 800, 904)] {
+        let start = src + (species - 1) * 12;
+        let out = dst + (species - 1) * 12;
+        let before = &old_base[a + species * 100..][..8];
+        let after = &base[b + species * 104..][..8];
+        if before[..2] != (species as u16).to_le_bytes()
+            || before[..6] != after[..6]
+            || before[6..] != item.to_le_bytes()
+            || after[6..] != mapped.to_le_bytes()
+            || before[6..] != old[start..start + 2]
+            || after[6..] != game[out..out + 2]
+        {
+            return Err(format!("Unexpected Demon Source for species #{species}").into());
+        }
+        let moves = &old[start + 2..start + 8];
+        for pair in moves.as_chunks::<2>().0 {
+            let id = usize::from(u16::from_le_bytes(*pair));
+            if id != 0
+                && (id >= 421 || old[original + id * 6..][..6] != game[current + id * 6..][..6])
+            {
+                return Err(format!("Unexpected inherited skill #{id}").into());
+            }
+        }
+        game[out + 2..out + 8].copy_from_slice(moves);
+    }
+    Ok(())
+}
+
 pub fn mount(ds: &Cartridge, path: &Path, data: &Path) -> Result<Arc<Donor>> {
     let game = Title::load(path)?;
     let encounter = super::romfs(&game, ENCOUNTERS)?;
     let mut skills = super::romfs(&game, SKILLS)?.to_vec();
+    let mut sources = super::romfs(&game, SOURCES)?.to_vec();
     let mut recipes = super::romfs(&game, FUSION)?.to_vec();
     let mut enemies = super::romfs(&game, BASE)?.to_vec();
     if format!("{:x}", Sha256::digest(&enemies))
         != "9a7849dc1c1d48f8e5e273111252cbb28bca5be7017f0f05296c8ea933a55b48"
+        || format!("{:x}", Sha256::digest(&sources))
+            != "202e762823aa78e634b1ee00e17a9602aa18a9a8b45f4ca2848ebdcd6ec1de5a"
         || format!("{:x}", Sha256::digest(&recipes))
             != "f91d0f0b9b3e0115032a83e29051b995795c1fd22feed0d404a7fd4f0c644f87"
         || format!("{:x}", Sha256::digest(&skills))
@@ -316,6 +360,7 @@ pub fn mount(ds: &Cartridge, path: &Path, data: &Path) -> Result<Arc<Donor>> {
         encounter,
     )?;
     morax_recipe(ds, &enemies, &mut recipes)?;
+    source_skills(ds, &enemies, &mut sources)?;
     innate_skills(ds, &mut enemies, &skills)?;
     let old_enemies = ds.file("Data/Enemy/NKMBaseTable.tbb")?;
     affinity::translate(old_enemies, &mut enemies)?;
@@ -340,6 +385,7 @@ pub fn mount(ds: &Cartridge, path: &Path, data: &Path) -> Result<Arc<Donor>> {
         (ENCOUNTERS, pools.as_slice()),
         (SKILLS, skills.as_slice()),
         (FUSION, recipes.as_slice()),
+        (SOURCES, sources.as_slice()),
         (equipment::TABLE, gear.as_slice()),
         (events::ANTLIA, antlia.as_slice()),
         (events::BOOTES, bootes.as_slice()),
@@ -420,7 +466,6 @@ fn verify_layer(title: &Title, donor: &Donor) -> Result<()> {
         "Enemy/SK/sk_UROBOROS1.bin",
         "Battle/Event/BtlEvent25.bf",
         "Battle/Event/BtlEvent26.bf",
-        "Camp/Unite/InheritTable.tbb",
         "Battle/Event/BtlEvent06.bf",
         "Enemy/AI/ai_ORIAS.bf",
         "Enemy/SK/sk_ORIAS.bin",
@@ -548,6 +593,33 @@ mod tests {
         wrong_ailment[start + (239 - 1) * 76 + 43] ^= 1;
         assert!(skill_parameters(old_skills, &mut wrong_ailment).is_err());
         let mut recipes = super::super::romfs(&game, FUSION)?.to_vec();
+        let original = super::super::romfs(&game, SOURCES)?;
+        let mut sources = original.to_vec();
+        source_skills(&ds, &enemies, &mut sources)?;
+        assert_eq!(
+            format!("{:x}", Sha256::digest(&sources)),
+            "a0cf1d589c476766aa1715e6b701ffddb5539897e66e524707f5bfc847035ee1"
+        );
+        let rows = records(original, 1, 12, 599 * 12)?;
+        let ace = rows + 132 * 12;
+        let horkos = rows + 389 * 12;
+        assert_eq!(&sources[ace..ace + 8], &[135, 2, 59, 0, 12, 0, 158, 1]);
+        assert_eq!(&sources[horkos..horkos + 8], &[136, 3, 160, 1, 0, 0, 0, 0]);
+        assert_eq!(
+            original
+                .iter()
+                .zip(&sources)
+                .filter(|(a, b)| a != b)
+                .count(),
+            3
+        );
+        sources[horkos] ^= 1;
+        assert!(source_skills(&ds, &enemies, &mut sources).is_err());
+        let mut wrong_skill = original.to_vec();
+        let eligibility = records(original, 2, 6, 651 * 6)?;
+        wrong_skill[eligibility + 414 * 6 + 3] ^= 1;
+        assert!(source_skills(&ds, &enemies, &mut wrong_skill).is_err());
+
         morax_recipe(&ds, &enemies, &mut recipes)?;
         innate_skills(&ds, &mut enemies, &skills)?;
         assert_eq!(
