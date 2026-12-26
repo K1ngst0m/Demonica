@@ -2,7 +2,7 @@
 //! directional input. Wait for a visible change after each step; never
 //! confirm after a move, including when a guest skips a disabled entry.
 use crate::view::{ChoiceRows, CommandGrid, FileList, ListColumn, RowList, NEXT_ONLY};
-use zakuro_core::services::hid::PadState as Pad;
+use zakuro_core::services::hid::{InputState, PadState as Pad};
 
 mod partners;
 mod reserve;
@@ -51,25 +51,94 @@ impl MapTap {
     }
 }
 
-// After a floor change BACK can appear before the map accepts RE. Count
-// the settling frames on both sides of the host close. An already stable
-// map can return immediately. New input or a modal cancels the request.
+// BACK appears while a floor change is still sliding. After RE, STEP
+// returns before the guest actually accepts a turn on the player's floor.
 #[derive(Default)]
 pub struct MapReturn {
     back_ticks: u8,
-    pending: bool,
+    turning_right: Option<bool>,
+    pending: Option<Recenter>,
+}
+#[derive(Default)]
+struct Recenter {
+    age: u8,
+    sent: bool,
+    home_ticks: u8,
+    turn: Option<(Pad, f32)>,
 }
 impl MapReturn {
-    pub fn poll(&mut self, closing: bool, back: bool, idle_field: bool) -> bool {
+    pub fn poll(
+        &mut self,
+        closing: bool,
+        back: bool,
+        active: bool,
+        input: &mut InputState,
+    ) -> bool {
         self.back_ticks = if back {
             self.back_ticks.saturating_add(1)
         } else {
             0
         };
-        let waiting = self.pending && idle_field;
-        let ready = waiting && self.back_ticks > 8;
-        self.pending = closing || (waiting && !ready);
-        ready
+        // Only a fresh turn belongs to the field. A direction already
+        // held in the map must not be replayed after the player lets go.
+        let right = match input.buttons {
+            Pad::LEFT | Pad::RIGHT if input.circle_x == 0. => Some(input.buttons == Pad::RIGHT),
+            pad if pad.is_empty() && input.circle_x.abs() > 0.5 => Some(input.circle_x > 0.),
+            _ => None,
+        };
+        let previous = std::mem::replace(&mut self.turning_right, right);
+        if closing {
+            self.pending = Some(Recenter::default());
+        }
+        let Some(mut home) = self.pending.take() else {
+            return false;
+        };
+        // Never queue a step, a diagonal or a confirmation. Another
+        // action, a lost window or a new sheet cancels the buffered turn.
+        let idle = input.buttons.is_empty() && input.circle_x == 0.;
+        if !active
+            || input.touch.is_some()
+            || input.circle_y != 0.
+            || (right.is_none() && !idle)
+            || home.age >= 60
+        {
+            return false;
+        }
+        home.age += 1;
+        if back {
+            if home.home_ticks > 10 {
+                return false;
+            }
+            home.home_ticks = 0;
+        } else if !home.sent && !idle {
+            // Closing a centered map leaves ordinary steering untouched.
+            return false;
+        } else if home.sent {
+            home.home_ticks += 1;
+            // The old grid remains for five more guest updates. Hold a
+            // released key across one input sample, then forget it.
+            if home.home_ticks > 10 {
+                if let Some((key, x)) = home.turn.filter(|_| idle) {
+                    input.buttons = key;
+                    input.circle_x = x;
+                    if home.home_ticks == 11 {
+                        self.pending = Some(home);
+                    }
+                }
+                return false;
+            }
+        }
+        if right.is_some() {
+            if right != previous {
+                home.turn = Some((input.buttons, input.circle_x));
+            }
+            input.buttons = Pad::empty();
+            input.circle_x = 0.;
+        }
+        let recenter = !closing && !home.sent && self.back_ticks > 8;
+        home.sent |= recenter;
+        self.pending = Some(home);
+        recenter
     }
 }
 
@@ -616,18 +685,129 @@ mod tests {
     #[test]
     fn closing_another_floor_returns_once_unless_interrupted() {
         let mut home = MapReturn::default();
-        assert!(!home.poll(true, false, false));
+        let mut poll =
+            |closing, back, active| home.poll(closing, back, active, &mut InputState::default());
+        assert!(!poll(true, false, true));
         for _ in 0..8 {
-            assert!(!home.poll(false, true, true));
+            assert!(!poll(false, true, true));
         }
-        assert!(home.poll(false, true, true));
-        assert!(!home.poll(false, true, true));
-        assert!(!home.poll(true, true, false));
-        assert!(home.poll(false, true, true));
-        assert!(!home.poll(true, false, false));
-        assert!(!home.poll(false, false, false));
+        assert!(poll(false, true, true));
+        assert!(!poll(false, true, true));
+        assert!(!poll(true, true, true));
+        assert!(poll(false, true, true));
+        assert!(!poll(true, false, true));
+        assert!(!poll(false, false, false));
         for _ in 0..20 {
-            assert!(!home.poll(false, true, true));
+            assert!(!poll(false, true, true));
+        }
+    }
+
+    #[test]
+    fn recenter_releases_one_turn_only_when_the_field_is_ready() {
+        for (buttons, x) in [(Pad::RIGHT, 0.), (Pad::empty(), -1.)] {
+            let turn = InputState {
+                buttons,
+                circle_x: x,
+                ..Default::default()
+            };
+            let mut home = MapReturn::default();
+            let mut idle = InputState::default();
+            for _ in 0..10 {
+                home.poll(false, true, false, &mut idle);
+            }
+            home.poll(true, true, true, &mut idle);
+            let mut tap = turn;
+            assert!(home.poll(false, true, true, &mut tap));
+            assert_eq!(tap, idle);
+            for t in 0..30 {
+                let mut next = InputState::default();
+                assert!(!home.poll(false, t < 12, true, &mut next));
+                assert_eq!(next, if matches!(t, 22 | 23) { turn } else { idle });
+            }
+            home.poll(true, false, true, &mut idle);
+            tap = turn;
+            home.poll(false, false, true, &mut tap);
+            assert_eq!(tap, turn);
+        }
+    }
+
+    #[test]
+    fn a_modal_or_different_action_cancels_a_turn_after_closing_the_map() {
+        for action in [None, Some(Pad::A), Some(Pad::UP)] {
+            let mut home = MapReturn::default();
+            let mut tap = InputState {
+                buttons: Pad::LEFT,
+                ..Default::default()
+            };
+            home.poll(true, true, true, &mut tap);
+            assert!(tap.buttons.is_empty());
+            for _ in 0..10 {
+                home.poll(false, true, true, &mut tap);
+            }
+            tap.buttons = action.unwrap_or_default();
+            home.poll(false, false, action.is_some(), &mut tap);
+            assert_eq!(tap.buttons, action.unwrap_or_default());
+            let mut next = InputState::default();
+            for _ in 0..20 {
+                assert!(!home.poll(false, false, true, &mut next));
+                assert_eq!(next, InputState::default());
+            }
+        }
+    }
+
+    #[test]
+    fn a_held_map_key_cannot_leave_a_second_turn_behind() {
+        let mut home = MapReturn::default();
+        let right = InputState {
+            buttons: Pad::RIGHT,
+            ..Default::default()
+        };
+        // Hold from the map, release before returning. Then start a
+        // new turn after closing, change direction and keep it held.
+        for held_before in [true, false] {
+            for _ in 0..10 {
+                let mut input = if held_before {
+                    right
+                } else {
+                    InputState::default()
+                };
+                home.poll(false, true, false, &mut input);
+            }
+            let mut tap = right;
+            home.poll(true, true, true, &mut tap);
+            let mut next = InputState::default();
+            if !held_before {
+                next.buttons = Pad::LEFT;
+            }
+            for tick in 0..30 {
+                let mut input = if tick < 22 {
+                    next
+                } else {
+                    InputState::default()
+                };
+                assert_eq!(home.poll(false, tick < 6, true, &mut input), tick == 0);
+                assert_eq!(
+                    input,
+                    if (16..22).contains(&tick) {
+                        next
+                    } else {
+                        InputState::default()
+                    }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pending_turn_expires_if_the_map_never_returns() {
+        let mut home = MapReturn::default();
+        for tick in 0..90 {
+            let mut input = InputState::default();
+            if tick == 1 {
+                input.circle_x = 1.;
+            }
+            assert_eq!(home.poll(tick == 0, tick < 65, true, &mut input), tick == 8);
+            assert_eq!(input, InputState::default());
         }
     }
 

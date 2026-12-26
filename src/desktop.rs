@@ -284,6 +284,7 @@ impl Desktop {
         }
         self.settings |= lt && buttons.contains(&Button::Start);
         if self.settings {
+            self.map_return = Default::default();
             self.partner_click = Default::default();
             self.target_click = Default::default();
             self.peek = false;
@@ -602,17 +603,23 @@ impl Desktop {
         if self.consume_y {
             input.buttons.remove(Pad::Y);
         }
+        let closing = was_open && !self.map_open;
+        let recenter = self.map_return.poll(
+            closing,
+            self.last.as_ref().is_some_and(|p| p.map_back),
+            focused
+                && !lost_focus
+                && (closing || (!self.map_open && page == "field"))
+                && click.is_none()
+                && !mouse.left(),
+            &mut input,
+        );
         let map_active = focused
             && was_open == self.map_open
             && input.buttons.is_empty()
             && input.circle_x == 0.
             && input.circle_y == 0.
             && (click.is_some() || !mouse.left());
-        let recenter = self.map_return.poll(
-            was_open && !self.map_open,
-            self.last.as_ref().is_some_and(|p| p.map_back) && input.touch.is_none(),
-            map_active && page == "field" && click.is_none() && input.touch.is_none(),
-        );
         if recenter {
             input.touch = Some((304, 117));
         }
