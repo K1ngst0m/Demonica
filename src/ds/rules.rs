@@ -127,6 +127,33 @@ fn search_exp(ds: &[u8], game: &mut [u8]) -> Result<()> {
     Ok(())
 }
 
+const ANTLIA_MAPS: [&str; 3] = [
+    "Dungeon/Ypm/Map01_01_ypm.cmp",
+    "Dungeon/Ypm/Map01_02_ypm.cmp",
+    "Dungeon/Ypm/Map01_03_ypm.cmp",
+];
+
+// The GIM 3 record holds the accessible sides and a percentage, used for
+// both the quote and the debit. Only reuse a DS stream if the decoded
+// Redux map differs only in Antlia's half-price rate.
+fn verify_heal_spot(ds: &[u8], redux: &[u8]) -> Result<()> {
+    let original = super::unpack(ds).ok_or("Invalid DS map")?;
+    let mut map = super::unpack(redux).ok_or("Invalid Redux map")?;
+    let at = map
+        .windows(8)
+        .position(|r| r.starts_with(b"GIM\x03"))
+        .ok_or("Missing Antlia heal spot")?
+        + 5;
+    if !map.starts_with(b"YMFM") || map[at..at + 2] != [50, 0] {
+        return Err("Unexpected Antlia heal spot rate".into());
+    }
+    map[at] = 100;
+    if map != original {
+        return Err("Mismatched Antlia floor".into());
+    }
+    Ok(())
+}
+
 // Antlia 1F uses pools 0, 1 and 2. B1F shares 2. Redux maps 09_06
 // through 09_10 also reference these pools. Keep all formation IDs,
 // including Redux-only group 458, and transfer only the draw weights.
@@ -379,7 +406,12 @@ pub fn mount(ds: &Cartridge, path: &Path, data: &Path) -> Result<Arc<Donor>> {
     let mut pools = encounter.to_vec();
     encounter_weights(ds.file("Data/Enemy/EncountData.tbb")?, &mut pools)?;
     let scripts = ai::translate(ds, &game, &skills)?;
-    let translated = story::translate(ds, &game)?;
+    let mut translated = story::translate(ds, &game)?;
+    for path in ANTLIA_MAPS {
+        let original = ds.file(&format!("Data/{path}"))?;
+        verify_heal_spot(original, super::romfs(&game, path)?)?;
+        translated.push((path, original.to_vec()));
+    }
     let mut files = std::collections::BTreeMap::new();
     let mut offset = 0;
     for (path, bytes) in [
@@ -513,6 +545,16 @@ mod tests {
         };
         game.layered = layer(&game)?;
         verify_layer(&game, &donor)?;
+        // Verify the individual rate in every floor and compare the entire
+        // decoded map so unrelated cells or event markers cannot change.
+        for (map, rate) in ANTLIA_MAPS.into_iter().zip([10857, 5557, 11221]) {
+            let (offset, len) = donor.files[map];
+            let mounted = &donor.image.data()[offset as usize..(offset + len) as usize];
+            let mut expected = super::super::unpack(super::super::romfs(&game, map)?).unwrap();
+            assert_eq!(expected[rate], 50);
+            expected[rate] = 100;
+            assert_eq!(super::super::unpack(mounted).unwrap(), expected);
+        }
         // Read the mounted AI through the actual filesystem and compare
         // against a donor with one wrong script reference.
         let mut wrong = Donor {
