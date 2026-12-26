@@ -16,7 +16,7 @@ pub(crate) fn atomic(data: &Path, name: &str, content: &str) -> Result<()> {
     Ok(())
 }
 
-fn pick() -> Result<Option<PathBuf>> {
+fn pick(ds: bool) -> Result<Option<PathBuf>> {
     use sdl3::dialog::{self, DialogError, DialogFileFilter};
     use std::sync::mpsc::{channel, RecvTimeoutError};
     let sdl = sdl3::init()?;
@@ -32,8 +32,12 @@ fn pick() -> Result<Option<PathBuf>> {
     });
     dialog::show_open_file_dialog(
         &[DialogFileFilter {
-            name: "Strange Journey Redux (USA)",
-            pattern: "3ds;cci;cia",
+            name: if ds {
+                "Strange Journey (DS, USA)"
+            } else {
+                "Strange Journey Redux (USA)"
+            },
+            pattern: if ds { "nds" } else { "3ds;cci;cia" },
         }],
         None::<PathBuf>,
         false,
@@ -61,35 +65,59 @@ pub fn game(o: &Options) -> Result<Option<Game>> {
     if o.prepare {
         println!("progress 0.1 Checking Strange Journey Redux (USA)");
     }
-    let explicit = o.game.is_some();
-    let path = if let Some(p) = &o.game {
-        p.clone()
-    } else if std::env::args_os().len() == 1 {
-        let data = o.data()?;
-        if let Ok(saved) = fs::read_to_string(data.join("game.path")) {
-            let path = PathBuf::from(saved);
-            if let Ok(code) = redux::verify(&path) {
-                return Ok(Some(Game {
-                    path,
-                    code,
-                    ds: None,
-                }));
+    let standalone = std::env::args_os().len() == 1;
+    let mut remember = None;
+    let (path, code) = if let Some(path) = &o.game {
+        let code = redux::verify(path).inspect_err(|e| {
+            if o.prepare {
+                println!(
+                    "wrong-input game {}",
+                    e.to_string().replace(['\n', '\r'], " ")
+                );
             }
+        })?;
+        (path.clone(), code)
+    } else if standalone {
+        // The base cartridge belongs to both campaigns. Keep the legacy path.
+        let dir = o.preferences_dir()?.join("redux");
+        if let Some(game) = fs::read_to_string(dir.join("game.path"))
+            .ok()
+            .map(PathBuf::from)
+            .and_then(|p| redux::verify(&p).ok().map(|code| (p, code)))
+        {
+            game
+        } else {
+            let Some(path) = pick(false)? else {
+                return Ok(None);
+            };
+            let path = std::path::absolute(path)?;
+            let code = redux::verify(&path)?;
+            remember = Some(dir);
+            (path, code)
         }
-        let Some(path) = pick()? else { return Ok(None) };
-        std::path::absolute(path)?
     } else {
         return Err("Supply --game PATH. See --help".into());
     };
-    let code = redux::verify(&path).inspect_err(|e| {
-        if o.prepare {
-            println!(
-                "wrong-input game {}",
-                e.to_string().replace(['\n', '\r'], " ")
-            );
+    let ds = if standalone {
+        let saved = o.ds.as_deref().and_then(|p| Cartridge::open(p).ok());
+        if saved.is_none()
+            && (o.campaign != crate::campaign::Campaign::Redux || o.art == crate::ds::art::Art::Ds)
+        {
+            let Some(path) = pick(true)? else {
+                return Ok(None);
+            };
+            let path = std::path::absolute(path)?;
+            let ds = Cartridge::open(&path)?;
+            atomic(
+                &o.preferences_dir()?,
+                "ds.path",
+                path.to_str().ok_or("Invalid DS file name")?,
+            )?;
+            Some(ds)
+        } else {
+            saved
         }
-    })?;
-    let ds =
+    } else {
         o.ds.as_deref()
             .map(Cartridge::open)
             .transpose()
@@ -100,7 +128,8 @@ pub fn game(o: &Options) -> Result<Option<Game>> {
                         e.to_string().replace(['\n', '\r'], " ")
                     );
                 }
-            })?;
+            })?
+    };
     if o.prepare {
         let data = o.data()?;
         let _session = o.campaign.session(&data)?;
@@ -115,9 +144,7 @@ pub fn game(o: &Options) -> Result<Option<Game>> {
             ),
         )?;
         println!("progress 1 Ready");
-    } else if !explicit {
-        let data = o.data()?;
-        let _session = o.campaign.session(&data)?;
+    } else if let Some(data) = remember {
         atomic(
             &data,
             "game.path",

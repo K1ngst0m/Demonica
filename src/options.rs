@@ -17,6 +17,8 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --resolution 1..4  Internal rendering scale (default 2)
   --textures PATH    Optional replacement textures (F7 toggles)
   --fullscreen       Open fullscreen
+  --windowed         Open in a window
+  --volume 0..100    Playback volume (default 100)
   --layout NAME      immersive, navigation or visor
                      M / RT expands the map
                      Tab / LT peeks at touch, F10 quits
@@ -51,6 +53,8 @@ pub struct Options {
     pub trace: bool,
     pub headless: bool,
     pub fullscreen: bool,
+    pub windowed: bool,
+    pub volume: u8,
     pub replay: Option<PathBuf>,
     pub record: Option<PathBuf>,
     pub textures: Option<PathBuf>,
@@ -63,6 +67,7 @@ impl Options {
         let mut args = args.into_iter();
         let mut o = Self {
             resolution: 2,
+            volume: 100,
             frames: u64::MAX,
             ..Self::default()
         };
@@ -117,7 +122,15 @@ impl Options {
                 "--prepare" => o.prepare = true,
                 "--headless" => o.headless = true,
                 "--dump-lcd" => o.dump_lcd = true,
-                "--fullscreen" => o.fullscreen = true,
+                "--fullscreen" => {
+                    o.fullscreen = true;
+                    o.windowed = false;
+                }
+                "--windowed" => {
+                    o.windowed = true;
+                    o.fullscreen = false;
+                }
+                "--volume" => o.volume = value()?.to_string_lossy().parse()?,
                 "--console" => o.console = true,
                 "--trace" => o.trace = true,
                 "--help" | "-h" => {
@@ -126,6 +139,9 @@ impl Options {
                 }
                 _ => return Err(format!("Unknown option {key}. See --help").into()),
             }
+        }
+        if o.volume > 100 {
+            return Err("Use --volume 0..100".into());
         }
         if !(1..=4).contains(&o.resolution) {
             return Err("Use --resolution 1..4".into());
@@ -165,11 +181,28 @@ impl Options {
         }
         Ok(Some(o))
     }
-    pub fn data(&self) -> Result<PathBuf> {
-        let path = |k: &str| env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-        if let Some(p) = self.data.clone().or_else(|| path("RECOMPLAUNCHER_DATA")) {
-            return Ok(p);
+    pub fn preferences_dir(&self) -> Result<PathBuf> {
+        if let Some(data) = &self.data {
+            return Ok(data.clone());
         }
+        if let Some(root) = launcher() {
+            return Ok(root);
+        }
+        self.standalone_root()
+    }
+    pub fn data(&self) -> Result<PathBuf> {
+        // Preserve explicit --data as a single, checked profile. In the launcher
+        // the existing Redux path stays in place, even after adding a DS game.
+        if let Some(data) = &self.data {
+            return Ok(data.clone());
+        }
+        if let Some(root) = launcher() {
+            return self.campaign.launcher_dir(root);
+        }
+        Ok(self.standalone_root()?.join(self.campaign.id()))
+    }
+    fn standalone_root(&self) -> Result<PathBuf> {
+        let path = |k: &str| env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
         let base = if cfg!(windows) {
             path("APPDATA").or_else(|| path("LOCALAPPDATA"))
         } else {
@@ -177,11 +210,14 @@ impl Options {
                 .filter(|p| p.is_absolute())
                 .or_else(|| path("HOME").map(|h| h.join(".local/share")))
         };
-        Ok(base
-            .ok_or("Specify --data")?
-            .join("demonica")
-            .join(self.campaign.id()))
+        Ok(base.ok_or("Specify --data")?.join("demonica"))
     }
+}
+
+fn launcher() -> Option<PathBuf> {
+    env::var_os("RECOMPLAUNCHER_DATA")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
 }
 
 #[cfg(test)]
@@ -200,6 +236,7 @@ mod tests {
             "--headless",
             "--data --game a",
             "--resolution 5",
+            "--volume 101",
             "--exp 0",
             "--exp 9",
             "--macca -1",

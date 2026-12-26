@@ -3,54 +3,209 @@
   "format": 1,
   "name": "Demonica",
   "repo": "K1ngst0m/Demonica",
-  "inputs": [{
-    "id": "game",
-    "label": "Your decrypted USA copy of Strange Journey Redux",
-    "formats": [{"type":"file","extensions":["3ds","cci","cia"]}],
-    "check": {"ids":["00040000001CD200"]}
-  }],
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your decrypted USA copy of Strange Journey Redux",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "3ds",
+            "cci",
+            "cia"
+          ]
+        }
+      ],
+      "check": {
+        "ids": [
+          "00040000001CD200"
+        ]
+      }
+    },
+    {
+      "id": "ds",
+      "optional": true,
+      "label": "Strange Journey for Nintendo DS (USA, optional)",
+      "help": "Use an untrimmed US .nds file for Classic preview or DS artwork. The Redux game is required for both campaigns.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "nds"
+          ]
+        }
+      ],
+      "check": {
+        "ids": [
+          "BMTE"
+        ]
+      }
+    }
+  ],
   "prepare": {
-    "program":["demonica","demonica.exe"],
-    "args":["--prepare","--game","{input:game}"],
-    "label":"Checking Strange Journey Redux",
-    "done":["{data}/setup.json"]
+    "program": [
+      "demonica",
+      "demonica.exe"
+    ],
+    "args": [
+      "--prepare",
+      "--game",
+      "{input:game}",
+      "--ds={input:ds}"
+    ],
+    "label": "Checking Strange Journey Redux",
+    "done": [
+      "{data}/setup.json"
+    ]
   },
-  "start": {"program":["demonica","demonica.exe"],"args":["--game","{input:game}"]},
+  "start": {
+    "program": [
+      "demonica",
+      "demonica.exe"
+    ],
+    "args": [
+      "--game",
+      "{input:game}",
+      "--ds={input:ds}"
+    ]
+  },
   "settings": [
     {
-      "id": "exp",
-      "group": "Battle rewards",
-      "label": "EXP",
-      "help": "Multiply battle EXP for the protagonist, party and eligible reserves.",
-      "in": "args",
+      "id": "campaign",
+      "label": "Campaign",
+      "group": "Game",
+      "help": "Classic uses selected DS rules and separate saves. Choose your DS file in Setup first.",
       "choices": [
-        {"label":"1× (default)","args":[]},
-        {"label":"2×","args":["--exp","2"]},
-        {"label":"3×","args":["--exp","3"]},
-        {"label":"4×","args":["--exp","4"]},
-        {"label":"5×","args":["--exp","5"]},
-        {"label":"6×","args":["--exp","6"]},
-        {"label":"7×","args":["--exp","7"]},
-        {"label":"8×","args":["--exp","8"]}
-      ]
+        {"label": "Redux", "set": {"campaign": "\"redux\""}},
+        {"label": "Classic preview", "set": {"campaign": "\"classic-preview\""}}
+      ],
+      "defaults": {
+        "campaign": "\"redux\""
+      }
+    },
+    {
+      "id": "art",
+      "label": "Artwork",
+      "group": "Game",
+      "help": "DS artwork requires your DS file and Vulkan. F8 or left stick click changes it during play without changing the campaign.",
+      "choices": [
+        {"label": "Redux", "set": {"art": "\"redux\""}},
+        {"label": "DS portraits and icons", "set": {"art": "\"ds\""}}
+      ],
+      "defaults": {
+        "art": "\"redux\""
+      }
+    },
+    {
+      "id": "exp",
+      "label": "EXP",
+      "group": "Battle rewards",
+      "help": "Applies to the protagonist, party and eligible reserves.",
+      "choices": [
+        {"label": "1× (default)", "set": {"exp": "1"}},
+        {"label": "2×", "set": {"exp": "2"}},
+        {"label": "3×", "set": {"exp": "3"}},
+        {"label": "4×", "set": {"exp": "4"}},
+        {"label": "5×", "set": {"exp": "5"}},
+        {"label": "6×", "set": {"exp": "6"}},
+        {"label": "7×", "set": {"exp": "7"}},
+        {"label": "8×", "set": {"exp": "8"}}
+      ],
+      "defaults": {
+        "exp": "1"
+      }
     },
     {
       "id": "macca",
-      "group": "Battle rewards",
       "label": "Macca",
-      "help": "Multiply battle winnings. Shop prices and other transactions stay the same.",
-      "in": "args",
+      "group": "Battle rewards",
+      "help": "Applies only to battle winnings.",
       "choices": [
-        {"label":"1× (default)","args":[]},
-        {"label":"2×","args":["--macca","2"]},
-        {"label":"3×","args":["--macca","3"]},
-        {"label":"4×","args":["--macca","4"]},
-        {"label":"5×","args":["--macca","5"]},
-        {"label":"6×","args":["--macca","6"]},
-        {"label":"7×","args":["--macca","7"]},
-        {"label":"8×","args":["--macca","8"]}
-      ]
+        {"label": "1× (default)", "set": {"macca": "1"}},
+        {"label": "2×", "set": {"macca": "2"}},
+        {"label": "3×", "set": {"macca": "3"}},
+        {"label": "4×", "set": {"macca": "4"}},
+        {"label": "5×", "set": {"macca": "5"}},
+        {"label": "6×", "set": {"macca": "6"}},
+        {"label": "7×", "set": {"macca": "7"}},
+        {"label": "8×", "set": {"macca": "8"}}
+      ],
+      "defaults": {
+        "macca": "1"
+      }
+    },
+    {
+      "id": "resolution",
+      "label": "Internal resolution",
+      "group": "Display",
+      "choices": [
+        {"label": "1×", "set": {"resolution": "1"}},
+        {"label": "2×", "set": {"resolution": "2"}},
+        {"label": "3×", "set": {"resolution": "3"}},
+        {"label": "4×", "set": {"resolution": "4"}}
+      ],
+      "defaults": {
+        "resolution": "2"
+      }
+    },
+    {
+      "id": "window",
+      "label": "Window mode",
+      "group": "Display",
+      "choices": [
+        {"label": "Automatic", "set": {"window": "\"auto\""}},
+        {"label": "Windowed", "set": {"window": "\"windowed\""}},
+        {"label": "Fullscreen", "set": {"window": "\"fullscreen\""}}
+      ],
+      "defaults": {
+        "window": "\"auto\""
+      }
+    },
+    {
+      "id": "volume",
+      "label": "Volume",
+      "group": "Audio",
+      "choices": [
+        {"label": "0%", "set": {"volume": "0"}},
+        {"label": "10%", "set": {"volume": "10"}},
+        {"label": "20%", "set": {"volume": "20"}},
+        {"label": "30%", "set": {"volume": "30"}},
+        {"label": "40%", "set": {"volume": "40"}},
+        {"label": "50%", "set": {"volume": "50"}},
+        {"label": "60%", "set": {"volume": "60"}},
+        {"label": "70%", "set": {"volume": "70"}},
+        {"label": "80%", "set": {"volume": "80"}},
+        {"label": "90%", "set": {"volume": "90"}},
+        {"label": "100%", "set": {"volume": "100"}}
+      ],
+      "defaults": {
+        "volume": "100"
+      }
     }
   ],
-  "saves":["{data}/user"]
+  "saves": [
+    "{data}/user",
+    "{data}/classic-preview-v1/user"
+  ],
+  "config": [
+    {
+      "id": "main",
+      "format": "toml",
+      "file": [
+        {
+          "path": "{data}/settings.toml"
+        }
+      ],
+      "new": {
+        "campaign": "\"redux\"",
+        "art": "\"redux\"",
+        "exp": "1",
+        "macca": "1",
+        "resolution": "2",
+        "window": "\"auto\"",
+        "volume": "100"
+      }
+    }
+  ]
 }

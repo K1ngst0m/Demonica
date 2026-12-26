@@ -34,6 +34,14 @@ fn exists(path: &Path, dir: bool) -> Result<bool> {
 }
 
 impl Campaign {
+    pub fn launcher_dir(self, root: std::path::PathBuf) -> Result<std::path::PathBuf> {
+        if self == Self::Redux {
+            return Ok(root);
+        }
+        let path = root.join(self.id());
+        exists(&path, true)?;
+        Ok(path)
+    }
     pub fn id(self) -> &'static str {
         match self {
             Self::Redux => "redux",

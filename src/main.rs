@@ -29,6 +29,7 @@ fn save(path: &Path, (rgba, width, height): &zakuro_core::Screen) -> Result<()> 
 mod desktop;
 mod desktop_choice;
 mod options;
+mod settings;
 mod setup;
 mod view;
 use desktop::Desktop;
@@ -38,9 +39,11 @@ use view::Layout;
 use zakuro_core::{memory::config::host_clock, replay::Recorder};
 
 fn run() -> Result<()> {
-    let Some(o) = Options::parse(std::env::args_os().skip(1))? else {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let Some(mut o) = Options::parse(args.iter().cloned())? else {
         return Ok(());
     };
+    settings::apply(&mut o, &args)?;
     let Some(game) = setup::game(&o)? else {
         return Ok(());
     };

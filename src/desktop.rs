@@ -78,7 +78,7 @@ impl Desktop {
             if vulkan {
                 win.vulkan();
             }
-            if o.fullscreen || pacing::steam_deck() {
+            if o.fullscreen || (!o.windowed && pacing::steam_deck()) {
                 win.fullscreen();
             }
             let mut win = win.build()?;
@@ -99,6 +99,9 @@ impl Desktop {
             .open_audio(&sdl)
             .map_err(|e| log::warn!("Audio unavailable: {e}"))
             .ok();
+        if let Some(stream) = &audio {
+            stream.set_gain(f32::from(o.volume) / 100.)?;
+        }
         let mut d = Self {
             canvas,
             shared,

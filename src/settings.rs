@@ -1,0 +1,166 @@
+//! Launcher and standalone preferences. Recordings always use explicit flags.
+use crate::{campaign::Campaign, ds::art::Art, options::Options};
+use mido::Result;
+use std::{ffi::OsString, fs, io::ErrorKind, path::Path};
+use toml_edit::DocumentMut;
+
+pub fn read(root: &Path) -> Result<DocumentMut> {
+    match fs::read_to_string(root.join("settings.toml")) {
+        Ok(s) => s
+            .parse()
+            .map_err(|e| format!("Cannot read settings.toml: {e}").into()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(DocumentMut::new()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub fn apply(o: &mut Options, args: &[OsString]) -> Result<()> {
+    if o.verify || o.prepare || o.headless || o.replay.is_some() || o.console {
+        return Ok(());
+    }
+    let prefs = read(&o.preferences_dir()?)?;
+    configure(o, args, &prefs)?;
+    if o.ds.is_none() && args.is_empty() {
+        o.ds = fs::read_to_string(o.preferences_dir()?.join("ds.path"))
+            .ok()
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_file());
+    }
+    if !args.is_empty()
+        && o.ds.is_none()
+        && (o.art == Art::Ds || o.campaign == Campaign::ClassicPreview)
+    {
+        println!("wrong-input ds");
+        return Err("Choose the original US Strange Journey .nds file, or switch both Campaign and Artwork to Redux.".into());
+    }
+    Ok(())
+}
+
+fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<()> {
+    let explicit = |key: &str| {
+        args.iter().any(|arg| {
+            arg.to_str()
+                .is_some_and(|a| a.split('=').next() == Some(key))
+        })
+    };
+    let number = |name: &str, default: u32, min: u32, max: u32| -> Result<u32> {
+        let Some(v) = prefs.get(name) else {
+            return Ok(default);
+        };
+        v.as_integer()
+            .and_then(|x| u32::try_from(x).ok())
+            .filter(|n| (min..=max).contains(n))
+            .ok_or_else(|| format!("Use {name} = {min}..{max} in settings.toml").into())
+    };
+    let name = |key: &str| -> Result<&str> {
+        prefs.get(key).map_or(Ok("redux"), |v| {
+            v.as_str()
+                .ok_or_else(|| format!("Invalid {key} in settings.toml").into())
+        })
+    };
+    if o.data.is_none() && !explicit("--campaign") {
+        o.campaign = name("campaign")?.parse()?;
+    }
+    if !explicit("--art") {
+        o.art = name("art")?.parse()?;
+    }
+    if !explicit("--exp") {
+        o.boost.exp = number("exp", 1, 1, 8)?;
+    }
+    if !explicit("--macca") {
+        o.boost.macca = number("macca", 1, 1, 8)?;
+    }
+    if !explicit("--resolution") {
+        o.resolution = number("resolution", 2, 1, 4)?;
+    }
+    if !explicit("--volume") {
+        o.volume = number("volume", 100, 0, 100)? as u8;
+    }
+    if !o.windowed && !o.fullscreen {
+        match prefs
+            .get("window")
+            .and_then(|v| v.as_str())
+            .unwrap_or("auto")
+        {
+            "auto" => (),
+            "windowed" => o.windowed = true,
+            "fullscreen" => o.fullscreen = true,
+            _ => return Err("Unknown window mode in settings.toml".into()),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn switches_do_not_override_explicit_or_isolated_profiles() -> Result<()> {
+        let file:DocumentMut="campaign='classic-preview'\nart='ds'\nexp=8\nmacca=7\nresolution=3\nvolume=45\nwindow='fullscreen'".parse()?;
+        let args: Vec<_> = [
+            "--data",
+            "fixture",
+            "--ds",
+            "ds.nds",
+            "--macca=1",
+            "--art",
+            "redux",
+            "--windowed",
+            "--volume",
+            "0",
+        ]
+        .map(OsString::from)
+        .into();
+        let mut o = Options::parse(args.clone())?.unwrap();
+        configure(&mut o, &args, &file)?;
+        assert_eq!(o.campaign, Campaign::Redux);
+        assert_eq!(o.art, Art::Redux);
+        assert_eq!(
+            (o.boost.exp, o.boost.macca, o.volume, o.resolution),
+            (8, 1, 0, 3)
+        );
+        assert!(o.windowed && !o.fullscreen);
+        let mut o = Options::parse([])?.unwrap();
+        configure(&mut o, &[], &file)?;
+        assert_eq!((o.campaign, o.art), (Campaign::ClassicPreview, Art::Ds));
+        assert_eq!((o.boost.exp, o.boost.macca, o.volume), (8, 7, 45));
+        assert!(o.fullscreen);
+        for bad in [
+            "resolution=5",
+            "exp=0",
+            "volume=101",
+            "art='other'",
+            "campaign='broken'",
+        ] {
+            assert!(configure(&mut o, &[], &bad.parse()?).is_err(), "{bad}");
+        }
+        Ok(())
+    }
+    #[test]
+    fn launcher_keeps_both_save_trees_and_replay_ignores_preferences() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let root = d.path().to_path_buf();
+        let redux = Campaign::Redux.launcher_dir(root.clone())?;
+        assert_eq!(redux, root);
+        let classic = Campaign::ClassicPreview.launcher_dir(root.clone())?;
+        let _r = Campaign::Redux.session(&redux)?;
+        fs::create_dir_all(redux.join("user"))?;
+        fs::write(redux.join("user/test"), b"legacy")?;
+        let original = mido::saves::hash(&redux.join("user"), None)?;
+        let _c = Campaign::ClassicPreview.session(&classic)?;
+        assert!(classic.join("user/.demonica-campaign").is_file());
+        assert_eq!(original, mido::saves::hash(&redux.join("user"), None)?);
+        fs::write(root.join("settings.toml"), "exp=8\nart='ds'")?;
+        let mut o = Options::parse([
+            "--raw-replay".into(),
+            "inputs".into(),
+            "--data".into(),
+            root.into_os_string(),
+        ])?
+        .unwrap();
+        apply(&mut o, &[])?;
+        assert_eq!(o.art, Art::Redux);
+        assert_eq!(o.boost.exp, 1);
+        Ok(())
+    }
+}
