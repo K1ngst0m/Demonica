@@ -76,6 +76,11 @@ impl Pen {
             (m.left - quad * MARGIN, quad, m.advance)
         } else if cell == PERIOD {
             (0.1, 2., 3.2)
+        } else if (matches!(cell, 161 | 164 | 188 | 196) || (cell == 218 && anchor == 16.)) && r > x
+        {
+            // Keep the game's comma, colon, slash, apostrophe and hyphen
+            // at native width, but don't switch back to its cursor mid-word.
+            (0.35, r - x, r - x + 0.8)
         } else {
             self.line = -1.;
             return;
@@ -117,6 +122,12 @@ mod tests {
         let spaced = draw(s, 256., 155., 7.);
         assert!((spaced.0 - next.0 - 3.15).abs() < 0.01);
         assert_eq!(first, draw(s, 244., 155., 7.));
+        // An apostrophe must follow the reflowed word, even if its
+        // original position is several pixels to the right.
+        let mark = draw(196, 256., 155., 2.);
+        let after = draw(s, 259., 155., 7.);
+        assert!(mark.0 < 255. && mark.0 > first.1);
+        assert!((after.0 - next.0 - 2.8).abs() < 0.01);
         assert_eq!(draw(s, 379., 173., 6.), (379., 385.));
     }
 }
