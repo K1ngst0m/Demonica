@@ -80,7 +80,14 @@ impl Desktop {
             if o.fullscreen || pacing::steam_deck() {
                 win.fullscreen();
             }
-            Ok(win.build()?)
+            let mut win = win.build()?;
+            if let Ok(icon) =
+                sdl3::iostream::IOStream::from_bytes(include_bytes!("../scripts/demonica.png"))
+                    .and_then(|mut stream| sdl3::surface::Surface::load_png_io(&mut stream))
+            {
+                win.set_icon(icon);
+            }
+            Ok(win)
         };
         let (mut canvas, shared) =
             renderer.canvas(video.current_video_driver(), !o.console, window)?;

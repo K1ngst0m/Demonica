@@ -1,7 +1,107 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
-  <title>Demonica</title>
-  <path fill="#061326" stroke="#37deed" stroke-width="2" d="M13 3h38l10 10v38L51 61H13L3 51V13Z"/>
-  <path fill="#167ba1" d="M8 16 16 8h15l-4 4h-9l-6 6v6H8Zm48 32-8 8H33l4-4h9l6-6v-6h4Z"/>
-  <path fill="#e9fcff" d="M17 16h22l10 10v12L39 48H17v-7h19l6-6v-6l-6-6H17Z"/>
-  <path fill="#35ecf5" d="M17 27h8v10h-8z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 16 16" role="img" aria-labelledby="title desc">
+  <title id="title">Demonica</title>
+  <desc id="desc">A square gold DEMONICA helmet with a top sensor, red lenses and twin side rails.</desc>
+  <rect width="16" height="16" rx="3.25" fill="#000000"/>
+  <g transform="translate(0 .5)">
+    <g id="helmet">
+      <rect x="5.02" y="4.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="6.02" y="4.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="7.02" y="4.02" width="0.96" height="0.96" fill="#FFF0B8"/>
+      <rect x="8.02" y="4.02" width="0.96" height="0.96" fill="#FFF0B8"/>
+      <rect x="9.02" y="4.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="10.02" y="4.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="4.02" y="5.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="5.02" y="5.02" width="0.96" height="0.96" fill="#FFF0B8"/>
+      <rect x="6.02" y="5.02" width="0.96" height="0.96" fill="#FFF0B8"/>
+      <rect x="7.02" y="5.02" width="0.96" height="0.96" fill="#FFF0B8"/>
+      <rect x="8.02" y="5.02" width="0.96" height="0.96" fill="#FFF0B8"/>
+      <rect x="9.02" y="5.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="10.02" y="5.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="11.02" y="5.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="3.02" y="6.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="4.02" y="6.02" width="0.96" height="0.96" fill="#FFF0B8"/>
+      <rect x="5.02" y="6.02" width="0.96" height="0.96" fill="#FFF0B8"/>
+      <rect x="6.02" y="6.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="7.02" y="6.02" width="0.96" height="0.96" fill="#FFF0B8"/>
+      <rect x="8.02" y="6.02" width="0.96" height="0.96" fill="#FFF0B8"/>
+      <rect x="9.02" y="6.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="10.02" y="6.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="11.02" y="6.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="12.02" y="6.02" width="0.96" height="0.96" fill="#9B7134"/>
+      <rect x="3.02" y="7.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="4.02" y="7.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="5.02" y="7.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="6.02" y="7.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="7.02" y="7.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="8.02" y="7.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="9.02" y="7.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="10.02" y="7.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="11.02" y="7.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="12.02" y="7.02" width="0.96" height="0.96" fill="#9B7134"/>
+      <rect x="4.02" y="8.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="5.02" y="8.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="6.02" y="8.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="7.02" y="8.02" width="0.96" height="0.96" fill="#9B7134"/>
+      <rect x="8.02" y="8.02" width="0.96" height="0.96" fill="#9B7134"/>
+      <rect x="9.02" y="8.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="10.02" y="8.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="11.02" y="8.02" width="0.96" height="0.96" fill="#9B7134"/>
+      <rect x="4.02" y="9.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="5.02" y="9.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="6.02" y="9.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="7.02" y="9.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="8.02" y="9.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="9.02" y="9.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="10.02" y="9.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="11.02" y="9.02" width="0.96" height="0.96" fill="#9B7134"/>
+      <rect x="4.02" y="10.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="5.02" y="10.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="6.02" y="10.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="7.02" y="10.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="8.02" y="10.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="9.02" y="10.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="10.02" y="10.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="11.02" y="10.02" width="0.96" height="0.96" fill="#9B7134"/>
+      <rect x="4.02" y="11.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="5.02" y="11.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="6.02" y="11.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="7.02" y="11.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="8.02" y="11.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="9.02" y="11.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="10.02" y="11.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="11.02" y="11.02" width="0.96" height="0.96" fill="#9B7134"/>
+      <rect x="5.02" y="13.02" width="0.96" height="0.96" fill="#9B7134"/>
+      <rect x="6.02" y="13.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="7.02" y="13.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="8.02" y="13.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="9.02" y="13.02" width="0.96" height="0.96" fill="#D9B465"/>
+      <rect x="10.02" y="13.02" width="0.96" height="0.96" fill="#9B7134"/>
+    </g>
+    <g id="cheeks">
+      <path fill="#D9B465" d="M3.52 8.02H3.98V8.98H3.52Z M3.52 9.02H3.98V9.98H3.52Z"/>
+      <path fill="#9B7134" d="M12.02 8.02H12.48V8.98H12.02Z M12.02 9.02H12.48V9.98H12.02Z"/>
+    </g>
+    <g id="sensor">
+      <path fill="#9B7134" d="M6.02 1.02H9.98V2.94H6.02Z"/>
+      <path fill="#FFF0B8" d="M6.02 1.02H9.98L9.42 1.66H6.58Z"/>
+      <path fill="#000000" d="M6.62 1.86H9.38V2.58H6.62Z"/>
+      <path fill="#9B7134" d="M7.02 3.02H8.98V3.98H7.02Z"/>
+      <path fill="#FFF0B8" d="M7.26 3.4h.36v.58h-.36z M7.82 3.4h.36v.58h-.36z M8.38 3.4h.36v.58h-.36z"/>
+    </g>
+    <g id="rails">
+      <path fill="#D9B465" d="M.86 4.63 1.7 4.4 3.84 11.98H3Z M15.14 4.63 14.3 4.4 12.16 11.98H13Z"/>
+      <path fill="#000000" d="M.94 6.94H3V8.06H.94Z M15.06 6.94H13V8.06H15.06Z"/>
+      <path fill="#FFF0B8" d="M1.02 7.02H2.98V7.98H1.02Z M14.98 7.02H13.02V7.98H14.98Z"/>
+    </g>
+    <g id="lenses">
+      <path fill="#000000" d="M4.49 7.84 7.4 8.58V10.52L4.78 10.28Z M11.51 7.84 8.6 8.58V10.52L11.22 10.28Z"/>
+      <path fill="#F42D39" d="M4.93 8.35 7.02 8.88V10.1L5.12 9.93Z M11.07 8.35 8.98 8.88V10.1L10.88 9.93Z"/>
+    </g>
+    <g id="breather">
+      <path fill="#000000" d="M7.34 11.04H8.66V11.62H7.34Z"/>
+      <path fill="#FFF0B8" d="M7.34 11.62H8.66V11.98H7.34Z"/>
+      <path fill="#D9B465" d="M3.02 12.02H5.98V12.98H3.02Z M10.02 12.02H12.98V12.98H10.02Z"/>
+      <path fill="#FFF0B8" d="M6.02 12.4 6.98 12.02V12.98H6.02Z M7.02 12.02H7.98V12.98H7.02Z M8.02 12.02H8.98V12.98H8.02Z M9.02 12.02 9.98 12.4V12.98H9.02Z"/>
+    </g>
+  </g>
 </svg>
