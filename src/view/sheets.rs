@@ -17,12 +17,13 @@ pub struct CommandGrid {
 }
 impl CommandGrid {
     pub fn at(self, x: u16, y: u16) -> Option<u8> {
-        let (x, y) = (x.checked_sub(5)?, y.checked_sub(102)?);
-        if x >= 312 || y >= 84 || x % 78 >= 75 || y % 42 >= 40 {
+        let (x, y) = (x.checked_sub(5)?, y.checked_sub(103)?);
+        if x >= 312 || y >= 84 || x % 78 >= 76 {
             return None;
         }
         let i = (y / 42 * 4 + x / 78) as u8;
-        (self.enabled & (1 << i) != 0).then_some(i)
+        let raised = i == self.focus || (1..75).contains(&(x % 78)) && (1..41).contains(&(y % 42));
+        (raised && self.enabled & (1 << i) != 0).then_some(i)
     }
 }
 
@@ -284,7 +285,7 @@ impl Grid<'_> {
         let x = 80 * i;
         (x + 4..x + 76).filter(|&u| self.rgb(u, 17)[2] < 89).count() > 25
     }
-    fn commands(&self) -> Option<CommandGrid> {
+    pub(super) fn commands(&self) -> Option<CommandGrid> {
         // The cyan fill indicates focus. The saturated blue body separates
         // selectable controls from grey ones, blank cells and stock icons.
         let mut buttons = CommandGrid::default();
@@ -495,7 +496,7 @@ impl Layout {
     }
     // Use a narrow empty swatch from the live console for gutters. Never
     // scale controls, text or an illustration non-uniformly.
-    fn fill(&mut self, dest: Rect) {
+    pub(super) fn fill(&mut self, dest: Rect) {
         self.add(true, [6., 190., 3., 25.], 0., 0., 1.);
         let p = self.parts.last_mut().unwrap();
         p.dest = dest;

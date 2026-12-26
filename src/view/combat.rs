@@ -70,6 +70,61 @@ impl Layout {
         }
         self.painted = Some(layer);
     }
+    // Cmdr Skill stays under Skill. Its selected art is dark ink on cyan,
+    // so counting white text in the second row loses the selected command.
+    fn battle_commands(&mut self, g: &Grid<'_>) -> bool {
+        let Some(grid) = g.commands() else {
+            return false;
+        };
+        let frame = |i: u8| {
+            let x = 5 + usize::from(i % 4) * 78;
+            let y = 102 + usize::from(i / 4) * 42;
+            // An unavailable tile has a grey frame. Keep it visible but
+            // leave its bit clear. The rows slide in before they accept input.
+            [(8, 2), (63, 2), (1, 14)].into_iter().all(|(u, v)| {
+                let [r, _, b] = g.rgb(x + u, y + v);
+                b > 232 || (r > 58 && b > 100)
+            })
+        };
+        if grid.enabled & !0x1f != 0 || !(0..3).all(frame) {
+            return false;
+        }
+        let fourth = frame(3);
+        let commander = frame(4);
+        if !fourth && (commander || grid.enabled & 8 != 0) || !commander && grid.enabled & 16 != 0 {
+            return false;
+        }
+        self.commands = Some(grid);
+        let (width, k) = if fourth {
+            (312., 2. / 3.)
+        } else {
+            (234., 8. / 9.)
+        };
+        let bottom = if fourth { 212. } else { 220.5 };
+        self.add(true, [4., 103., width, 42.], 192., bottom - 42. * k, k);
+        let x = if commander {
+            self.add(true, [4., 145., 78., 42.], 192., bottom, k);
+            244.
+        } else {
+            192.
+        };
+        // Use the rest of the row for the action's description. Defend
+        // and Change need more room than the short Skill and Item hints.
+        let width = 400. - x;
+        let height = 240. - bottom;
+        let end = (160..316)
+            .rev()
+            .find(|&u| (189..217).any(|v| g.bright(u, v)));
+        let scale = (height / 30.).min(width / end.map_or(168., |u| (u + 5) as f32));
+        self.fill([x, bottom, width, height]);
+        self.badge(
+            [0., 188., width / scale, 30.],
+            x,
+            bottom + (height - 30. * scale) * 0.5,
+            scale,
+        );
+        true
+    }
     pub(super) fn battle(&mut self, g: &Grid<'_>, dialogue: bool) {
         self.add(false, TOP, 0., 0., 1.);
         if g.playback() {
@@ -157,7 +212,11 @@ impl Layout {
                     self.add(true, [x, 0., 80., card], x * 0.6, 182.4, 0.6);
                 }
             }
-            let last = if g.count(0..320, 155..186) > 10 {
+            if !raised && self.battle_commands(g) {
+                return;
+            }
+            let last = if g.count(0..320, 155..186) > 10 || (6..90).any(|x| g.rgb(x, 163)[1] > 165)
+            {
                 188.
             } else {
                 151.
@@ -201,5 +260,41 @@ impl Layout {
         if ko {
             self.add(true, [0., 0., 70., 58.], x, 202., 0.65);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commander_has_its_own_row_even_without_white_lettering() {
+        let mut pixels = vec![0; 320 * 240 * 4];
+        for (x, y) in [(6, 104), (84, 104), (162, 104), (240, 104), (6, 146)] {
+            let color = if y == 146 {
+                [75, 255, 255]
+            } else {
+                [33, 158, 255]
+            };
+            for v in y..y + 40 {
+                for u in x..x + 74 {
+                    pixels[(v * 320 + u) * 4..][..3].copy_from_slice(&color);
+                }
+            }
+        }
+        let screen = (Arc::new(pixels), 320, 240);
+        let mut plan = Layout::new(&screen, false, false, Hud::default(), false);
+        plan.parts.clear();
+        assert!(plan.battle_commands(&Grid(&screen)));
+        let grid = plan.commands.unwrap();
+        assert_eq!(grid.focus, 4);
+        let pick = |x, y| plan.touch(x, y).and_then(|(u, v)| grid.at(u, v));
+        assert_eq!(pick(218., 184.), None);
+        assert_eq!(pick(218., 211.), Some(0));
+        assert_eq!(pick(218., 212.), Some(4));
+        assert_eq!(pick(218., 239.5), Some(4));
+        assert_eq!(pick(270., 198.), Some(1));
+        assert_eq!(pick(270., 230.), None);
+        assert_eq!(pick(374., 198.), Some(3));
     }
 }

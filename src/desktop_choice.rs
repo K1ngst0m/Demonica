@@ -320,13 +320,16 @@ pub struct Selection {
 pub struct CommandClick {
     pending: Option<(CommandGrid, u8)>,
     ticks: u8,
-    pulse: Option<(Pad, u8)>,
+    pulse: Option<(u8, Pad, u8)>,
 }
 impl CommandClick {
     pub fn click(&mut self, grid: CommandGrid, cell: u8) {
-        *self = Self::default();
+        if self.pending.is_some() || self.pulse.is_some() {
+            return;
+        }
+        self.ticks = 0;
         if cell == grid.focus {
-            self.pulse = Some((Pad::A, 5));
+            self.pulse = Some((grid.enabled, Pad::A, 6));
         } else {
             self.pending = Some((grid, cell));
         }
@@ -334,14 +337,20 @@ impl CommandClick {
     pub fn poll(&mut self, grid: Option<CommandGrid>, buttons: &mut Pad) {
         if grid.is_none() || !buttons.is_empty() {
             *self = Self::default();
-        } else if let Some((pad, len)) = self.pulse {
-            // Leave one neutral tick even when the cursor moved during the
-            // pulse. Consecutive presses in the same direction need an edge.
+        } else if let Some((enabled, pad, len)) = self.pulse {
+            // The guest samples every other refresh. Leave two neutral
+            // ticks or two moves in the same direction can merge.
+            if grid.is_none_or(|g| g.enabled != enabled) {
+                *self = Self::default();
+                return;
+            }
             if len == 0 {
                 self.pulse = None;
             } else {
-                buttons.insert(pad);
-                self.pulse = Some((pad, len - 1));
+                if len > 1 {
+                    buttons.insert(pad);
+                }
+                self.pulse = Some((enabled, pad, len - 1));
             }
             self.ticks += 1;
         } else if let (Some((prev, cell)), Some(grid)) = (self.pending, grid) {
@@ -368,7 +377,7 @@ impl CommandClick {
                 };
                 self.pending = Some((grid, cell));
                 buttons.insert(button);
-                self.pulse = Some((button, 4));
+                self.pulse = Some((grid.enabled, button, 5));
             }
             self.ticks += 1;
         }
@@ -681,6 +690,36 @@ mod tests {
             tap.poll(Some(rows), false, &mut buttons);
             assert!(buttons.is_empty());
         }
+    }
+
+    #[test]
+    fn command_clicks_stop_at_a_new_grid_or_lost_focus() {
+        let mut pointer = CommandClick::default();
+        let mut grid = CommandGrid {
+            focus: 0,
+            enabled: 0x1f,
+        };
+        let mut keys = Pad::empty();
+        pointer.click(grid, 4);
+        pointer.poll(Some(grid), &mut keys);
+        assert_eq!(keys, Pad::DOWN);
+        keys = Pad::empty();
+        grid.focus = 4;
+        pointer.click(grid, 4);
+        pointer.poll(Some(grid), &mut keys);
+        assert_eq!(keys, Pad::DOWN);
+        pointer.poll(None, &mut Pad::empty());
+        keys = Pad::empty();
+        pointer.poll(Some(grid), &mut keys);
+        assert!(keys.is_empty());
+        pointer.click(grid, 4);
+        pointer.poll(Some(grid), &mut keys);
+        assert_eq!(keys, Pad::A);
+        keys = Pad::empty();
+        grid.enabled = 7;
+        grid.focus = 0;
+        pointer.poll(Some(grid), &mut keys);
+        assert!(keys.is_empty());
     }
 
     #[test]

@@ -159,6 +159,7 @@ impl Desktop {
     pub fn poll(&mut self) -> Result<Option<InputState>> {
         let mut reconnect = false;
         let mut click = None;
+        let mut lost_focus = false;
         let mut back = false;
         let mut toggle = false;
         let mut wheel = None;
@@ -168,6 +169,10 @@ impl Desktop {
         let page = self.last.as_ref().map_or("", |p| p.page);
         for event in self.events.poll_iter() {
             match event {
+                Event::Window {
+                    win_event: sdl3::event::WindowEvent::FocusLost,
+                    ..
+                } => lost_focus = true,
                 Event::Quit { .. }
                 | Event::KeyDown {
                     keycode: Some(Keycode::F10),
@@ -395,13 +400,14 @@ impl Desktop {
                         self.selection.click(rows, v);
                     }
                     self.block_click = true;
-                } else if let Some((grid, cell)) = plan.commands.and_then(|grid| {
-                    let (u, v) = touch?;
-                    grid.at(u, v).map(|i| (grid, i))
-                }) {
-                    if click.is_some() && !self.peek {
-                        self.command_click.click(grid, cell);
+                } else if let Some(grid) = plan.commands {
+                    if click.is_some() && focused && !lost_focus {
+                        if let Some(cell) = touch.and_then(|(u, v)| grid.at(u, v)) {
+                            self.command_click.click(grid, cell);
+                        }
                     }
+                    // Do not let a held press turn into a stylus drag in
+                    // the skill or item list that opens under it.
                     self.block_click = true;
                 } else {
                     input.touch = touch;
@@ -515,7 +521,10 @@ impl Desktop {
             &mut input.buttons,
         );
         self.command_click.poll(
-            self.last.as_ref().and_then(|p| p.commands),
+            self.last
+                .as_ref()
+                .filter(|_| focused && !lost_focus && input.circle_x == 0. && input.circle_y == 0.)
+                .and_then(|p| p.commands),
             &mut input.buttons,
         );
         let back = input.buttons.contains(Pad::B);
