@@ -64,13 +64,13 @@
   ],
   "prepare": {
     "program": [
+      "Demonica-x86_64.AppImage",
       "demonica",
       "demonica.exe"
     ],
     "args": [
       "--prepare",
-      "--game",
-      "{input:game}",
+      "--game={input:game}",
       "--ds={input:ds}",
       "--textures={input:textures}",
       "--mod={input:mod}"
@@ -81,13 +81,14 @@
     ]
   },
   "start": {
+    "opens": "game",
     "program": [
+      "Demonica-x86_64.AppImage",
       "demonica",
       "demonica.exe"
     ],
     "args": [
-      "--game",
-      "{input:game}",
+      "--game={input:game}",
       "--ds={input:ds}"
     ]
   },
@@ -116,6 +117,20 @@
       ],
       "defaults": {
         "art": "\"redux\""
+      }
+    },
+    {
+      "id": "menu_language",
+      "label": "Menu language",
+      "group": "Game",
+      "help": "Language of System Config and texture pack management. Game text stays in English.",
+      "choices": [
+        {"label": "English", "set": {"menu_language": "\"en\""}},
+        {"label": "日本語", "set": {"menu_language": "\"ja\""}},
+        {"label": "简体中文", "set": {"menu_language": "\"zh\""}}
+      ],
+      "defaults": {
+        "menu_language": "\"en\""
       }
     },
     {
@@ -172,6 +187,7 @@
     },
     {
       "id": "window",
+      "help": "Automatic uses fullscreen on Steam Deck or in Big Picture and a window on desktop.",
       "label": "Window mode",
       "group": "Display",
       "choices": [
@@ -181,20 +197,6 @@
       ],
       "defaults": {
         "window": "\"auto\""
-      }
-    },
-    {
-      "id": "menu_language",
-      "label": "Menu language",
-      "group": "Game",
-      "help": "Language of System Config and texture pack management. Game text stays in English.",
-      "choices": [
-        {"label": "English", "set": {"menu_language": "\"en\""}},
-        {"label": "日本語", "set": {"menu_language": "\"ja\""}},
-        {"label": "简体中文", "set": {"menu_language": "\"zh\""}}
-      ],
-      "defaults": {
-        "menu_language": "\"en\""
       }
     },
     {
@@ -223,6 +225,23 @@
     "{data}/user",
     "{data}/classic-preview-v1/user"
   ],
+  "folders": {
+    "settings": [{"path": "{data}"}],
+    "mods": [{"path": "{data}/mods"}],
+    "textures": [{"path": "{data}/texture-packs"}],
+    "redux": [{"path": "{data}/user"}],
+    "classic": [{"path": "{data}/classic-preview-v1/user"}]
+  },
+  "actions": [
+    {"id": "settings", "label": "Open Settings Folder", "open": "settings"},
+    {"id": "mods", "label": "Open Mods Folder", "open": "mods", "help": "Install ZIPs through Setup or the in-game Mod packages menu."},
+    {"id": "textures", "label": "Open Texture Packs Folder", "open": "textures"},
+    {"id": "redux", "label": "Open Redux Saves", "open": "redux"},
+    {"id": "classic", "label": "Open Classic Saves", "open": "classic"}
+  ],
+  "system": {
+    "minimum": {"gpu": "A Vulkan driver"}
+  },
   "config": [
     {
       "id": "main",
