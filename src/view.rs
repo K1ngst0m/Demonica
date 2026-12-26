@@ -27,7 +27,7 @@ impl ChoiceRows {
     }
 }
 mod sheets;
-pub use sheets::{CommandGrid, FileList, FusionColumn, PageFlow, SkillList};
+pub use sheets::{CommandGrid, FileList, ListColumn, PageFlow, RowList};
 pub type Rect = [f32; 4];
 #[derive(Clone, Copy, Debug)]
 pub struct Part {
@@ -44,7 +44,7 @@ pub struct Layout {
     pub choices: Option<ChoiceRows>,
     pub commands: Option<CommandGrid>,
     pub file_list: Option<FileList>,
-    pub skill_list: Option<SkillList>,
+    pub row_list: Option<RowList>,
     pub key_strip: Option<[bool; 6]>,
     pub page: &'static str,
     pub map_back: bool,
@@ -118,7 +118,7 @@ impl Layout {
             choices: None,
             commands: None,
             file_list: None,
-            skill_list: None,
+            row_list: None,
             key_strip: None,
             parts: Vec::with_capacity(6),
         };
@@ -128,6 +128,9 @@ impl Layout {
         } else if dual {
             plan.pair()
         } else if hud.tutorial && !Grid(bottom).panel() {
+            if plan.documents(&Grid(bottom)) {
+                return plan;
+            }
             plan.page = "tutorial";
             // Multi-page lessons use the last line for the Y + D-pad hint.
             // Reserve space for both the hint and the active keys.
@@ -515,7 +518,7 @@ mod tests {
             choices: None,
             commands: None,
             file_list: None,
-            skill_list: None,
+            row_list: None,
             key_strip: None,
             parts: vec![],
         }

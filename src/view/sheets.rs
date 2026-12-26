@@ -27,22 +27,23 @@ impl CommandGrid {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FusionColumn {
+pub enum ListColumn {
+    Document,
     Source,
     Parent,
     Destination,
 }
 
-impl FusionColumn {
+impl ListColumn {
     fn top(self) -> u8 {
-        if self == Self::Source {
+        if matches!(self, Self::Source | Self::Document) {
             21
         } else {
             75
         }
     }
     fn rows(self) -> u8 {
-        if self == Self::Source {
+        if matches!(self, Self::Source | Self::Document) {
             9
         } else {
             6
@@ -53,21 +54,32 @@ impl FusionColumn {
 // The parent column scrolls under its cursor. Its sixth row is always
 // Confirm. The destination column has six fixed slots instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SkillList {
-    pub column: FusionColumn,
+pub struct RowList {
+    pub column: ListColumn,
     pub focus: u8,
     pub thumb: Option<u8>,
     visible: u16,
 }
 
-impl SkillList {
+impl RowList {
     pub fn row(self, x: u16, y: u16) -> Option<u8> {
         let top = u16::from(self.column.top());
         let (left, width, inset, normal) = match self.column {
-            FusionColumn::Source => (4, 300, 8, 292),
-            FusionColumn::Parent => (154, 152, 2, 148),
-            FusionColumn::Destination => (0, 152, 2, 148),
+            ListColumn::Source => (4, 300, 8, 292),
+            ListColumn::Document => (4, 301, 8, 292),
+            ListColumn::Parent => (154, 152, 2, 148),
+            ListColumn::Destination => (0, 152, 2, 148),
         };
+        // NEW can extend beyond the document row, including the sloped edge.
+        if self.column == ListColumn::Document && x < 33 {
+            for i in 0..self.column.rows() {
+                let focus = self.focus == i;
+                let start = top + 18 * u16::from(i) + if focus { 1 } else { 7 };
+                if (focus || self.visible & (1 << i) != 0) && (start..start + 11).contains(&y) {
+                    return Some(i);
+                }
+            }
+        }
         let x = x.checked_sub(left)?;
         let hit = |top: u16, width: u16, height: u16, inset: u16| {
             let Some(j) = y.checked_sub(top).filter(|&j| j < height) else {
@@ -88,21 +100,17 @@ impl SkillList {
 }
 
 impl Grid<'_> {
-    fn skill_list(&self, source: bool) -> Option<SkillList> {
+    fn row_list(&self, columns: &[ListColumn]) -> Option<RowList> {
         // Read the cyan rim and solid black interior at both ends of the
         // raised row. The unselected Confirm button has a gold rim.
-        let columns = if source {
-            &[FusionColumn::Source][..]
-        } else {
-            &[FusionColumn::Parent, FusionColumn::Destination][..]
-        };
         for &column in columns {
             let top = usize::from(column.top());
             let rows = column.rows();
             let probes = match column {
-                FusionColumn::Source => [191, 237],
-                FusionColumn::Parent => [174, 257],
-                FusionColumn::Destination => [20, 103],
+                ListColumn::Source => [191, 237],
+                ListColumn::Document => [249, 280],
+                ListColumn::Parent => [174, 257],
+                ListColumn::Destination => [20, 103],
             };
             let focus = (0..rows).find(|&i| {
                 let y = top + usize::from(i) * 18;
@@ -122,8 +130,10 @@ impl Grid<'_> {
                     let [_, g, b] = self.rgb(probes[1], y);
                     // No Demon Source scrolls off the list. Confirm stays fixed.
                     if g > 172 && b > 150
-                        || (source && i == 0 && self.rgb(237, 26) == [255, 255, 0])
-                        || (column == FusionColumn::Parent
+                        || (column == ListColumn::Source
+                            && i == 0
+                            && self.rgb(237, 26) == [255, 255, 0])
+                        || (column == ListColumn::Parent
                             && i == 5
                             && self.rgb(257, 170) == [255, 255, 0])
                     {
@@ -134,7 +144,7 @@ impl Grid<'_> {
                     let [r, g, b] = self.rgb(312, usize::from(y));
                     r < 125 && g > 90 && b > 200
                 });
-                return Some(SkillList {
+                return Some(RowList {
                     column,
                     focus,
                     thumb,
@@ -466,6 +476,27 @@ impl Layout {
         self.add(true, [0., 188., 320., 30.], x, y, k);
         self.parts.last_mut().unwrap().active = false;
     }
+    pub(super) fn documents(&mut self, g: &Grid<'_>) -> bool {
+        // Mission > Document uses the same text window as a scripted lesson.
+        // Back and Page are active, Hide is not. A Lab lesson can leave an
+        // almost identical shop list behind its Hide / End / Next strip.
+        let keys = g.strip_keys();
+        if keys != [false, false, false, false, true, true]
+            || g.rgb(5, 10) != [45, 95, 159]
+            || g.rgb(245, 18)[0] < 80
+        {
+            return false;
+        }
+        self.page = "documents";
+        self.console_back();
+        self.add(false, TOP, 0., 24., 0.59);
+        self.add(true, [0., 0., 320., 188.], 240., 48., 0.5);
+        self.note(40., 190., 1.);
+        self.add(true, [0., 220., 320., 20.], 40., 220., 1.);
+        self.row_list = g.row_list(&[ListColumn::Document]);
+        self.key_strip = Some(keys);
+        true
+    }
     fn mission(&mut self, g: &Grid<'_>) {
         self.page = "mission";
         // Keep the full scrolling letter, stamp and scroll thumb on one
@@ -763,7 +794,11 @@ impl Layout {
             .all(|i| (90..110).contains(&g.rgb(i, 16)[0]));
         let inherit = keys == [false, false, true, true, true, true];
         if source || inherit {
-            self.skill_list = g.skill_list(source);
+            self.row_list = g.row_list(if source {
+                &[ListColumn::Source]
+            } else {
+                &[ListColumn::Parent, ListColumn::Destination]
+            });
             let h = if source {
                 (g.end() + 5).clamp(46, 188) as f32
             } else {
@@ -963,6 +998,44 @@ mod tests {
 
     use zakuro_core::services::hid::PadState as Pad;
     #[test]
+    fn document_index_keeps_the_new_badge_and_excludes_the_lab_list() {
+        let mut s = lcd();
+        pixel(&mut s, 5, 10, [45, 95, 159]);
+        pixel(&mut s, 245, 18, [98, 103, 109]);
+        for x in [212, 265] {
+            pixel(&mut s, x + 15, 222, [255; 3]);
+        }
+        for x in [249, 280] {
+            for y in [57, 78] {
+                pixel(&mut s, x, y, [196, 255, 255]);
+            }
+        }
+        for y in [28, 46, 82, 172] {
+            pixel(&mut s, 280, y, [184, 201, 223]);
+        }
+        let mut hud = Hud::default();
+        hud.tutorial = true;
+        let page = Layout::new(&s, false, false, hud, false);
+        assert_eq!(page.page, "documents");
+        let list = page.row_list.unwrap();
+        assert_eq!(list.focus, 2);
+        assert_eq!(list.row(0, 28), Some(0));
+        assert_eq!(list.row(0, 56), Some(1));
+        assert_eq!(list.row(0, 58), Some(2));
+        assert_eq!(list.row(127, 77), Some(2));
+        assert_eq!(list.row(127, 82), Some(3));
+        assert_eq!(list.row(127, 100), None);
+        assert_eq!(list.row(130, 175), Some(8));
+        assert_eq!(page.touch(305., 135.5), Some((130, 175)));
+        assert_eq!(page.touch(103., 95.), None);
+        assert_eq!(page.touch(210., 203.), None);
+        pixel(&mut s, 68, 222, [255; 3]);
+        let lab = Layout::new(&s, false, false, hud, false);
+        assert_eq!(lab.page, "tutorial");
+        assert!(lab.row_list.is_none() && lab.touch(305., 135.5).is_none());
+    }
+
+    #[test]
     fn demon_sources_scroll_past_no_source_and_exclude_blank_rows() {
         let mut s = lcd();
         for i in [191, 237] {
@@ -972,10 +1045,10 @@ mod tests {
         }
         pixel(&mut s, 237, 26, [255, 255, 0]);
         pixel(&mut s, 312, 39, [72, 152, 255]);
-        let list = Grid(&s).skill_list(true).unwrap();
+        let list = Grid(&s).row_list(&[ListColumn::Source]).unwrap();
         assert_eq!(
             (list.column, list.focus, list.thumb),
-            (FusionColumn::Source, 1, Some(39))
+            (ListColumn::Source, 1, Some(39))
         );
         assert_eq!(list.row(51, 33), Some(0));
         assert_eq!(list.row(51, 39), Some(1));
@@ -985,7 +1058,7 @@ mod tests {
         pixel(&mut s, 237, 26, [187, 217, 253]);
         pixel(&mut s, 237, 28, [187, 217, 253]);
         pixel(&mut s, 237, 172, [187, 217, 253]);
-        let scrolled = Grid(&s).skill_list(true).unwrap();
+        let scrolled = Grid(&s).row_list(&[ListColumn::Source]).unwrap();
         assert_eq!(scrolled.row(230, 33), Some(0));
         assert_eq!(scrolled.row(155, 178), Some(8));
         assert_eq!(scrolled.row(155, 186), None);
@@ -1010,9 +1083,11 @@ mod tests {
             if !parent || index != 5 {
                 pixel(&mut s, 257, 170, [255, 255, 0]);
             }
-            let list = Grid(&s).skill_list(false).unwrap();
+            let list = Grid(&s)
+                .row_list(&[ListColumn::Parent, ListColumn::Destination])
+                .unwrap();
             assert_eq!(
-                (list.column == FusionColumn::Parent, list.focus, list.thumb),
+                (list.column == ListColumn::Parent, list.focus, list.thumb),
                 (parent, index as u8, Some(113))
             );
             let mid = x as u16 + 50;
@@ -1028,11 +1103,11 @@ mod tests {
 
     #[test]
     fn scroll_steps_wait_for_feedback_and_do_not_confirm() {
-        let mut cursor = crate::desktop_choice::SkillClick::default();
+        let mut cursor = crate::desktop_choice::RowClick::default();
         let mut tick = |focus, thumb, click, mut pad| {
             cursor.poll(
-                Some(SkillList {
-                    column: FusionColumn::Parent,
+                Some(RowList {
+                    column: ListColumn::Parent,
                     focus,
                     thumb: Some(thumb),
                     visible: 63,

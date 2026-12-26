@@ -1,7 +1,7 @@
 //! Not all Redux touchscreen widgets accept a stylus. Paper lists require
 //! directional input. Wait for a visible change after each step; never
 //! confirm after a move, including when a guest skips a disabled entry.
-use crate::view::{ChoiceRows, CommandGrid, FileList, FusionColumn, SkillList, NEXT_ONLY};
+use crate::view::{ChoiceRows, CommandGrid, FileList, ListColumn, RowList, NEXT_ONLY};
 use zakuro_core::services::hid::PadState as Pad;
 
 // On a dialogue choice the guest can sample every other refresh. Keep a
@@ -209,21 +209,21 @@ impl FileClick {
     }
 }
 
-// The parent list scrolls under a stationary cursor. Count the requested
+// These lists can scroll under a stationary cursor. Count the requested
 // steps once, then wait for each move to show up before sending another.
-// Only a separate click on the focused row can transfer a skill.
+// Only a separate click on the focused row can confirm it.
 #[derive(Default)]
-pub struct SkillClick {
-    repeat: Option<(SkillList, Pad)>,
-    movement: Option<(SkillList, i8, u8)>,
+pub struct RowClick {
+    repeat: Option<(RowList, Pad)>,
+    movement: Option<(RowList, i8, u8)>,
 }
 
-impl SkillClick {
+impl RowClick {
     pub fn moving(&self) -> bool {
         self.movement.is_some()
     }
 
-    pub fn poll(&mut self, list: Option<SkillList>, click: Option<(u16, u16)>, buttons: &mut Pad) {
+    pub fn poll(&mut self, list: Option<RowList>, click: Option<(u16, u16)>, buttons: &mut Pad) {
         let Some(list) = list.filter(|_| buttons.is_empty()) else {
             *self = Self::default();
             return;
@@ -244,13 +244,15 @@ impl SkillClick {
             }
             left
         } else if let Some((x, y)) = click {
-            if list.column != FusionColumn::Destination
+            if list.column != ListColumn::Destination
                 && (307..=316).contains(&x)
                 && list.thumb.is_some()
             {
                 match y {
-                    26..=31 if list.column == FusionColumn::Source => -1,
-                    80..=85 if list.column == FusionColumn::Parent => -1,
+                    26..=31 if matches!(list.column, ListColumn::Source | ListColumn::Document) => {
+                        -1
+                    }
+                    80..=85 if list.column == ListColumn::Parent => -1,
                     180..=185 => 1,
                     _ => return,
                 }
@@ -258,7 +260,7 @@ impl SkillClick {
                 let Some(row) = list.row(x, y) else {
                     return;
                 };
-                if list.column == FusionColumn::Parent && row == 5 {
+                if list.column == ListColumn::Parent && row == 5 {
                     self.repeat = Some((list, Pad::Y));
                     buttons.insert(Pad::Y);
                     return;
