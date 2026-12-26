@@ -205,14 +205,23 @@ impl Layout {
             && g.rgb(8, 205)[0] < 40
             && g.rgb(8, 205)[2] < 115;
         let scale = (214. / w as f32).min(1.);
-        let (x, cy, k) = if difficulty {
-            self.page = "difficulty";
-            // The Impossible lock warning and the Expert help both use
-            // the last line of the upper panel. Keep it above all four rows.
+        let below_panel = difficulty || hud.tutorial;
+        let (x, cy, k) = if below_panel {
+            // Difficulty warnings and the list of carry-over decisions
+            // extend to the last line. Keep every answer below the panel.
+            if difficulty {
+                self.page = "difficulty";
+            }
             self.parts.clear();
             self.console_back();
             self.add(false, [0., 0., 400., 220.], 35., 0., 0.825);
-            (142., 211., (56. / (high - low) as f32).min(0.72))
+            let k = (56. / (high - low) as f32).min(0.72);
+            let left = if difficulty {
+                142.
+            } else {
+                200. - w as f32 * k * 0.5
+            };
+            (left, 211., k)
         } else if keyboard {
             (10., 143., 0.86)
         } else if slot {
@@ -254,7 +263,7 @@ impl Layout {
             cy - height * k / 2.,
             k,
         );
-        if !difficulty && !keyboard && !dense && self.page != "field-choice" {
+        if !below_panel && !keyboard && !dense && self.page != "field-choice" {
             if grant {
                 self.add(true, [0., 14., meters as f32, 23.], 6., 113., 0.8);
                 self.parts.last_mut().unwrap().active = false;
@@ -300,8 +309,7 @@ fn withdrawal(g: &Grid<'_>) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn clear_data_keeps_difficulty_warning_above_last_choice() {
+    fn panel() -> Vec<u8> {
         let mut lcd = vec![0; 320 * 240 * 4];
         for y in 40..146 {
             for x in 0..320 {
@@ -311,6 +319,23 @@ mod tests {
                 }
             }
         }
+        lcd
+    }
+    #[test]
+    fn carry_over_choices_leave_the_inheritance_list_visible() {
+        let lower = (Arc::new(panel()), 320, 240);
+        let mut hud = Hud::default();
+        hud.tutorial = true;
+        let page = Layout::new(&lower, false, false, hud, false);
+        assert_eq!(page.page, "choice");
+        let answers = page.parts.iter().find(|p| p.active).unwrap();
+        assert!(answers.dest[1] >= 182.);
+        assert!(page.touch(60., 72.).is_none());
+        assert_eq!(page.choices.unwrap().focus, 123);
+    }
+    #[test]
+    fn clear_data_keeps_difficulty_warning_above_last_choice() {
+        let mut lcd = panel();
         for x in 115..140 {
             let i = (210 * 320 + x) * 4;
             lcd[i..i + 3].copy_from_slice(&[240, 130, 0]);
