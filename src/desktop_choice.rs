@@ -260,7 +260,12 @@ impl RowClick {
                 && list.thumb.is_some()
             {
                 match y {
-                    26..=31 if matches!(list.column, ListColumn::Source | ListColumn::Document) => {
+                    26..=31
+                        if matches!(
+                            list.column,
+                            ListColumn::Source | ListColumn::Document | ListColumn::Condition
+                        ) =>
+                    {
                         -1
                     }
                     80..=85 if list.column == ListColumn::Parent => -1,
@@ -276,12 +281,12 @@ impl RowClick {
                     buttons.insert(Pad::Y);
                     return;
                 }
-                if row == list.focus {
+                if row == list.focus && list.column != ListColumn::Condition {
                     self.repeat = Some((list, Pad::A));
                     buttons.insert(Pad::A);
                     return;
                 }
-                row as i8 - list.focus as i8
+                list.steps(row)
             }
         } else {
             return;

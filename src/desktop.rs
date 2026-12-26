@@ -308,7 +308,9 @@ impl Desktop {
                         strip_press = touch;
                     }
                     self.block_click = true;
-                } else if plan.row_list.is_some() || matches!(page, "documents" | "mission-log") {
+                } else if plan.row_list.is_some()
+                    || matches!(page, "documents" | "mission-log" | "condition")
+                {
                     if click.is_some() && focused {
                         row_press = touch;
                     }

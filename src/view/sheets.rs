@@ -28,6 +28,7 @@ impl CommandGrid {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListColumn {
+    Condition,
     Document,
     Source,
     Parent,
@@ -36,14 +37,14 @@ pub enum ListColumn {
 
 impl ListColumn {
     fn top(self) -> u8 {
-        if matches!(self, Self::Source | Self::Document) {
+        if matches!(self, Self::Source | Self::Document | Self::Condition) {
             21
         } else {
             75
         }
     }
     fn rows(self) -> u8 {
-        if matches!(self, Self::Source | Self::Document) {
+        if matches!(self, Self::Source | Self::Document | Self::Condition) {
             9
         } else {
             6
@@ -62,11 +63,24 @@ pub struct RowList {
 }
 
 impl RowList {
+    pub fn steps(self, target: u8) -> i8 {
+        let delta = target as i8 - self.focus as i8;
+        if self.column != ListColumn::Condition {
+            return delta;
+        }
+        // Enemy, main party and stock headings scroll with the rows.
+        // Count selectable entries before the first input moves the list.
+        let range = self.focus.min(target)..=self.focus.max(target);
+        delta.signum()
+            * range
+                .filter(|&i| i != self.focus && self.visible & (1 << i) != 0)
+                .count() as i8
+    }
     pub fn row(self, x: u16, y: u16) -> Option<u8> {
         let top = u16::from(self.column.top());
         let (left, width, inset, normal) = match self.column {
             ListColumn::Source => (4, 300, 8, 292),
-            ListColumn::Document => (4, 301, 8, 292),
+            ListColumn::Document | ListColumn::Condition => (4, 301, 8, 292),
             ListColumn::Parent => (154, 152, 2, 148),
             ListColumn::Destination => (0, 152, 2, 148),
         };
@@ -109,6 +123,7 @@ impl Grid<'_> {
             let probes = match column {
                 ListColumn::Source => [191, 237],
                 ListColumn::Document => [249, 230],
+                ListColumn::Condition => [211, 251],
                 ListColumn::Parent => [174, 257],
                 ListColumn::Destination => [20, 103],
             };
@@ -594,7 +609,15 @@ impl Layout {
             if !profile {
                 self.note(400. - 320. * k, 240. - 30. * k, k);
             }
-        } else if hud.search && g.tag(36) {
+        } else if hud.search
+            && (g.tag(36)
+                || (g.rgb(5, 10) == [45, 95, 159]
+                    && g.rgb(245, 18)[0] >= 80
+                    && g.strip_keys() == [false, false, true, false, true, false]))
+        {
+            // ENEMY scrolls out when the cursor reaches stock. The title,
+            // name header and Help/Back keys stay on screen.
+            self.page = "condition";
             // The enemy modifiers end at y=118. The party occupies a
             // separate row, with up to four slots between x=46 and 354.
             self.add(false, [0., 123., 400., 20.], 0., 147., 1.);
@@ -603,6 +626,9 @@ impl Layout {
             self.add(false, [44., 158., 312., 82.], 0., 154., 0.71);
             self.add(true, [0., 0., 320., 188.], 224., 120., 0.55);
             self.note(224., 223.4, 0.55);
+            self.row_list = g.row_list(&[ListColumn::Condition]);
+            self.add(true, [0., 220., 320., 20.], 0., 223., 0.7);
+            self.key_strip = Some(g.strip_keys());
         } else {
             self.add(true, [0., 0., 320., 218.], 40., 11., 1.);
         }
@@ -1012,6 +1038,57 @@ mod tests {
     }
 
     use zakuro_core::services::hid::PadState as Pad;
+    #[test]
+    fn condition_skips_group_labels_and_keeps_help_after_enemy_scrolls_out() {
+        let mut s = lcd();
+        pixel(&mut s, 5, 10, [45, 95, 159]);
+        pixel(&mut s, 245, 18, [98, 103, 109]);
+        for x in [106, 212] {
+            pixel(&mut s, x + 15, 222, [255; 3]);
+        }
+        for x in [211, 251] {
+            for y in [39, 60] {
+                pixel(&mut s, x, y, [196, 255, 255]);
+            }
+        }
+        for i in [3, 4, 5, 6, 8] {
+            pixel(&mut s, 251, 28 + 18 * i, [190, 231, 255]);
+        }
+        let mut hud = Hud::default();
+        hud.search = true;
+        let mut page = Layout::new(&s, false, false, Hud::default(), false);
+        page.parts.clear();
+        page.document(&Grid(&s), hud);
+        assert_eq!(page.page, "condition");
+        let list = page.row_list.unwrap();
+        assert_eq!(list.row(75, 68), None);
+        assert_eq!(list.row(75, 160), None);
+        assert_eq!(list.row(75, 173), Some(8));
+        assert_eq!(list.steps(8), 5);
+        assert_eq!(
+            RowList {
+                focus: 8,
+                visible: 0x7a,
+                ..list
+            }
+            .steps(1),
+            -5
+        );
+        assert!(matches!(
+            page.touch(92., 230.),
+            Some((120..=148, 220..=239))
+        ));
+        assert!(matches!(
+            page.touch(165., 230.),
+            Some((214..=263, 220..=239))
+        ));
+        assert!(page.touch(288., 230.).is_none());
+        let mut cursor = crate::desktop_choice::RowClick::default();
+        let mut pad = Pad::empty();
+        cursor.poll(Some(list), Some((70, 48)), &mut pad);
+        assert!(pad.is_empty());
+    }
+
     #[test]
     fn mission_log_keeps_the_status_column_out_of_the_row_probe() {
         let mut s = lcd();
