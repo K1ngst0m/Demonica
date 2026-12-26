@@ -90,7 +90,7 @@ impl Desktop {
         let sdl = sdl3::init()?;
         let video = sdl.video()?;
         let window = |vulkan: bool| -> Result<_> {
-            let mut win = video.window("Demonica", 1200, 720);
+            let mut win = video.window("Demonica", o.size.0, o.size.1);
             win.resizable().position_centered().high_pixel_density();
             if vulkan {
                 win.vulkan();

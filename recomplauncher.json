@@ -256,6 +256,17 @@
       "defaults": {"minimap": "\"nearby\""}
     },
     {
+      "id": "fit_dungeon",
+      "label": "Dungeon view",
+      "group": "Display",
+      "help": "Fit the dungeon to the window in immersive mode. Battles and menus stay at 5:3.",
+      "choices": [
+        {"label": "Fit window", "set": {"fit_dungeon": "true"}},
+        {"label": "Original 5:3", "set": {"fit_dungeon": "false"}}
+      ],
+      "defaults": {"fit_dungeon": "true"}
+    },
+    {
       "id": "window",
       "help": "Automatic uses fullscreen on Steam Deck or in Big Picture and a window on desktop.",
       "label": "Window mode",

@@ -4,7 +4,9 @@
 pub mod hits;
 mod lettering;
 mod rewards;
+mod viewport;
 use std::{cell::Cell, str::FromStr};
+pub use viewport::Viewport;
 use zakuro_gpu::{
     registers::*,
     shader::{ShaderUnit, Vec4},
@@ -63,6 +65,7 @@ impl FromStr for Minimap {
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Hud {
     pub minimap: Minimap,
+    pub viewport: Viewport,
     pub style: Style,
     pub(crate) rewards: rewards::Rewards,
     pub search: bool,
@@ -98,7 +101,10 @@ impl Hud {
     }
 }
 
-thread_local! {static BATCH: Cell<Hud> = Cell::new(Hud::default());}
+thread_local! {
+    static BATCH: Cell<Hud> = Cell::new(Hud::default());
+    static REQUEST: Cell<Viewport> = Cell::new(Viewport::default());
+}
 
 #[derive(Default)]
 pub struct Field {
@@ -110,8 +116,14 @@ pub struct Field {
 }
 
 impl Field {
-    pub fn begin(&self, gpu: &mut Gpu, style: Style, hd_labels: bool) {
+    pub fn begin(&self, gpu: &mut Gpu, style: Style, hd_labels: bool, viewport: Viewport) {
         self.hits.begin();
+        let viewport = if style == Style::Immersive {
+            viewport
+        } else {
+            Viewport::default()
+        };
+        REQUEST.set(viewport);
         let previous = self.pending.unwrap_or(self.visible);
         let docked = style == Style::Navigation && previous.party && !previous.scanning;
         BATCH.set(Hud {
@@ -122,7 +134,7 @@ impl Field {
             ..Default::default()
         });
         gpu.immediate_transform = Some((1., quad));
-        gpu.draw_uniforms = if docked { Some(lens) } else { None };
+        gpu.draw_uniforms = (docked || viewport != Viewport::default()).then_some(lens);
     }
     pub fn finish(&mut self, address: u32) {
         self.submit(address, BATCH.get());
@@ -159,7 +171,7 @@ impl Field {
 }
 
 // Redux writes the view matrix separately from the tilted projection. Change
-// both focal lengths together when the map takes the right side of the view.
+// the focal lengths independently to compensate for the final LCD rectangle.
 fn lens(r: &[u32], vs: &ShaderUnit) -> Option<[(usize, Vec4); 2]> {
     if r[REG_FRAMEBUFFER_DIMENSIONS] != TOP
         || vs.program.get(vs.entry_point as usize) != Some(&0x900088ac)
@@ -172,8 +184,19 @@ fn lens(r: &[u32], vs: &ShaderUnit) -> Option<[(usize, Vec4); 2]> {
     }
     let mut y = u[86];
     let mut x = u[87];
-    y[1] *= 0.77;
-    x[0] *= 0.77;
+    // Only signal the presentation of an expanded LCD when this draw
+    // actually used the dungeon camera. The next swap may be a menu.
+    let viewport = REQUEST.get();
+    let mut batch = BATCH.get();
+    batch.viewport = viewport;
+    BATCH.set(batch);
+    let (kx, ky) = if batch.docked {
+        (0.77, 0.77)
+    } else {
+        viewport.scale()
+    };
+    y[1] *= ky;
+    x[0] *= kx;
     Some([(86, y), (87, x)])
 }
 
@@ -398,6 +421,9 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
         } else if state.skill_panel {
             place(v, 307., 87., 331., 81., 0.62);
         }
+    }
+    if state.viewport != Viewport::default() {
+        state.viewport.hud(layer, dim, v);
     }
     if state.style == Style::Immersive || !state.search || state.scanning {
         return;

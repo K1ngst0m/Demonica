@@ -25,6 +25,7 @@ enum Item {
     Interpolation,
     EnglishFont,
     Inset,
+    Dungeon,
     Window,
     Language,
     Volume,
@@ -35,10 +36,10 @@ enum Item {
     Session,
 }
 use Item::{
-    Art as Portraits, Backups, Campaign as Rules, Card, Controls, EnglishFont, Exp, Inset,
+    Art as Portraits, Backups, Campaign as Rules, Card, Controls, Dungeon, EnglishFont, Exp, Inset,
     Interpolation, Language, Mods, Money, Packs, Resolution, Resume, Session, Volume, Window,
 };
-const ROWS: [Item; 18] = [
+const ROWS: [Item; 19] = [
     Resume,
     Backups,
     Rules,
@@ -49,6 +50,7 @@ const ROWS: [Item; 18] = [
     Interpolation,
     EnglishFont,
     Inset,
+    Dungeon,
     Window,
     Language,
     Volume,
@@ -121,6 +123,7 @@ pub struct Menu {
     volume: u8,
     speed: speed::Config,
     pub(crate) minimap: Minimap,
+    pub(crate) fit_dungeon: bool,
     pub(crate) interpolation: Option<bool>,
     scale: u32,
     exp: u32,
@@ -160,6 +163,7 @@ impl Menu {
             volume: o.volume,
             speed: o.speed,
             minimap: o.minimap,
+            fit_dungeon: o.fit_dungeon,
             interpolation: direct.then_some(o.interpolation),
             scale: o.resolution,
             exp: o.boost.exp,
@@ -273,6 +277,16 @@ impl Menu {
                         .into(),
                         false,
                     ),
+                    Dungeon => (
+                        "Dungeon view",
+                        if self.fit_dungeon {
+                            "Fit window"
+                        } else {
+                            "Original 5:3"
+                        }
+                        .into(),
+                        false,
+                    ),
                     Window => (
                         "Window mode",
                         LABELS[self.mode].into(),
@@ -366,6 +380,7 @@ impl Menu {
             Interpolation => "Smooth dungeon movement and turns. Uses more GPU power.",
             EnglishFont => "HD overrides matching font textures. Use Vulkan and 2× resolution or higher.",
             Inset => "Choose the walking view in immersive mode. You can still open the full map.",
+            Dungeon => "Fit the dungeon to the window in immersive mode. Battles and menus stay at 5:3.",
             Window => "Automatic uses fullscreen on Steam Deck or in Big Picture.",
             Language => "Only changes System Config. For game text, use a translation mod.",
             Volume => "Adjust game audio. The new volume takes effect when you resume.",
@@ -627,6 +642,10 @@ impl Menu {
                     choices[(self.minimap as i32 + by).rem_euclid(choices.len() as i32) as usize];
                 settings::set(&self.root, "minimap", value(next.key()))?;
                 self.minimap = next;
+            }
+            Dungeon => {
+                settings::set(&self.root, "fit_dungeon", value(!self.fit_dungeon))?;
+                self.fit_dungeon = !self.fit_dungeon;
             }
             Window => {
                 let next = (self.mode as i32 + by).rem_euclid(3) as usize;

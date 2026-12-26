@@ -84,6 +84,11 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
     if !explicit("--minimap") && prefs.contains_key("minimap") {
         o.minimap = name("minimap")?.parse()?;
     }
+    if let Some(v) = prefs.get("fit_dungeon") {
+        o.fit_dungeon = v
+            .as_bool()
+            .ok_or("Use fit_dungeon = true or false in settings.toml")?;
+    }
     o.speed = crate::desktop::speed::Config::read(prefs);
     if !explicit("--exp") {
         o.boost.exp = number("exp", 1, 1, 8)?;
@@ -141,6 +146,18 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
 mod tests {
     use super::*;
     use crate::ds::art::Art;
+
+    #[test]
+    fn window_shape_is_independent_of_the_dungeon_setting() -> Result<()> {
+        let mut o = Options::parse(["--aspect".into(), "16:9".into()])?.unwrap();
+        assert!(o.fit_dungeon);
+        configure(&mut o, &[], &"fit_dungeon = false".parse()?)?;
+        assert!(!o.fit_dungeon);
+        assert_eq!(o.size, (1280, 720));
+        assert!(configure(&mut o, &[], &"fit_dungeon = 1".parse()?).is_err());
+        assert!(Options::parse(["--aspect".into(), "0:0".into()]).is_err());
+        Ok(())
+    }
 
     #[test]
     fn text_selection_rolls_back_and_respects_launcher_edits() -> Result<()> {

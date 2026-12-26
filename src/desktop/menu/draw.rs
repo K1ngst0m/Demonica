@@ -252,7 +252,9 @@ impl Paint {
                 );
             }
             // Keep descenders clear of the bevel on the focused row.
-            let baseline = y + step / 2 + 8;
+            let label = (step + 2).min(33) as f32;
+            let setting = label - 1.;
+            let baseline = y + step / 2 + (label / 4.) as usize;
             let color = if active { GOLD } else { WHITE };
             let (k, v, later) = match line {
                 Line::Setting(k, v, later) => (k, v, later),
@@ -268,7 +270,7 @@ impl Paint {
                 baseline,
                 if v.is_empty() { 990 } else { 685 },
                 k,
-                33.,
+                label,
                 color,
             );
             if slider {
@@ -276,20 +278,20 @@ impl Paint {
                 self.pointer(1086, y + 10, true, if active { CYAN } else { 0x548ac1 });
             }
             let vx = if slider {
-                962 - self.fonts.width(v, 32.).min(230) / 2
+                962 - self.fonts.width(v, setting).min(230) / 2
             } else {
-                1096 - self.fonts.width(v, 32.).min(276)
+                1096 - self.fonts.width(v, setting).min(276)
             };
             self.text(
                 vx,
                 baseline,
                 if slider { 230 } else { 276 },
                 v,
-                32.,
+                setting,
                 if *later { GOLD } else { CYAN },
             );
         }
-        // The full settings page needs two lines of help even at 18 rows.
+        // The full settings page still needs two lines of help.
         // Take the extra space from the footer padding, not the text.
         let bottom = Y + rows.len() * step;
         let note = bottom + if H - bottom < 116 { 8 } else { 16 };
@@ -398,7 +400,10 @@ mod tests {
         }
         for n in 1..=super::super::ROWS.len() {
             let footer = if n <= super::super::VISIBLE { 116 } else { 86 };
-            assert!(step(n) >= 31 && first_row(n) + n * step(n) + footer <= H);
+            assert!(
+                step(n) >= (if n <= 18 { 31 } else { 29 })
+                    && first_row(n) + n * step(n) + footer <= H
+            );
         }
         Ok(())
     }

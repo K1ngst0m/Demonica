@@ -85,7 +85,7 @@ fn render_catalog() {
         if std::env::var_os("REVIEW_CHECK").is_some() {
             continue;
         }
-        let image = plan.snapshot(&lcd("upper", 4), &lower);
+        let image = plan.snapshot(&lcd("upper", 4), &lower, (1200, 720));
         crate::save(&dir.join("review").join(format!("{key}.png")), &image).unwrap();
     }
 }

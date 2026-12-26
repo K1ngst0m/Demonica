@@ -14,7 +14,7 @@ pub struct Capture {
     output: PathBuf,
 }
 impl Capture {
-    pub fn open(path: &Path) -> Result<Self> {
+    pub fn open(path: &Path, size: (u32, u32)) -> Result<Self> {
         if path.try_exists()? {
             return Err("Video output already exists".into());
         }
@@ -37,7 +37,7 @@ impl Capture {
                 "-pixel_format",
                 "rgba",
                 "-video_size",
-                "1200x720",
+                &format!("{}x{}", size.0, size.1),
                 "-framerate",
                 &rate,
                 "-i",

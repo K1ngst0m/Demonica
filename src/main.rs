@@ -222,7 +222,11 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
         let mut pages = view::PageFlow::default();
         let mut previous_picture = None;
         let mut field = field::Field::default();
-        let mut video = o.video.as_deref().map(capture::Capture::open).transpose()?;
+        let mut video = o
+            .video
+            .as_deref()
+            .map(|path| capture::Capture::open(path, o.size))
+            .transpose()?;
         let hash_audio = o.trace || o.headless;
         let mut metrics = mido::metrics::Trace::open(
             data,
@@ -273,7 +277,15 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
             s.set_input(input);
             let style = desktop.as_ref().map_or(o.layout, |d| d.style);
             if !o.console {
-                field.begin(&mut s.gpu, style, art.hd_labels())
+                let viewport = if menu.as_ref().map_or(o.fit_dungeon, |m| m.fit_dungeon) {
+                    let size = desktop
+                        .as_ref()
+                        .map_or(o.size, |d| d.canvas.window().size());
+                    field::Viewport::fit(size)
+                } else {
+                    field::Viewport::default()
+                };
+                field.begin(&mut s.gpu, style, art.hd_labels(), viewport)
             }
             let outcome = s.run_frame();
             let times = start.map(|t| (t, std::time::Instant::now()));
@@ -356,8 +368,8 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                         if !plan.hold_menu() {
                             previous_picture = None;
                         }
-                        let picture =
-                            previous_picture.get_or_insert_with(|| plan.snapshot(&top, &bottom));
+                        let picture = previous_picture
+                            .get_or_insert_with(|| plan.snapshot(&top, &bottom, o.size));
                         if dump && !o.console {
                             save(&cap.join(format!("screen-{frame}.png")), &picture)?;
                         }

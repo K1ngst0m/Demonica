@@ -43,7 +43,7 @@ Hold for 2× speed by default. In **Controls & fast-forward** or RecompLauncher,
 
 System Config and RecompLauncher share display, volume and battle rewards (1×–8×). Try **English font → HD** at 2× resolution or higher. For yellow changes, save first, then choose **Restart or quit → Apply and restart**.
 
-Enable **Frame interpolation** for smoother movement and turns in dungeons. It uses more GPU power and requires shared Vulkan.
+**Dungeon view** fits the 3D view to your window from 16:10 to 21:9 in immersive mode. Choose **Original 5:3** to keep the original framing. **Frame interpolation** smooths turns and movement on shared Vulkan at extra GPU cost.
 
 Use **Minimap** to see nearby paths, keep a wider overview or hide it. M or RT always opens the full map while walking.
 

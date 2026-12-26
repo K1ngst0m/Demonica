@@ -30,6 +30,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --windowed         Open in a window
                      F6 / LT + Start opens settings
   --volume 0..100    Playback volume (default 100)
+  --aspect RATIO     Initial window or export size (5:3, 16:10, 16:9, 21:9)
   --layout NAME      immersive, navigation or visor
   --minimap NAME     nearby, overview or off in immersive mode
                      Left Shift / right stick up holds 2x speed
@@ -56,6 +57,8 @@ pub struct Options {
     pub campaign_explicit: bool,
     pub art: Art,
     pub ds: Option<PathBuf>,
+    pub size: (u32, u32),
+    pub fit_dungeon: bool,
     pub layout: crate::field::Style,
     pub minimap: crate::field::Minimap,
     pub video: Option<PathBuf>,
@@ -91,6 +94,8 @@ impl Options {
         let mut args = args.into_iter();
         let mut o = Self {
             resolution: 2,
+            size: (1200, 720),
+            fit_dungeon: true,
             volume: 100,
             frames: u64::MAX,
             ..Self::default()
@@ -107,6 +112,15 @@ impl Options {
                     .ok_or_else(|| format!("Missing value for {key}").into())
             };
             match key {
+                "--aspect" => {
+                    o.size = match value()?.to_str() {
+                        Some("5:3") => (1200, 720),
+                        Some("16:10") => (1200, 750),
+                        Some("16:9") => (1280, 720),
+                        Some("21:9") => (1680, 720),
+                        _ => return Err("Use --aspect 5:3, 16:10, 16:9 or 21:9".into()),
+                    }
+                }
                 "--layout" => o.layout = value()?.to_string_lossy().parse()?,
                 "--minimap" => o.minimap = value()?.to_string_lossy().parse()?,
                 "--video-out" => o.video = Some(value()?.into()),

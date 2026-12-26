@@ -426,9 +426,9 @@ impl Layout {
                     && (t..t + h).contains(&y)
             })
     }
-    pub fn snapshot(&self, top: &Screen, bottom: &Screen) -> Screen {
+    pub fn snapshot(&self, top: &Screen, bottom: &Screen, size: (u32, u32)) -> Screen {
         let bottom = self.surface(bottom);
-        let (w, h) = (1200usize, 720usize);
+        let (w, h) = (size.0 as usize, size.1 as usize);
         let mut pixels = vec![0; w * h * 4];
         for p in pixels.as_chunks_mut::<4>().0 {
             p[3] = 255;
@@ -450,7 +450,9 @@ impl Layout {
             } else {
                 *height as f32 / 240.
             };
-            let [dx, dy, dw, dh] = part.dest.map(|v| v * 3.);
+            let [x, y, dw, dh] = part.dest.map(|v| v * 3.);
+            let dx = x + (w as f32 - 1200.) * 0.5;
+            let dy = y + (h as f32 - 720.) * 0.5;
             let [sx, sy, sw, sh] = part.source.map(|v| v * k);
             let x0 = dx.round() as usize;
             let x1 = w.min((dx + dw).round() as usize);

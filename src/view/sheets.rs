@@ -1626,6 +1626,18 @@ impl PageFlow {
             self.file = None;
         }
         self.frames.apply(plan, &grid, hud.style, frame);
+        // Move the locator after the bevel has been generated in LCD space.
+        // Its visible rectangles also serve as the pointer hit targets.
+        if hud.viewport != crate::field::Viewport::default() {
+            for part in &mut plan.parts {
+                if !part.lower && part.source == TOP && part.dest == TOP {
+                    part.dest = hud.viewport.rect();
+                } else if part.lower && matches!(plan.page, "field" | "field-message") {
+                    part.dest[0] -= hud.viewport.dx;
+                    part.dest[1] -= hud.viewport.dy;
+                }
+            }
+        }
     }
 }
 
@@ -1641,6 +1653,24 @@ mod tests {
     }
 
     use zakuro_core::services::hid::PadState as Pad;
+    #[test]
+    fn expanded_field_moves_the_minimap_hit_area_with_its_frame() {
+        let mut hud = Hud::default();
+        hud.viewport = crate::field::Viewport::fit((1680, 720));
+        let mut plan = Layout::empty("field");
+        plan.add(false, TOP, 0., 0., 1.);
+        plan.compass(Style::Immersive, Minimap::Nearby, false);
+        PageFlow::default().advance(&mut plan, &lcd(), 1, hud);
+        assert_eq!(plan.parts[0].dest, hud.viewport.rect());
+        assert!(plan.inset(-72., 75.));
+        assert!(!plan.inset(80., 75.));
+        let mut plan = Layout::empty("field");
+        plan.add(false, TOP, 0., 0., 1.);
+        plan.compass(Style::Immersive, Minimap::Off, false);
+        PageFlow::default().advance(&mut plan, &lcd(), 2, hud);
+        assert!(!plan.inset(-72., 75.));
+    }
+
     #[test]
     fn lab_app_rows_do_not_take_over_a_lesson_or_purchase_prompt() {
         let mut lcd = lcd();
