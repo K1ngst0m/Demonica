@@ -703,7 +703,7 @@ impl Layout {
             self.note(x, 240. - 30. * k, k);
         }
     }
-    fn note(&mut self, x: f32, y: f32, k: f32) {
+    pub(super) fn note(&mut self, x: f32, y: f32, k: f32) {
         self.add(true, [0., 188., 320., 30.], x, y, k);
         self.parts.last_mut().unwrap().active = false;
     }
@@ -1149,6 +1149,10 @@ impl Layout {
                 188.
             };
             self.fusion_panel(h, keys);
+            return;
+        }
+        if let Some(grid) = g.partners(keys) {
+            self.partner_sheet(grid, keys);
             return;
         }
         let result = g.count(305..320, 19..187) > 18;

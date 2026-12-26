@@ -57,6 +57,7 @@ pub struct Desktop {
     file_click: crate::desktop_choice::FileClick,
     row_click: crate::desktop_choice::RowClick,
     reserve_click: crate::desktop_choice::ReserveClick,
+    partner_click: crate::desktop_choice::PartnerClick,
     target_click: crate::desktop_choice::TargetClick,
     strip_click: crate::desktop_choice::StripClick,
     command_click: crate::desktop_choice::CommandClick,
@@ -141,6 +142,7 @@ impl Desktop {
             file_click: Default::default(),
             row_click: Default::default(),
             reserve_click: Default::default(),
+            partner_click: Default::default(),
             target_click: Default::default(),
             strip_click: Default::default(),
             command_click: Default::default(),
@@ -282,6 +284,7 @@ impl Desktop {
         }
         self.settings |= lt && buttons.contains(&Button::Start);
         if self.settings {
+            self.partner_click = Default::default();
             self.target_click = Default::default();
             self.peek = false;
             return Ok(Some(InputState::default()));
@@ -328,6 +331,7 @@ impl Desktop {
         let mut file_press = None;
         let mut row_press = None;
         let mut reserve_press = None;
+        let mut partner_press = None;
         let mut target_press = None;
         let mut strip_press = None;
         if !mouse.left() && click.is_none() {
@@ -352,6 +356,11 @@ impl Desktop {
                 } else if plan.key_strip.is_some() && matches!(touch, Some((_, 218..))) {
                     if click.is_some() && focused {
                         strip_press = touch.and_then(crate::desktop_choice::StripClick::hit);
+                    }
+                    self.block_click = true;
+                } else if plan.partners.is_some() {
+                    if focused && !lost_focus && click.is_some() {
+                        partner_press = touch;
                     }
                     self.block_click = true;
                 } else if let Some(targets) = plan.targets {
@@ -462,6 +471,14 @@ impl Desktop {
                 .filter(|_| focused)
                 .and_then(|p| p.key_strip),
             strip_press,
+            &mut input.buttons,
+        );
+        self.partner_click.poll(
+            self.last
+                .as_ref()
+                .filter(|_| focused && !lost_focus && input.circle_x == 0. && input.circle_y == 0.)
+                .and_then(|p| p.partners),
+            partner_press,
             &mut input.buttons,
         );
         self.target_click.poll(

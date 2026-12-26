@@ -7,8 +7,10 @@ use zakuro_core::Screen;
 mod choices;
 mod combat;
 mod orders;
+mod partners;
 mod reserve;
 mod targets;
+pub use partners::Partners;
 pub use reserve::ReserveGrid;
 pub use targets::Targets;
 #[derive(Debug, Copy, Clone)]
@@ -47,6 +49,7 @@ pub struct Layout {
     painted: Option<Screen>,
     pub choices: Option<ChoiceRows>,
     pub commands: Option<CommandGrid>,
+    pub partners: Option<Partners>,
     pub targets: Option<Targets>,
     pub file_list: Option<FileList>,
     pub row_list: Option<RowList>,
@@ -126,6 +129,7 @@ impl Layout {
             orders: None,
             choices: None,
             commands: None,
+            partners: None,
             targets: None,
             file_list: None,
             row_list: None,
@@ -590,6 +594,7 @@ mod tests {
             orders: None,
             choices: None,
             commands: None,
+            partners: None,
             targets: None,
             file_list: None,
             row_list: None,

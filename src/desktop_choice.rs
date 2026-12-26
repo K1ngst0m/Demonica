@@ -4,8 +4,10 @@
 use crate::view::{ChoiceRows, CommandGrid, FileList, ListColumn, RowList, NEXT_ONLY};
 use zakuro_core::services::hid::PadState as Pad;
 
+mod partners;
 mod reserve;
 mod targets;
+pub use partners::PartnerClick;
 pub use reserve::ReserveClick;
 pub use targets::TargetClick;
 
