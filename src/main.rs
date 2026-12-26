@@ -102,8 +102,8 @@ fn run() -> Result<()> {
                 ..Default::default()
             },
         )?;
-        if donor.is_some() {
-            ds::rules::verify_mount(&s)?;
+        if let Some(donor) = &donor {
+            ds::rules::verify_mount(&s, donor)?;
         }
         let scene = Scene::begin(
             o.headless && replay.is_some(),

@@ -1,6 +1,7 @@
 //! Import selected fields from matching US combat records. Preserve native
 //! references, trailing data and every ID which did not survive the port.
 mod affinity;
+mod ai;
 mod equipment;
 use super::{events, story, Cartridge};
 use mido::Result;
@@ -84,6 +85,15 @@ fn battles(ds: &[u8], game: &mut [u8], ds_enc: &[u8], game_enc: &[u8]) -> Result
             }
         }
         translate_enemy(&ds[old..], &mut game[new..], id)?;
+    }
+    // Story and repeat encounters share the same script. The second
+    // Ouroboros form (#405, encounter 31) has its own AI.
+    for (entry, id) in [(25, 403u16), (26, 404), (83, 403), (84, 404)] {
+        if ds_enc[a + entry * 52 + 8..][..2] != id.to_le_bytes()
+            || game_enc[b + entry * 56 + 8..][..2] != id.to_le_bytes()
+        {
+            return Err(format!("Unexpected enemy in battle #{entry}").into());
+        }
     }
     // Gore participates on the allied side of encounter 5.
     translate_enemy(&ds[old..], &mut game[new..], 418)
@@ -254,6 +264,7 @@ pub fn mount(ds: &Cartridge, path: &Path, data: &Path) -> Result<Arc<Donor>> {
     )?;
     let antlia = events::antlia(ds, super::romfs(&game, events::ANTLIA)?.to_vec())?;
     let bootes = events::bootes(ds, super::romfs(&game, events::BOOTES)?.to_vec())?;
+    let scripts = ai::translate(ds, &game, &skills)?;
     let translated = story::translate(ds, &game)?;
     let mut files = std::collections::BTreeMap::new();
     let mut offset = 0;
@@ -270,6 +281,11 @@ pub fn mount(ds: &Cartridge, path: &Path, data: &Path) -> Result<Arc<Donor>> {
         translated
             .iter()
             .map(|(path, bytes)| (*path, bytes.as_slice())),
+    )
+    .chain(
+        scripts
+            .iter()
+            .map(|(path, bytes)| (path.as_str(), bytes.as_slice())),
     ) {
         file.write_all(bytes)?;
         files.insert(path.to_owned(), (offset, bytes.len() as u64));
@@ -282,8 +298,16 @@ pub fn mount(ds: &Cartridge, path: &Path, data: &Path) -> Result<Arc<Donor>> {
 // Compare the mounted guest filesystem, including removed files. A user
 // patch may replace an encounter or its script without touching the enemy
 // table. Never silently combine a changed reference with a translated row.
-pub fn verify_mount(system: &zakuro_core::System) -> Result<()> {
+pub fn verify_mount(system: &zakuro_core::System, donor: &Donor) -> Result<()> {
     let title = system.title.as_ref().ok_or("Missing game")?;
+    verify_layer(title, donor)?;
+    if system.cheats.iter().any(|c| c.enabled) {
+        log::warn!("Enabled cheats can alter Classic preview rules and progression");
+    }
+    Ok(())
+}
+
+fn verify_layer(title: &Title, donor: &Donor) -> Result<()> {
     let layer = title
         .layered
         .as_ref()
@@ -298,10 +322,37 @@ pub fn verify_mount(system: &zakuro_core::System) -> Result<()> {
         return Err("Invalid mounted RomFS".into());
     }
     let mut data = vec![0; size];
-    layer.read(source, 0, &mut data);
+    if layer.read(source, 0, &mut data) != size {
+        return Err("Short mounted RomFS metadata".into());
+    }
     let fs = zakuro_fs::RomFs::parse_level3(&data, 0)?;
+    let check = |path: &str, base: &[u8]| -> Result<()> {
+        let err = || format!("Mod conflicts with Classic preview at {path}");
+        let entry = fs.lookup(path).map_err(|_| err())?;
+        let mut bytes = vec![0; base.len()];
+        if entry.data_size != bytes.len() as u64
+            || layer.read(source, fs.file_data_offset(&entry), &mut bytes) != base.len()
+            || bytes != base
+        {
+            return Err(err().into());
+        }
+        Ok(())
+    };
+    for (path, &(offset, len)) in &donor.files {
+        let expected = donor
+            .image
+            .data()
+            .get(usize::try_from(offset)?..)
+            .and_then(|bytes| bytes.get(..usize::try_from(len).ok()?))
+            .ok_or_else(|| format!("Invalid Classic data range at {path}"))?;
+        check(path, expected)?;
+    }
     for path in [
         ENCOUNTERS,
+        "Enemy/SK/sk_ASURA.bin",
+        "Enemy/SK/sk_UROBOROS1.bin",
+        "Battle/Event/BtlEvent25.bf",
+        "Battle/Event/BtlEvent26.bf",
         "Camp/Unite/InheritTable.tbb",
         "Battle/Event/BtlEvent06.bf",
         "Enemy/AI/ai_ORIAS.bf",
@@ -316,19 +367,7 @@ pub fn verify_mount(system: &zakuro_core::System) -> Result<()> {
     .into_iter()
     .chain(story::DEPENDENCIES.iter().copied())
     {
-        let base = super::romfs(title, path)?;
-        let err = || format!("Mod conflicts with Classic preview at {path}");
-        let entry = fs.lookup(path).map_err(|_| err())?;
-        let mut bytes = vec![0; base.len()];
-        if entry.data_size != bytes.len() as u64
-            || layer.read(source, fs.file_data_offset(&entry), &mut bytes) != base.len()
-            || bytes != base
-        {
-            return Err(err().into());
-        }
-    }
-    if system.cheats.iter().any(|c| c.enabled) {
-        log::warn!("Enabled cheats can alter Classic preview rules and progression");
+        check(path, super::romfs(title, path)?)?;
     }
     Ok(())
 }
@@ -336,6 +375,51 @@ pub fn verify_mount(system: &zakuro_core::System) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires the player's BMTE and AJ9E cartridges"]
+    fn mounted_script_and_external_skill_list_are_checked() -> Result<()> {
+        let ds = Cartridge::open(Path::new(
+            &std::env::var_os("DEMONICA_TEST_DS").ok_or("Missing DEMONICA_TEST_DS")?,
+        ))?;
+        let path = std::env::var_os("DEMONICA_TEST_REDUX").ok_or("Missing DEMONICA_TEST_REDUX")?;
+        let dir = tempfile::tempdir()?;
+        let donor = mount(&ds, Path::new(&path), dir.path())?;
+        let mut game = Title::load(&path)?;
+        let layer = |game: &Title| -> Result<_> {
+            Ok(zakuro_fs::layered::Layered::with_donor(
+                game.romfs.as_ref().ok_or("Missing RomFS")?,
+                game.image().data(),
+                dir.path(),
+                Some(&donor),
+            )?
+            .map(Arc::new))
+        };
+        game.layered = layer(&game)?;
+        verify_layer(&game, &donor)?;
+        // Read the mounted AI through the actual filesystem and compare
+        // against a donor with one wrong script reference.
+        let mut wrong = Donor {
+            image: donor.image.clone(),
+            files: donor.files.clone(),
+        };
+        wrong.files.get_mut("Enemy/AI/ai_UROBOROS1.bf").unwrap().0 += 1;
+        assert!(verify_layer(&game, &wrong)
+            .unwrap_err()
+            .to_string()
+            .contains("ai_UROBOROS1.bf"));
+        wrong.files.get_mut("Enemy/AI/ai_UROBOROS1.bf").unwrap().0 = u64::MAX;
+        assert!(verify_layer(&game, &wrong).is_err());
+        let list = dir.path().join("romfs/Enemy/SK/sk_UROBOROS1.bin");
+        std::fs::create_dir_all(list.parent().unwrap())?;
+        std::fs::write(list, [0u8; 20])?;
+        game.layered = layer(&game)?;
+        assert!(verify_layer(&game, &donor)
+            .unwrap_err()
+            .to_string()
+            .contains("sk_UROBOROS1.bin"));
+        Ok(())
+    }
 
     #[test]
     #[ignore = "requires the player's BMTE and AJ9E cartridges"]
@@ -395,6 +479,15 @@ mod tests {
             format!("{:x}", Sha256::digest(&enemies)),
             "67e428cb68e230b09604f985062a01f5d515804600b0917e641220afdb0d757a"
         );
+        let scripts = ai::translate(&ds, &game, &skills)?;
+        assert_eq!(scripts.len(), 10);
+        for (path, bytes) in &scripts {
+            assert_eq!(bytes, ds.file(&format!("Data/{path}"))?);
+            assert_ne!(bytes, super::super::romfs(&game, path)?);
+        }
+        let mut wrong_spell = skills.clone();
+        wrong_spell[start + (130 - 1) * 76 + 32] ^= 1;
+        assert!(ai::translate(&ds, &game, &wrong_spell).is_err());
         let mut changed = skills.clone();
         let i = records(&changed, 1, 44, 150 * 44)? + (396 - 351) * 44 + 32;
         changed[i] ^= 1;
