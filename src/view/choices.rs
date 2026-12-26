@@ -217,10 +217,10 @@ impl Layout {
         } else if slot {
             self.page = "file-confirm";
             if header {
-                self.add(true, [3., 14., 298., 14.], 51., 49., 1.);
-                self.parts.last_mut().unwrap().active = false;
+                self.file_header(14.);
             }
-            (112., 107., scale)
+            let (x, cy) = Self::file_choice(w as f32 * scale);
+            (x, cy, scale)
         } else if hud.skill_panel {
             (257., 183., (135. / w as f32).min(0.78))
         } else if dense {

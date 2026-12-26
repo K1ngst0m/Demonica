@@ -318,6 +318,16 @@ impl Layout {
         let k = (80. / h).min(0.68);
         self.add(true, [0., 0., 320., h], 400. - 320. * k, 0., k);
     }
+    // The two header bands below the money contain the mission and
+    // client. Use the divider beside the moon for the slot and time.
+    pub(super) fn file_header(&mut self, y: f32) {
+        self.badge([3., y, 298., 14.], 96., 16., 1.);
+    }
+    pub(super) fn file_choice(width: f32) -> (f32, f32) {
+        // Place Yes/No beside the sender and above the letter body.
+        // Keep the right-hand scroll thumb clear.
+        (380. - width, 96.)
+    }
     fn files(&mut self) {
         self.page = "files";
         // The file browser owns the foreground, including the scrollbar.
@@ -756,13 +766,21 @@ impl PageFlow {
             if let Some((source, y, last)) = self.file.as_mut() {
                 *last = frame;
                 if let Some(layer) = &mut plan.painted {
-                    plan.page = "file-confirm";
+                    if plan.page != "file-confirm" {
+                        // A centred field slot initially looks like a
+                        // generic choice. Move its hit area with its pixels.
+                        if let Some(p) = plan.parts.iter_mut().find(|p| p.lower && p.active) {
+                            let (x, cy) = Layout::file_choice(p.dest[2]);
+                            p.dest[0] = x;
+                            p.dest[1] = cy - p.dest[3] * 0.5;
+                        }
+                        plan.page = "file-confirm";
+                    }
                     let line = 4 * source.1 as usize * (source.2 as usize / 240);
                     let data = Arc::make_mut(&mut layer.0);
                     data[..line * 14].copy_from_slice(&source.0[*y * line..(*y + 14) * line]);
                     plan.parts.retain(|p| !p.lower || p.source[1] != 14.);
-                    plan.add(true, [3., 0., 298., 14.], 51., 49., 1.);
-                    plan.parts.last_mut().unwrap().active = false;
+                    plan.file_header(0.);
                 }
             }
         } else if plan.page != "scene"
@@ -1023,7 +1041,12 @@ mod tests {
                 focus: 103,
                 last: 103,
             });
-            modal.painted = Some(bottom.clone());
+            modal.add(true, [0., 64., 144., 58.], 6., 93., 1.);
+            let mut layer = bottom.clone();
+            for y in [83, 103] {
+                Arc::make_mut(&mut layer.0)[(y * 320 + 64) * 4 + 3] = 255;
+            }
+            modal.painted = Some(layer);
             flow.advance(&mut modal, &bottom, tick, hud);
             assert_eq!(modal.page == "file-confirm", visible);
             assert_eq!(
@@ -1031,6 +1054,13 @@ mod tests {
                 visible
             );
             assert_eq!(modal.touch(152., 55.), None);
+            assert_eq!(modal.touch(205., 23.), None);
+            if visible {
+                assert_eq!(modal.touch(70., 112.), None);
+                assert_eq!(modal.touch(300., 86.), Some((64, 83)));
+                assert_eq!(modal.touch(300., 106.), Some((64, 103)));
+                assert_eq!(modal.parts.last().unwrap().dest, [96., 16., 298., 14.]);
+            }
         }
     }
 }
