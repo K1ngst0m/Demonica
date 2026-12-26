@@ -62,6 +62,11 @@ impl Language {
 // Shared actions, texture categories and file selection come from Mido.
 #[rustfmt::skip]
 pub(super) const LOCAL: &[(&str, &str, &str)] = &[
+    ("Game text", "ゲーム内テキスト", "游戏文本"),
+    ("Original English", "原作の英語", "原版英文"),
+    ("Auto follows the first enabled translation in the load order.", "自動では読み込み順で最初の有効な翻訳を使います。", "自动模式按加载顺序使用第一个已启用的翻译语言。"),
+    ("Choose a translation or the original English text. Apply to restart.", "翻訳または原作の英語を選び、適用して再起動してください。", "选择译文或原版英文，应用并重启后生效。"),
+    ("Game text changed on disk. Reopen the game first.", "ゲーム内テキストの設定が変更されました。ゲームを開き直してください。", "游戏文本设置已在外部更改，请重新启动游戏。"),
     ("Install translation and file mods, change load order or remove packages.", "翻訳やファイル MOD を追加、並べ替え、削除します。", "安装翻译和文件模组、调整加载顺序或卸载。"),
     ("Launch normally to manage file mods.", "通常起動時に MOD を管理できます。", "请在正常启动时管理模组。"),
     ("Apply or discard pending mod edits before importing textures.", "テクスチャの読み込み前に MOD の変更を適用または破棄してください。", "请先应用或放弃待处理的模组修改，再导入贴图。"),

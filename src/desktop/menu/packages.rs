@@ -14,6 +14,10 @@ pub(super) struct Manager {
     list: Selection,
     picker: Option<mpsc::Receiver<Pick>>,
     confirm: bool,
+    languages: Vec<String>,
+    active_text: String,
+    choosing_text: bool,
+    pending_text: Option<String>,
 }
 pub(super) enum Step {
     Stay,
@@ -28,13 +32,36 @@ impl Manager {
             list: active.selection.clone(),
             picker: None,
             confirm: false,
+            languages: active.languages.clone(),
+            active_text: active.locale.clone().unwrap_or_else(|| "original".into()),
+            choosing_text: false,
+            pending_text: None,
+        }
+    }
+    fn show_text(&self) -> bool {
+        self.list.in_list()
+            && (!self.languages.is_empty()
+                || (self.options.text_locale != "auto" && self.list.editable()))
+    }
+    fn choices(&self) -> impl Iterator<Item = &str> {
+        ["auto", "original"]
+            .into_iter()
+            .chain(self.languages.iter().map(String::as_str))
+    }
+    fn text_label(lang: &Language, code: &str) -> String {
+        match code {
+            "auto" => lang.text(i18n::AUTO),
+            "original" => lang.text("Original English"),
+            _ => lang.text(&i18n::language(code)),
         }
     }
     pub fn summary(&self) -> String {
         self.list.summary()
     }
     pub fn title(&self) -> &'static str {
-        if self.confirm {
+        if self.choosing_text {
+            "Game text"
+        } else if self.confirm {
             i18n::APPLY_AND_RESTART
         } else {
             self.list.title()
@@ -47,15 +74,64 @@ impl Manager {
                 .map(|s| Line::Setting(lang.text(s), String::new(), false))
                 .collect();
         }
-        self.list
+        if self.choosing_text {
+            return self
+                .choices()
+                .map(|code| {
+                    let pending = self.pending_text.as_deref() == Some(code);
+                    let state = if pending {
+                        lang.text(i18n::PENDING)
+                    } else if code == self.options.text_locale {
+                        lang.text(i18n::MOD_NOW)
+                    } else {
+                        String::new()
+                    };
+                    Line::Setting(Self::text_label(lang, code), state, pending)
+                })
+                .collect();
+        }
+        let mut rows: Vec<_> = self
+            .list
             .rows()
             .into_iter()
             .map(|(k, v)| Line::Setting(lang.path(&k), lang.text(&v), false))
-            .collect()
+            .collect();
+        if self.show_text() {
+            if self.pending_text.is_some() {
+                rows[0] = Line::Setting(
+                    lang.text(i18n::APPLY_AND_RESTART),
+                    lang.text(i18n::PENDING),
+                    true,
+                );
+            }
+            rows.push(Line::Setting(
+                lang.text("Game text"),
+                Self::text_label(
+                    lang,
+                    self.pending_text.as_ref().unwrap_or(&self.active_text),
+                ),
+                self.pending_text.is_some(),
+            ));
+        }
+        rows
     }
     pub fn hint(&self, row: usize, lang: &Language) -> String {
         if self.confirm {
             return lang.text(i18n::UNSAVED_PROGRESS_WILL_BE_LOST);
+        }
+        if self.choosing_text {
+            return lang.text("Auto follows the first enabled translation in the load order.");
+        }
+        if self.show_text() && row == self.list.rows().len() {
+            return lang
+                .text("Choose a translation or the original English text. Apply to restart.");
+        }
+        if self.list.in_list() && self.pending_text.is_some() {
+            return format!(
+                "{}   {}",
+                lang.text(i18n::MOD_NOW),
+                Self::text_label(lang, &self.active_text)
+            );
         }
         if let Some((id, v)) = self.list.review() {
             return format!(
@@ -102,6 +178,7 @@ impl Manager {
     }
     pub fn accepts_drop(&self) -> bool {
         !self.confirm
+            && !self.choosing_text
             && self.picker.is_none()
             && (self.list.in_list()
                 || matches!(self.list.title(), i18n::MOD_MANAGE | i18n::MOD_BROWSE))
@@ -110,7 +187,7 @@ impl Manager {
         self.list.import_file(root, path).map(drop)
     }
     fn textures(&self, path: PathBuf) -> Result<Step> {
-        if self.list.changed() {
+        if self.list.changed() || self.pending_text.is_some() {
             return Err("Apply or discard pending mod edits before importing textures.".into());
         }
         Ok(Step::Textures(path))
@@ -159,10 +236,55 @@ impl Manager {
                 *row = 0;
                 self.confirm = false;
                 if apply {
-                    self.list.apply(&self.options)?.finish()?;
+                    if let Some(code) = &self.pending_text {
+                        let mut next = self.options.clone();
+                        next.text_locale = code.clone();
+                        let mut batch = self.list.apply(&next)?;
+                        crate::settings::stage_text_locale(
+                            root,
+                            &self.options.text_locale,
+                            code,
+                            &mut batch,
+                        )?;
+                        batch.finish()?;
+                    } else {
+                        self.list.apply(&self.options)?.finish()?;
+                    }
                     return Ok(Step::Restart);
                 }
             }
+            return Ok(Step::Stay);
+        }
+        if self.choosing_text {
+            if back {
+                self.choosing_text = false;
+                *row = self.list.rows().len();
+            } else if accept {
+                let code = self
+                    .choices()
+                    .nth(*row)
+                    .ok_or("Invalid language")?
+                    .to_owned();
+                self.pending_text = (code != self.options.text_locale).then_some(code);
+                self.choosing_text = false;
+                *row = 0;
+            }
+            return Ok(Step::Stay);
+        }
+        if self.show_text() && accept && *row == self.list.rows().len() {
+            self.choosing_text = true;
+            let selected = self
+                .pending_text
+                .as_ref()
+                .unwrap_or(&self.options.text_locale);
+            *row = self
+                .choices()
+                .position(|code| code == selected)
+                .unwrap_or(1);
+            return Ok(Step::Stay);
+        }
+        if self.list.in_list() && accept && *row == 0 && self.pending_text.is_some() {
+            self.confirm = true;
             return Ok(Step::Stay);
         }
         match self.list.command(root, *row, back, accept)? {
@@ -183,6 +305,8 @@ impl Manager {
     }
     pub fn reset(&mut self) {
         self.list.reset();
+        self.choosing_text = false;
+        self.pending_text = None;
         self.picker = None;
         self.confirm = false;
     }
@@ -210,6 +334,76 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    #[test]
+    #[ignore = "requires the US Redux image"]
+    fn language_packs_share_a_bank_and_only_the_selected_one_loads() -> Result<()> {
+        use mido::mods::transaction::Batch;
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let rom = PathBuf::from(std::env::var_os("DEMONICA_TEST_REDUX").ok_or("Missing Redux")?);
+        let opts = crate::Options {
+            data: Some(root.into()),
+            ..Default::default()
+        };
+        let options = || Options::new(&opts, &rom, root, None);
+        let bank = "SaveLoad/SaveLoadMess.mbm";
+        let title = zakuro_fs::Title::load(&rom)?;
+        let original = mido::mods::original(&title, bank)?;
+        let install = |id: &str, version: u8, body: &[u8]| -> Result<()> {
+            let path = root.join(format!("{id}.zip"));
+            let mut zip = zip::ZipWriter::new(File::create(&path)?);
+            let spec = zip::write::SimpleFileOptions::default();
+            zip.start_file("mod.toml", spec)?;
+            writeln!(zip, "api=1\nid={id:?}\nversion=\"{version}\"\ncode_sha256={:?}\n[language]\nlocale={id:?}\ndirectory=\"romfs\"", crate::redux::CODE)?;
+            zip.start_file(format!("romfs/{bank}"), spec)?;
+            zip.write_all(body)?;
+            zip.finish()?;
+            let mut batch = Batch::new(root);
+            options()?.install(&path, &mut batch)?;
+            batch.finish()?;
+            Ok(())
+        };
+        install("es", 1, original)?;
+        install("fr", 1, original)?;
+        let active = Active::load(options()?, false)?;
+        assert_eq!(active.languages, ["es", "fr"]);
+        assert_eq!(active.locale.as_deref(), Some("es"));
+        let mut manager = Manager::new(&active);
+        let mut row = manager.list.rows().len();
+        manager.command(&mut row, root, false, true)?;
+        assert_eq!(manager.title(), "Game text");
+        assert_eq!(manager.choices().nth(3), Some("fr"));
+        manager.command(&mut 3, root, false, true)?;
+        manager.command(&mut 0, root, false, true)?;
+        assert_eq!(options()?.text_locale, "auto");
+        assert!(matches!(
+            manager.command(&mut 1, root, false, true)?,
+            Step::Restart
+        ));
+        let catalog = root.join("mods/installed.toml");
+        let good = std::fs::read(&catalog)?;
+        assert!(install("es", 2, &original[..32]).is_err());
+        assert_eq!(std::fs::read(&catalog)?, good);
+        let active = Active::load(options()?, false)?;
+        assert_eq!(active.locale.as_deref(), Some("fr"));
+        let mut manager = Manager::new(&active);
+        manager.command(&mut 1, root, false, true)?; // Disable Spanish.
+        let mut row = manager.list.rows().len();
+        manager.command(&mut row, root, false, true)?;
+        manager.command(&mut 2, root, false, true)?; // Choose Spanish anyway.
+        manager.command(&mut 0, root, false, true)?;
+        assert!(manager.command(&mut 1, root, false, true).is_err());
+        let unchanged = Active::load(options()?, false)?;
+        assert_eq!(unchanged.locale.as_deref(), Some("fr"));
+        assert_eq!(unchanged.languages, ["es", "fr"]);
+        let mut off = options()?;
+        off.text_locale = "original".into();
+        let active = Active::load(off, false)?;
+        assert!(active.locale.is_none() && active.donor.is_none());
+        assert_eq!(active.languages, ["es", "fr"]);
+        Ok(())
     }
 
     #[test]

@@ -70,12 +70,14 @@ pub struct Options {
     game: PathBuf,
     campaign: PathBuf,
     classic: Option<Arc<Donor>>,
+    pub text_locale: String,
 }
 pub struct Active {
     pub options: Options,
     pub selection: Selection,
     pub donor: Option<Arc<Donor>>,
     pub locale: Option<String>,
+    pub languages: Vec<String>,
 }
 
 impl Options {
@@ -85,8 +87,11 @@ impl Options {
         campaign: &Path,
         classic: Option<Arc<Donor>>,
     ) -> Result<Self> {
+        let data = o.preferences_dir()?;
+        let text_locale = crate::settings::text_locale(&crate::settings::read(&data)?).to_owned();
         Ok(Self {
-            data: o.preferences_dir()?,
+            data,
+            text_locale,
             profile: None,
             safe_mode: o.safe_mode,
             game: game.into(),
@@ -101,8 +106,8 @@ impl Options {
 
 impl Active {
     pub fn load(o: Options, recover: bool) -> Result<Self> {
-        let loaded =
-            install::Catalog::read(&o.data).and_then(|catalog| Self::build(&o, &catalog, None));
+        let loaded = install::Catalog::read(&o.data)
+            .and_then(|catalog| Self::build(&o, &catalog, None, &BTreeSet::new()));
         match loaded {
             Ok(active) => {
                 for (id, v) in active.selection.loaded_versions() {
@@ -122,6 +127,7 @@ impl Active {
                     options: o,
                     selection,
                     locale: None,
+                    languages: vec![],
                 })
             }
             Err(e) => Err(e),
@@ -132,19 +138,29 @@ impl Active {
         catalog: &install::Catalog,
         selection: Option<&Selection>,
     ) -> Result<()> {
-        Self::build(o, catalog, selection).map(drop).map_err(|e| {
-            if let (Some(_), Some(c)) = (selection, e.downcast_ref::<Conflict>()) {
-                c.notice().into()
-            } else {
-                e
-            }
-        })
+        let current = install::Catalog::read(&o.data)?;
+        let changed = catalog
+            .packages
+            .iter()
+            .filter(|p| !current.packages.contains(p))
+            .map(|p| p.id.as_str())
+            .collect();
+        Self::build(o, catalog, selection, &changed)
+            .map(drop)
+            .map_err(|e| {
+                if let (Some(_), Some(c)) = (selection, e.downcast_ref::<Conflict>()) {
+                    c.notice().into()
+                } else {
+                    e
+                }
+            })
     }
 
     fn build(
         o: &Options,
         catalog: &install::Catalog,
         proposed: Option<&Selection>,
+        changed: &BTreeSet<&str>,
     ) -> Result<Self> {
         let source = o.data.join("profile.toml");
         let mut plan: Profile = match fs::read_to_string(&source) {
@@ -171,12 +187,23 @@ impl Active {
         proposed.unwrap_or(&selection).filter(&mut plan);
         let mut active = BTreeSet::new();
         let mut locale = None;
+        let mut languages = Vec::new();
         let mut donor = o.classic.clone();
-        if !plan.packages.is_empty() {
+        if !plan.packages.is_empty() || !changed.is_empty() {
             let mut t = Title::load(&o.game)?;
             let mut files = Files::default();
             let mut excluded = BTreeMap::new();
-            for id in &plan.packages {
+            // Check a new or updated package even when it will stay off.
+            // Never read disabled, unchanged files on a recovery launch.
+            let inactive = changed
+                .iter()
+                .filter(|id| !plan.packages.iter().any(|p| p == **id));
+            let queue = plan
+                .packages
+                .iter()
+                .map(|id| (id.as_str(), true))
+                .chain(inactive.map(|id| (*id, false)));
+            for (id, enabled) in queue {
                 let (parent, dir) = match catalog.directory(&o.data, id) {
                     Some(path) => (o.data.join("mods/packages"), path),
                     None => (o.data.clone(), o.data.join(id)),
@@ -190,15 +217,49 @@ impl Active {
                 let data = local(&dir, "mod.toml")?;
                 let m: Manifest = toml::from_str(std::str::from_utf8(&data)?)?;
                 install::check_manifest(&m)?;
-                if m.id != *id
+                if m.id != id
                     || catalog
                         .packages
                         .iter()
-                        .any(|p| p.id == *id && p.version != m.version)
+                        .any(|p| p.id == id && p.version != m.version)
                 {
                     return Err(format!("Check the installed manifest for {id}").into());
                 }
                 selection.version(id, &m.version);
+                // Match Mido's language filter before dependency and file claims.
+                // Auto keeps existing single-translation profiles working and
+                // follows load order if the player installs another language.
+                let mut mount = enabled;
+                if let Some(spec) = &m.language {
+                    let code = &spec.locale;
+                    if matches!(code.as_str(), "" | "auto" | "original")
+                        || code.len() > 32
+                        || !code
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                    {
+                        return Err(format!("Invalid language in {id}").into());
+                    }
+                    if enabled {
+                        if !languages.contains(code) {
+                            languages.push(code.clone());
+                        }
+                        mount = if o.text_locale == "auto" {
+                            code == &languages[0]
+                        } else {
+                            code == &o.text_locale
+                        };
+                        if mount {
+                            locale = Some(code.clone());
+                        }
+                    }
+                }
+                if !mount {
+                    if changed.contains(id) {
+                        Files::default().add(&t, &dir, &m)?;
+                    }
+                    continue;
+                }
                 for dep in &m.requires {
                     if !active.contains(dep) {
                         return Err(Conflict::dependency(
@@ -211,47 +272,45 @@ impl Active {
                     }
                 }
                 if let Some(prev) = excluded.get(id) {
-                    return Err(Conflict::Excludes(String::clone(prev), id.clone()).into());
+                    return Err(Conflict::Excludes(String::clone(prev), id.to_owned()).into());
                 }
                 for other in &m.conflicts {
                     if active.contains(other) {
-                        return Err(Conflict::Excludes(other.clone(), id.clone()).into());
+                        return Err(Conflict::Excludes(other.clone(), id.to_owned()).into());
                     }
-                    excluded.insert(other.clone(), id.clone());
-                }
-                if let Some(l) = &m.language {
-                    if l.locale.is_empty()
-                        || l.locale.len() > 32
-                        || !l
-                            .locale
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-                    {
-                        return Err(format!("Invalid language in {id}").into());
-                    }
-                    if locale.as_ref().is_some_and(|old| old != &l.locale) {
-                        return Err("Enable one game language at a time.".into());
-                    }
-                    locale = Some(l.locale.clone());
+                    excluded.insert(other.clone(), id.to_owned());
                 }
                 files.add(&t, &dir, &m)?;
-                active.insert(id.clone());
+                active.insert(id.to_owned());
             }
-            let overlay = files.mount(o)?;
-            // Stage against the actual campaign, including loose LayeredFS
-            // files. Let the same engine code reject ambiguous replacements.
-            let root = zakuro_core::mods::dir(&o.campaign, TITLE);
-            t.layered = Layered::with_donor(
-                t.romfs.as_ref().ok_or("Missing RomFS")?,
-                t.image().data(),
-                &root,
-                Some(&overlay),
-            )?
-            .map(Arc::new);
-            if let Some(ds) = &o.classic {
-                ds::rules::verify_layer(&t, ds)?
+            // A profile containing only translations can legitimately mount
+            // nothing. Keep the original cartridge or Classic layer in that case.
+            if !active.is_empty() {
+                let overlay = files.mount(o)?;
+                // Stage against the actual campaign, including loose LayeredFS
+                // files. Let the same engine code reject ambiguous replacements.
+                let root = zakuro_core::mods::dir(&o.campaign, TITLE);
+                t.layered = Layered::with_donor(
+                    t.romfs.as_ref().ok_or("Missing RomFS")?,
+                    t.image().data(),
+                    &root,
+                    Some(&overlay),
+                )?
+                .map(Arc::new);
+                if let Some(ds) = &o.classic {
+                    ds::rules::verify_layer(&t, ds)?
+                }
+                donor = Some(Arc::new(overlay));
             }
-            donor = Some(Arc::new(overlay));
+        }
+        // Disabling the current translation can fall back to English. Reject a
+        // new explicit selection if this same edit also removes its last pack.
+        if proposed.is_some()
+            && locale.is_none()
+            && !matches!(o.text_locale.as_str(), "auto" | "original")
+            && crate::settings::text_locale(&crate::settings::read(&o.data)?) != o.text_locale
+        {
+            return Err(mido::i18n::PACKAGE_REQUIRED.into());
         }
         selection.set_loaded(&active);
         Ok(Self {
@@ -259,6 +318,7 @@ impl Active {
             selection,
             donor,
             locale,
+            languages,
         })
     }
 }
@@ -314,7 +374,7 @@ impl Files {
             claim(&mut self.owners, format!("romfs/{key}"), m)?;
             let bytes = local(dir, path)?;
             if key.ends_with(".mbm") && base.starts_with(b"TBB1") {
-                mbm::validate(base, &bytes)?
+                mbm::validate(base, &bytes).map_err(|e| format!("{} / {target} ({e})", m.id))?
             } else if translated.contains_key(target) {
                 language::validate(target, base, &bytes)?
             }

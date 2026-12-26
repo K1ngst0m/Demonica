@@ -135,7 +135,7 @@
       "id": "menu_language",
       "label": "Menu language",
       "group": "Game",
-      "help": "Language of System Config and texture pack management. Game text stays in English.",
+      "help": "Changes the settings menus. For installed translations, choose Startup → Manage mods, then Game text.",
       "choices": [
         {"label": "English", "set": {"menu_language": "\"en\""}},
         {"label": "日本語", "set": {"menu_language": "\"ja\""}},

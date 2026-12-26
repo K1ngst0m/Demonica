@@ -129,6 +129,28 @@ mod tests {
     use crate::ds::art::Art;
 
     #[test]
+    fn text_selection_rolls_back_and_respects_launcher_edits() -> Result<()> {
+        use mido::mods::transaction::Batch;
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let file = root.join("settings.toml");
+        let initial = "# keep\ncustom = 42\n";
+        fs::write(&file, initial)?;
+        {
+            let mut batch = Batch::new(root);
+            stage_text_locale(root, "auto", "es", &mut batch)?;
+        }
+        assert_eq!(fs::read_to_string(&file)?, initial);
+        let mut batch = Batch::new(root);
+        stage_text_locale(root, "auto", "fr", &mut batch)?;
+        batch.finish()?;
+        assert!(fs::read_to_string(&file)?.starts_with(initial));
+        assert!(stage_text_locale(root, "auto", "es", &mut Batch::new(root)).is_err());
+        assert_eq!(text_locale(&read(root)?), "fr");
+        Ok(())
+    }
+
+    #[test]
     fn english_font_is_optional_and_skipped_in_safe_mode() -> Result<()> {
         let mut o = Options::default();
         configure(&mut o, &[], &DocumentMut::new())?;
@@ -274,6 +296,32 @@ mod tests {
         assert!(o.menu_language.is_empty());
         Ok(())
     }
+}
+
+pub fn text_locale(prefs: &DocumentMut) -> &str {
+    prefs
+        .get("text_locale")
+        .and_then(|v| v.as_str())
+        .unwrap_or("auto")
+}
+
+/// Commit the language and the enabled mod list as one Mido transaction.
+pub fn stage_text_locale(
+    root: &Path,
+    old: &str,
+    new: &str,
+    batch: &mut mido::mods::transaction::Batch,
+) -> Result<()> {
+    use std::io::Write;
+    let mut prefs = read(root)?;
+    if text_locale(&prefs) != old {
+        return Err("Game text changed on disk. Reopen the game first.".into());
+    }
+    replace(&mut prefs, "text_locale", toml_edit::value(new));
+    let mut tmp = tempfile::NamedTempFile::new_in(root)?;
+    tmp.write_all(prefs.to_string().as_bytes())?;
+    tmp.as_file().sync_all()?;
+    batch.publish(&root.join("settings.toml"), tmp)
 }
 
 /// Change just the chosen field. Keep launcher edits, comments and unrelated

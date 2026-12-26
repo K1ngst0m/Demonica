@@ -52,6 +52,7 @@ Data lives in `%APPDATA%\demonica` on Windows, `$XDG_DATA_HOME/demonica` (usuall
 Drop a ZIP or texture folder onto the window, browse with a controller or install through Setup.
 
 - **Mod packages** handles file mods and translations. Try `examples/load-prompt.zip` or zip [this mod.toml](examples/load-prompt/mod.toml).
+- With translation packs enabled, choose **Mod packages → Game text** and apply to restart. **Auto** uses the first enabled language. **Original English** keeps the packs installed.
 - **Texture packs** manages Citra and Azahar packs across both campaigns. Press F7 to compare.
 
 In RecompLauncher, **Startup** applies on every Play. **Manage mods** (`--manage-mods`) opens the manager before gameplay. **Safe mode** (`--safe-mode`) skips installed mods, packs, loose overrides and HD text while keeping your campaign and saves. Choose **Play** to restore your setup.
