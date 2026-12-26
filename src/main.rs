@@ -151,8 +151,13 @@ fn run() -> Result<()> {
         let mut field = field::Field::default();
         let mut video = o.video.as_deref().map(capture::Capture::open).transpose()?;
         let hash_audio = o.trace || o.headless;
+        let mut metrics = mido::metrics::Trace::open(
+            &data,
+            desktop.is_some() && o.replay.is_some() && o.take_over.is_none(),
+        )?;
         for frame in scene.start + 1..=o.frames {
             startup.frame(frame);
+            let start = metrics.as_ref().map(|_| std::time::Instant::now());
             let priming = o.take_over.is_some_and(|first| frame < first);
             if Some(frame) == o.take_over {
                 replay = None;
@@ -182,6 +187,7 @@ fn run() -> Result<()> {
                 field.begin(&mut s.gpu, style)
             }
             let outcome = s.run_frame();
+            let times = start.map(|t| (t, std::time::Instant::now()));
             if !o.console {
                 field.finish(s.gpu.framebuffers[0].address_left())
             }
@@ -254,6 +260,9 @@ fn run() -> Result<()> {
                 if let Some(d) = desktop.as_mut().filter(|_| !priming) {
                     let path =
                         (dump && !o.console).then(|| cap.join(format!("screen-{frame}.png")));
+                    if let Some((start, _)) = times {
+                        d.playback.started = Some(start);
+                    }
                     d.audio(&samples)?;
                     d.draw(
                         &mut s,
@@ -263,9 +272,15 @@ fn run() -> Result<()> {
                         plan,
                         path.as_deref(),
                     )?;
+                    if let (Some(trace), Some((start, guest_end))) = (metrics.as_mut(), times) {
+                        d.measure(trace, frame, start, guest_end, s.shows_between(), dump)?;
+                    }
                 }
             }
             scene.finish_frame(&data, &mut s, frame)?;
+        }
+        if let Some(trace) = metrics {
+            trace.finish()?;
         }
         if let Some(v) = video {
             v.finish()?

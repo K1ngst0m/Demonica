@@ -31,7 +31,7 @@ pub struct Desktop {
     pub shared: Option<Arc<zakuro_gpu::SharedDevice>>,
     events: sdl3::EventPump,
     audio: Option<AudioStreamOwner>,
-    playback: Playback,
+    pub(super) playback: Playback,
     pad: Option<Gamepad>,
     pads: Option<sdl3::GamepadSubsystem>,
     deadline: Option<Instant>,
@@ -616,6 +616,40 @@ impl Desktop {
             } + pacing::STEP,
         );
         self.frames += 1;
+        Ok(())
+    }
+    pub fn measure(
+        &self,
+        trace: &mut mido::metrics::Trace,
+        frame: u64,
+        start: Instant,
+        guest_end: Instant,
+        between: bool,
+        dump: bool,
+    ) -> Result<()> {
+        use mido::metrics::{Scene, Tick};
+        let scene = match self.last.as_ref().map(|l| l.page).unwrap_or_default() {
+            "field" | "scan" | "map" | "legend" => Scene::Field,
+            "action" | "battle" | "target" | "negotiation" | "analysis" | "condition"
+            | "outcome" => Scene::Combat,
+            "fusion" | "fusion-list" => Scene::Fusion,
+            "message" | "choice" | "field-choice" | "field-message" => Scene::Dialogue,
+            "files" | "file-confirm" | "splash" | "difficulty" | "name" => Scene::Boot,
+            "scene" | "panorama" | "pair" | "touch" | "" => Scene::Other,
+            _ => Scene::Menu,
+        };
+        trace.record(
+            Tick {
+                frame,
+                scene,
+                between,
+                dump,
+                start,
+                guest_end,
+            },
+            &self.playback,
+            self.frames,
+        )?;
         Ok(())
     }
     pub fn summary(&self) {
