@@ -3,12 +3,20 @@ use super::{
     language::Language,
     Button, Event, Gamepad, Key, Line, Result,
 };
+use crate::{desktop::speed::Config, settings};
 use mido::i18n;
 use sdl3::{event::WindowEvent, gamepad::ButtonLabel, mouse::MouseButton};
 use std::path::Path;
+use toml_edit::value;
 
 pub(super) const TITLE: &str = i18n::IV_CONTROL_BINDINGS;
-pub(super) const ROWS: usize = bindings::COUNT + 1;
+const SPEED: usize = bindings::COUNT;
+const ACTIVATION: usize = SPEED + 1;
+const RESET: usize = ACTIVATION + 1;
+pub(super) const ROWS: usize = RESET + 1;
+pub(super) fn slider(row: usize) -> bool {
+    matches!(row, SPEED | ACTIVATION)
+}
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
@@ -58,7 +66,7 @@ fn button_name(pad: Option<&Gamepad>, b: Button) -> &'static str {
 }
 
 impl Controls {
-    pub fn rows(&self, lang: &Language, pad: Option<&Gamepad>) -> Vec<Line> {
+    pub fn rows(&self, lang: &Language, pad: Option<&Gamepad>, speed: Config) -> Vec<Line> {
         let mut rows = Vec::with_capacity(ROWS);
         for (i, key) in self.bindings.keys.iter().enumerate() {
             let action = lang.text(i18n::binding(bindings::label(i)));
@@ -82,6 +90,16 @@ impl Controls {
             rows.push(Line::Binding(label, key.into(), controller));
         }
         rows.push(Line::Setting(
+            lang.text(i18n::MULTIPLIER),
+            speed.rate.label().into(),
+            false,
+        ));
+        rows.push(Line::Setting(
+            lang.text(i18n::SPEED_MODE),
+            lang.text(speed.mode()),
+            false,
+        ));
+        rows.push(Line::Setting(
             lang.text(i18n::RESET_BINDINGS),
             String::new(),
             false,
@@ -95,11 +113,15 @@ impl Controls {
                 "Press a key. Esc or R3 cancels. Stick and trigger controls stay fixed."
             }
             Mode::Capture => "Press a key or a controller button. Esc or R3 cancels.",
-            Mode::Browse if row == bindings::COUNT => {
-                "Restore the default controls for both devices."
-            }
+            Mode::Browse if row == RESET => "Restore the default controls for both devices.",
             Mode::Browse if row == bindings::FAST => {
-                "Hold the key or push the right stick up for 2× speed. Release to resume."
+                "Change the shortcut. Pushing the right stick up also activates fast-forward."
+            }
+            Mode::Browse if row == SPEED => {
+                "Fast-forward speeds up gameplay and audio. Opening settings restores normal speed."
+            }
+            Mode::Browse if row == ACTIVATION => {
+                "Hold to speed up, or choose Toggle and press again to stop."
             }
             Mode::Browse if row >= self.bindings.buttons.len() => {
                 "Change the keyboard shortcut. Stick and trigger controls stay fixed."
@@ -109,8 +131,17 @@ impl Controls {
             }
         }
     }
-    pub fn select(&mut self, row: usize, root: &Path) -> Result<()> {
-        if row != bindings::COUNT {
+    pub fn edit(&mut self, row: usize, by: i32, speed: &mut Config, root: &Path) -> Result<()> {
+        if row == SPEED {
+            let next = speed.rate.step(if by == 0 { 1 } else { by });
+            settings::set(root, "speed_tenths", value(next as i64))?;
+            speed.rate = next;
+        } else if row == ACTIVATION {
+            settings::set(root, "speed_toggle", value(!speed.toggle))?;
+            speed.toggle = !speed.toggle;
+        } else if by != 0 {
+            return Ok(());
+        } else if row != RESET {
             self.mode = Mode::Capture;
         } else if self.mode == Mode::Reset {
             self.mode = Mode::Browse;

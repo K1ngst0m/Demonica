@@ -114,6 +114,7 @@ pub struct Menu {
     game: Campaign,
     art: Art,
     volume: u8,
+    speed: speed::Config,
     scale: u32,
     exp: u32,
     money: u32,
@@ -149,6 +150,7 @@ impl Menu {
             game: o.campaign,
             art: o.art,
             volume: o.volume,
+            speed: o.speed,
             scale: o.resolution,
             exp: o.boost.exp,
             money: o.boost.macca,
@@ -184,7 +186,7 @@ impl Menu {
             return rows;
         }
         if let Some(c) = &self.controls {
-            return c.rows(&self.lang, pad);
+            return c.rows(&self.lang, pad, self.speed);
         }
         if let Some(h) = &self.history {
             return h.rows(&self.lang);
@@ -248,7 +250,15 @@ impl Menu {
                     ),
                     Language => ("Menu language", self.lang.label().to_owned(), false),
                     Volume => ("Volume", format!("{}%", self.volume), false),
-                    Controls => (controls::TITLE, String::new(), false),
+                    Controls => (
+                        "Controls & fast-forward",
+                        format!(
+                            "{}   {}",
+                            self.speed.rate.label(),
+                            self.lang.text(self.speed.mode())
+                        ),
+                        false,
+                    ),
                     Mods => (
                         mido::i18n::IV_MOD_PACKAGES,
                         self.mods.as_ref().map_or_else(
@@ -326,7 +336,7 @@ impl Menu {
             Window => "Automatic uses fullscreen on Steam Deck or in Big Picture.",
             Language => "Only changes System Config. For game text, use a translation mod.",
             Volume => "Adjust game audio. The new volume takes effect when you resume.",
-            Controls => "Remap gameplay controls. System Config keeps its original controls.",
+            Controls => "Remap controls or scroll to Fast-forward to change speed and activation.",
             Mods => "Install translation and file mods, change load order or remove packages.",
             Packs => "Install, update or remove packs and choose which textures to use.",
             Card if crate::options::launcher().is_some() => {
@@ -485,9 +495,7 @@ impl Menu {
             return Ok(true);
         }
         if let Some(c) = &mut self.controls {
-            if by == 0 {
-                c.select(self.row, &self.root)?;
-            }
+            c.edit(self.row, by, &mut self.speed, &self.root)?;
             return Ok(false);
         }
         if let Some(h) = &mut self.history {
@@ -729,6 +737,7 @@ impl Desktop {
         if let Some(stream) = &self.audio {
             stream.pause()?;
             stream.clear()?;
+            pacing::set_frequency(stream, 1.)?;
         }
         self.playback.suspend();
         m.note.clear();
@@ -741,6 +750,7 @@ impl Desktop {
             m.art = art.current();
         }
         let result = self.settings_loop(m, o, s, art);
+        self.fast.config = m.speed;
         self.deadline = None;
         self.release_inputs();
         result
@@ -897,7 +907,12 @@ impl Desktop {
                         }
                     }
                     m.row = row;
-                    if m.editing_mods
+                    if m.controls.is_some() && controls::slider(row) {
+                        if x < 805. {
+                            continue;
+                        }
+                        Edit(if x < 962. { -1 } else { 1 })
+                    } else if m.editing_mods
                         || m.ending
                         || m.controls.is_some()
                         || m.browser.is_some()

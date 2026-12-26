@@ -146,6 +146,28 @@
       }
     },
     {
+      "id": "speed_tenths",
+      "label": "Fast-forward speed",
+      "group": "Controls",
+      "help": "Left Shift or right stick up speeds up gameplay and audio. Opening System Config restores normal speed.",
+      "choices": [
+        {"label": "1.5×", "set": {"speed_tenths": "15"}},
+        {"label": "2×", "set": {"speed_tenths": "20"}},
+        {"label": "3×", "set": {"speed_tenths": "30"}}
+      ],
+      "defaults": {"speed_tenths": "20"}
+    },
+    {
+      "id": "speed_toggle",
+      "label": "Fast-forward activation",
+      "group": "Controls",
+      "choices": [
+        {"label": "Hold", "set": {"speed_toggle": "false"}},
+        {"label": "Toggle", "set": {"speed_toggle": "true"}}
+      ],
+      "defaults": {"speed_toggle": "false"}
+    },
+    {
       "id": "exp",
       "label": "EXP",
       "group": "Battle rewards",
@@ -285,6 +307,8 @@
         "hd_font": "false",
         "window": "\"auto\"",
         "menu_language": "\"en\"",
+        "speed_tenths": "20",
+        "speed_toggle": "false",
         "volume": "100"
       }
     }

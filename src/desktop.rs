@@ -33,38 +33,8 @@ pub struct Layers<'a> {
     composed: Option<presenter::FrameTexture<'a>>,
 }
 
-// The guest always advances one tick per poll. At double speed, keep
-// both ticks of audio and page history, but submit one picture per pair.
-#[derive(Default)]
-struct FastForward {
-    active: bool,
-    stick: bool,
-    blocked: bool,
-    second: bool,
-}
-
-impl FastForward {
-    fn update(&mut self, live: bool, key: bool, up: f32) -> bool {
-        self.stick = up > if self.stick { 0.5 } else { 0.8 };
-        let held = key || self.stick;
-        // Returning from settings, a replay or another window requires a
-        // fresh press. A stick near the threshold must not toggle the rate.
-        self.blocked = held && (!live || self.blocked);
-        let active = held && !self.blocked;
-        let changed = active != self.active;
-        self.active = active;
-        if changed {
-            self.second = false;
-        }
-        changed
-    }
-
-    fn present(&mut self, required: bool) -> bool {
-        let draw = !self.second || required;
-        self.second = self.active && !self.second;
-        draw
-    }
-}
+pub(crate) mod speed;
+use speed::FastForward;
 
 pub struct Desktop {
     pub canvas: WindowCanvas,
@@ -158,7 +128,7 @@ impl Desktop {
             pad: None,
             pads: sdl.gamepad().ok(),
             deadline: None,
-            fast: FastForward::default(),
+            fast: FastForward::new(o.speed),
             focus: focus::Focus::default(),
             settings: false,
             dropped: None,
@@ -232,6 +202,7 @@ impl Desktop {
     }
     pub fn poll(&mut self, live: bool) -> Result<Option<InputState>> {
         let mut reconnect = false;
+        let mut disconnected = false;
         let mut click = None;
         let mut lost_focus = false;
         let mut back = false;
@@ -304,7 +275,14 @@ impl Desktop {
                     ..
                 } => pressed.push(key),
                 Event::GamepadButtonDown { button, .. } => buttons.push(button),
-                Event::GamepadAdded { .. } | Event::GamepadRemoved { .. } => reconnect = true,
+                Event::GamepadAdded { .. } => reconnect = true,
+                Event::GamepadRemoved { which, .. } => {
+                    disconnected |= self
+                        .pad
+                        .as_ref()
+                        .is_some_and(|p| !p.connected() || p.id().ok() == Some(which));
+                    reconnect = true;
+                }
                 Event::MouseWheel {
                     integer_y,
                     mouse_x,
@@ -348,18 +326,24 @@ impl Desktop {
             self.dropped.is_some() || (!self.rearm && lt && buttons.contains(&Button::Start));
         if self.fast.update(
             live && !self.settings
+                && !disconnected
                 && !self.rearm
                 && !lost_focus
                 && self.canvas.window().has_input_focus(),
-            keys.is_scancode_pressed(self.bindings.keys[bindings::FAST]),
+            held(self.bindings.keys[bindings::FAST]),
             -axis(Axis::RightY),
         ) {
             // Keep queued audio through a rate change. Clearing it here
             // would drop the end of the last spoken line on every press.
-            self.deadline = None;
+            if self.fast.ratio() > 1. {
+                self.deadline = None;
+            }
             self.playback.reset_clock();
             if let Some(stream) = &self.audio {
-                pacing::set_frequency(stream, if self.fast.active { 2. } else { 1. })?;
+                pacing::set_frequency(
+                    stream,
+                    self.fast.audio_rate(stream, self.playback.target())?,
+                )?;
             }
         }
         if self.rearm {
@@ -778,7 +762,7 @@ impl Desktop {
     }
     pub fn audio(&mut self, samples: &[[i16; 2]]) -> Result<()> {
         if let Some(stream) = &self.audio {
-            let speed = if self.fast.active { 2. } else { 1. };
+            let speed = self.fast.audio_rate(stream, self.playback.target())?;
             self.playback.push_audio(stream, samples, speed, 0, false)?;
         }
         Ok(())
@@ -997,39 +981,4 @@ fn upload<'a>(
         .unwrap()
         .update(None, rgba, *w as usize * 4)?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::FastForward;
-
-    #[test]
-    fn fast_forward_keeps_capture_ticks_and_releases_at_normal_speed() {
-        let mut f = FastForward::default();
-        assert!(f.update(true, true, 0.));
-        assert!(f.present(false));
-        assert!(!f.present(false));
-        assert!(f.present(false));
-        assert!(f.present(true));
-        assert!(f.present(false));
-        assert!(f.update(true, false, 0.));
-        assert!(f.present(false));
-        assert!(f.present(false));
-    }
-
-    #[test]
-    fn held_speed_controls_must_rearm_after_a_break() {
-        let mut f = FastForward::default();
-        assert!(!f.update(true, false, 0.7));
-        assert!(f.update(true, false, 0.85));
-        assert!(!f.update(true, false, 0.65));
-        assert!(f.update(false, false, 0.95));
-        assert!(!f.update(true, true, 0.95));
-        assert!(!f.update(true, true, 0.));
-        assert!(!f.active);
-        assert!(!f.update(true, false, 0.));
-        assert!(f.update(true, true, 0.));
-        assert!(f.update(true, false, 0.6));
-        assert!(!f.active);
-    }
 }

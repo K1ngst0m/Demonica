@@ -48,6 +48,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
 pub struct Options {
     pub saves: Option<crate::backups::Command>,
     pub boost: crate::boost::Boost,
+    pub speed: crate::desktop::speed::Config,
     pub campaign: Campaign,
     pub campaign_explicit: bool,
     pub art: Art,

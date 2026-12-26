@@ -30,12 +30,14 @@ For [Classic preview or DS artwork](CLASSIC.md), select an untrimmed US `.nds` i
 | Move · Confirm · Back | Arrows · Enter · Esc | Stick or D-pad · A · B |
 | System Config | F6 | LT + Start |
 | Peek at touch screen | Hold Tab | Hold LT |
-| Double speed | Hold Left Shift | Hold right stick up |
+| Fast-forward | Hold Left Shift | Hold right stick up |
 | Toggle map | M | RT |
 | Change floor | Q / E | LB / RB |
 | Sectors · Legend · Recenter | Backspace · Y · Enter | Select · Y · A |
 
 Pan with movement controls or drag. Scroll to change floors.
+
+Hold for 2× speed by default. In **Controls & fast-forward** or RecompLauncher, pick 1.5×, 2× or 3× and choose **Hold** or **Toggle**. Audio speeds up too. Opening settings restores normal speed.
 
 ### Settings and saves
 

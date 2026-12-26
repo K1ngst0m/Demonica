@@ -81,6 +81,7 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
     if o.prepare {
         return Ok(());
     }
+    o.speed = crate::desktop::speed::Config::read(prefs);
     if !explicit("--exp") {
         o.boost.exp = number("exp", 1, 1, 8)?;
     }

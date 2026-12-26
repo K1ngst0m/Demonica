@@ -218,7 +218,9 @@ impl Paint {
         for (i, line) in rows.iter().enumerate() {
             let y = Y + i * STEP;
             let active = i == selected;
-            let slider = title == "SYSTEM CONFIG" && super::ROWS[i].slider();
+            let slider = (title == "SYSTEM CONFIG" && super::ROWS[i].slider())
+                || (title == super::controls::TITLE
+                    && matches!(line, Line::Setting(_, v, _) if !v.is_empty()));
             if active {
                 for dy in 0usize..STEP - 1 {
                     let cut = 17usize.saturating_sub(dy);
@@ -329,7 +331,7 @@ mod tests {
                 bindings: Default::default(),
                 mode: Default::default(),
             };
-            for row in bindings.rows(&lang, None) {
+            for row in bindings.rows(&lang, None, Default::default()) {
                 let (a, b, c) = match row {
                     Line::Setting(a, b, _) => (a, b, ""),
                     Line::Binding(a, b, c) => (a, b, c),
@@ -339,6 +341,7 @@ mod tests {
                 }
             }
             let labels = LOCAL.iter().map(|t| t.0).chain([
+                mido::i18n::SPEED_TOGGLE,
                 "Resume",
                 "Volume",
                 "Fullscreen",
