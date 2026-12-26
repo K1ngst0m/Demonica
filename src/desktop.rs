@@ -150,6 +150,7 @@ impl Desktop {
         let mut reconnect = false;
         let mut click = None;
         let mut toggle = false;
+        let mut wheel = None;
         // Preserve a press and release that crossed the same presentation.
         let mut pressed = Vec::new();
         let mut buttons = Vec::new();
@@ -199,6 +200,14 @@ impl Desktop {
                 } => pressed.push(key),
                 Event::GamepadButtonDown { button, .. } => buttons.push(button),
                 Event::GamepadAdded { .. } | Event::GamepadRemoved { .. } => reconnect = true,
+                Event::MouseWheel {
+                    integer_y,
+                    mouse_x,
+                    mouse_y,
+                    ..
+                } if integer_y != 0 => {
+                    wheel = Some((mouse_x, mouse_y, integer_y));
+                }
                 Event::MouseButtonDown {
                     mouse_btn: sdl3::mouse::MouseButton::Left,
                     x,
@@ -335,6 +344,26 @@ impl Desktop {
                 }
             }
         }
+        // Redux scrolls the current article with Y + Up/Down. Plain
+        // directions change the selected document instead.
+        let scrollable = focused
+            && self.last.as_ref().is_some_and(|p| p.scroll_hint)
+            && !self.row_click.moving()
+            && input.circle_x == 0.
+            && input.circle_y == 0.;
+        if scrollable {
+            let action = click
+                .map(|(x, y)| (x, y, 0))
+                .or(wheel.filter(|_| !mouse.left()));
+            if let (Some(plan), Some((x, y, delta))) = (&self.last, action) {
+                let (dx, dy, k) = viewport(self.canvas.window().size());
+                let direction = plan.article_scroll((x - dx) / k, (y - dy) / k, delta);
+                if direction != 0 {
+                    self.lesson_click.scroll(direction);
+                    lesson_press = true;
+                }
+            }
+        }
         if self.row_click.moving() && matches!(strip_press, Some((266.., _))) {
             strip_press = None;
         }
@@ -363,7 +392,8 @@ impl Desktop {
             &mut input.buttons,
         );
         self.lesson_click.poll(
-            focused && matches!(page, "tutorial" | "disembark"),
+            focused && matches!(page, "tutorial" | "disembark" | "documents"),
+            scrollable,
             focused && mouse.left(),
             lesson_press,
             &mut input.buttons,

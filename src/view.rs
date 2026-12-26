@@ -48,6 +48,7 @@ pub struct Layout {
     pub key_strip: Option<[bool; 6]>,
     pub page: &'static str,
     pub map_back: bool,
+    pub scroll_hint: bool,
     pub parts: Vec<Part>,
 }
 pub const NEXT_ONLY: [bool; 6] = [false, false, false, false, false, true];
@@ -113,6 +114,7 @@ impl Layout {
         let mut plan = Self {
             page: "scene",
             map_back: false,
+            scroll_hint: false,
             painted: None,
             orders: None,
             choices: None,
@@ -128,6 +130,7 @@ impl Layout {
         } else if dual {
             plan.pair()
         } else if hud.tutorial && !Grid(bottom).panel() {
+            plan.scroll_hint = hud.scroll_hint;
             if plan.documents(&Grid(bottom)) {
                 return plan;
             }
@@ -137,7 +140,7 @@ impl Layout {
             let scale = if hud.scroll_hint { 220. / 240. } else { 1. };
             plan.add(false, TOP, 200. * (1. - scale), 0., scale);
             // The bottom LCD keeps the previous list under Hide/End/Next.
-            // Only the key strip owns input while the lesson is displayed.
+            // Only its key strip accepts lower-screen input.
             plan.add(true, [0., 220., 320., 20.], 40., 220., 1.);
         } else {
             let g = Grid(bottom);
@@ -219,6 +222,29 @@ impl Layout {
             self.sheet(&g, hud)
         } else {
             self.notice(&g)
+        }
+    }
+    // The two arrowheads are on the upper LCD, beside the text. Keep
+    // the document index and the key strip out of its wheel area.
+    pub fn article_scroll(&self, x: f32, y: f32, wheel: i32) -> i32 {
+        if !self.scroll_hint {
+            return 0;
+        }
+        let Some(part) = self.parts.iter().find(|p| !p.lower) else {
+            return 0;
+        };
+        let [dx, dy, w, h] = part.dest;
+        let (u, v) = ((x - dx) * 400. / w, (y - dy) * 240. / h);
+        if !(0.0..400.).contains(&u) || !(0.0..240.).contains(&v) {
+            return 0;
+        }
+        if wheel != 0 {
+            return wheel.signum();
+        }
+        match (u as u16, v as u16) {
+            (386.., 25..=35) => 1,
+            (386.., 212..=222) => -1,
+            _ => 0,
         }
     }
     pub fn touch(&self, x: f32, y: f32) -> Option<(u16, u16)> {
@@ -504,6 +530,12 @@ mod tests {
             assert_eq!(Layout::new(&lower, false, true, hud, false).page, "touch");
             hud.scroll_hint = true;
             let scroll = Layout::new(&lower, false, false, hud, false);
+            assert_eq!(modal.article_scroll(120., 60., 1), 0);
+            assert_eq!(scroll.article_scroll(377., 28., 0), 1);
+            assert_eq!(scroll.article_scroll(377., 198., 0), -1);
+            assert_eq!(scroll.article_scroll(377., 135., 0), 0);
+            assert_eq!(scroll.article_scroll(120., 60., -1), -1);
+            assert_eq!(scroll.article_scroll(120., 230., 1), 0);
             assert_eq!(scroll.parts[0].source, TOP);
             assert_eq!(scroll.parts[0].dest[3], scroll.parts[1].dest[1]);
             assert_eq!(scroll.touch(332., 230.), Some((292, 230)));
@@ -513,6 +545,7 @@ mod tests {
         Layout {
             page: "field",
             map_back: false,
+            scroll_hint: false,
             painted: None,
             orders: None,
             choices: None,

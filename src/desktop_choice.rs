@@ -74,6 +74,10 @@ pub struct LessonClick {
     hide: bool,
 }
 impl LessonClick {
+    pub fn scroll(&mut self, direction: i32) {
+        self.hide = false;
+        self.tap = Some(Pad::Y | if direction > 0 { Pad::UP } else { Pad::DOWN });
+    }
     pub fn press(&mut self, touch: Option<(u16, u16)>) {
         *self = Self::default();
         let Some((x, 220..=239)) = touch else { return };
@@ -84,7 +88,14 @@ impl LessonClick {
             _ => (),
         }
     }
-    pub fn poll(&mut self, visible: bool, down: bool, edge: bool, buttons: &mut Pad) {
+    pub fn poll(
+        &mut self,
+        visible: bool,
+        scrollable: bool,
+        down: bool,
+        edge: bool,
+        buttons: &mut Pad,
+    ) {
         if !buttons.is_empty() {
             *self = Self::default();
         } else if self.hide {
@@ -93,7 +104,7 @@ impl LessonClick {
                 buttons.insert(Pad::R);
             }
         } else if let Some(button) = self.tap.take() {
-            if visible {
+            if visible && (!button.contains(Pad::Y) || scrollable) {
                 buttons.insert(button);
                 if edge {
                     self.tap = Some(button);
@@ -588,11 +599,31 @@ mod tests {
     }
 
     #[test]
+    fn scroll_press_stops_when_switching_articles_or_input_devices() {
+        let mut click = LessonClick::default();
+        for (direction, button) in [(1, Pad::UP), (-1, Pad::DOWN)] {
+            click.scroll(direction);
+            let mut pad = Pad::empty();
+            click.poll(true, true, false, true, &mut pad);
+            assert_eq!(pad, Pad::Y | button);
+            pad = Pad::empty();
+            click.poll(true, false, false, false, &mut pad);
+            assert!(pad.is_empty());
+            click.scroll(direction);
+            pad = Pad::B;
+            click.poll(true, true, false, true, &mut pad);
+            assert_eq!(pad, Pad::B);
+            pad = Pad::empty();
+            click.poll(true, true, false, false, &mut pad);
+            assert!(pad.is_empty());
+        }
+    }
+    #[test]
     fn lesson_clicks_hold_hide_and_release_confirm() {
         let mut click = LessonClick::default();
         let poll = |click: &mut LessonClick, active, held, edge| {
             let mut buttons = Pad::empty();
-            click.poll(active, held, edge, &mut buttons);
+            click.poll(active, false, held, edge, &mut buttons);
             buttons
         };
         for x in [26, 122, 187, 265, 319] {
