@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
+  <title>Demonica</title>
+  <path fill="#061326" stroke="#37deed" stroke-width="2" d="M13 3h38l10 10v38L51 61H13L3 51V13Z"/>
+  <path fill="#167ba1" d="M8 16 16 8h15l-4 4h-9l-6 6v6H8Zm48 32-8 8H33l4-4h9l6-6v-6h4Z"/>
+  <path fill="#e9fcff" d="M17 16h22l10 10v12L39 48H17v-7h19l6-6v-6l-6-6H17Z"/>
+  <path fill="#35ecf5" d="M17 27h8v10h-8z"/>
+</svg>

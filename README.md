@@ -18,14 +18,21 @@ Explore the Schwarzwelt with your map and party in view. Scan for hidden enemies
 
 Bring your own decrypted US copy of *Strange Journey Redux* (`.3ds`, `.cci` or `.cia`). No game files are included.
 
-On Linux, install Rust 1.95 or newer, SDL3 development files and a Vulkan driver. Then run these commands and select your game when prompted.
+[Download Demonica for Windows or Linux](https://github.com/K1ngst0m/Demonica/releases). You’ll need a Vulkan driver.
+
+- **Windows** — Extract the ZIP and run `demonica.exe`.
+- **Linux** — Extract the tarball and run `./demonica`, or make the AppImage executable and open it.
+
+Select your game when prompted. Use the arrow keys to move, **Enter** to confirm and **Esc** to go back. Press **M** or **RT** to expand the map. Hold **Tab** or **LT** to see the touch screen.
+
+With your own US copy of the original DS game, you can [switch artwork or start a separate Classic campaign](CLASSIC.md).
+
+## Build on Linux
+
+Install Rust 1.95 or newer, SDL3 development files and a Vulkan driver. Then run these commands and select your game when prompted.
 
 ```sh
 git clone --recurse-submodules https://github.com/K1ngst0m/Demonica.git
 cd Demonica
 cargo run --release --locked
 ```
-
-Use the arrow keys to move, **Enter** to confirm and **Esc** to go back. Press **M** or **RT** to expand the map. Hold **Tab** or **LT** to see the touch screen.
-
-With your own US copy of the original DS game, you can [switch artwork or start a separate Classic campaign](CLASSIC.md).
