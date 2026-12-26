@@ -20,7 +20,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --resolution 1..4  Internal rendering scale (default 2)
   --mod PATH         With --prepare, install a Mido API 1 ZIP
   --with-mods        Use installed packages during a diagnostic run
-  --safe-mode        Ignore packages and loose file overrides
+  --safe-mode        Skip installed mods, texture packs and loose file overrides
   --textures PATH    Texture folder (F7 toggles). With --prepare, install ZIP or folder
   --fullscreen       Open fullscreen
   --windowed         Open in a window
@@ -231,6 +231,21 @@ impl Options {
         self.data.is_some() || self.campaign_explicit
     }
 
+    // A flag such as --safe-mode should not force players to supply the
+    // cartridge again. Keep automated jobs and launcher setup noninteractive.
+    pub fn use_saved_game(&self) -> bool {
+        self.game.is_none()
+            && !self.campaign_locked()
+            && !self.prepare
+            && !self.verify
+            && self.saves.is_none()
+            && !self.headless
+            && !self.console
+            && self.replay.is_none()
+            && self.record.is_none()
+            && self.frames == u64::MAX
+            && launcher().is_none()
+    }
     pub fn use_packages(&self) -> bool {
         !self.safe_mode
             && (self.with_mods || (!self.headless && self.replay.is_none() && !self.console))
@@ -326,6 +341,33 @@ mod tests {
                 assert_eq!(options.boost, crate::boost::Boost { exp, macca });
                 assert_eq!(options.boost.hooks().is_empty(), exp == 1 && macca == 1);
             }
+        }
+    }
+
+    #[test]
+    fn safe_startup_accepts_saved_paths_only_for_interactive_profiles() {
+        let parse = |s: &str| {
+            Options::parse(s.split_whitespace().map(Into::into))
+                .unwrap()
+                .unwrap()
+        };
+        if launcher().is_none() {
+            let safe = parse("--safe-mode --windowed");
+            assert!(safe.use_saved_game());
+            assert!(!safe.use_packages());
+        }
+        for flags in [
+            "--game file.3ds",
+            "--prepare",
+            "--verify",
+            "--data private",
+            "--campaign redux",
+            "--record new",
+            "--safe-mode --frames 50",
+            "--safe-mode --raw-replay lane",
+            "--safe-mode --console",
+        ] {
+            assert!(!parse(flags).use_saved_game(), "{flags}");
         }
     }
 

@@ -187,7 +187,7 @@ impl Artwork {
     }
     pub fn open(o: &Options, game: &crate::setup::Game, data: &Path) -> Result<Self> {
         let root = o.preferences_dir()?;
-        let library = if packs::managed(o) {
+        let library = if packs::managed(o) && !o.safe_mode {
             Library::read(&root).unwrap_or_else(|e| {
                 log::warn!("Unable to read texture library: {e}");
                 Library::default()

@@ -34,7 +34,7 @@ pub fn apply(o: &mut Options, args: &[OsString]) -> Result<()> {
             .map(std::path::PathBuf::from)
             .filter(|p| p.is_file());
     }
-    if !args.is_empty()
+    if !o.use_saved_game()
         && o.ds.is_none()
         && (o.art == Art::Ds || o.campaign == Campaign::ClassicPreview)
     {

@@ -125,6 +125,8 @@ pub(super) const LOCAL: &[(&str, &str, &str)] = &[
     ("Choose your decrypted US copy. A opens a file or folder. B goes back.", "復号済みの北米版を選択してください。A で開く、B で戻る。", "请选择已解密的美版游戏。按 A 打开，按 B 返回。"),
     ("Choose the original US DS game. A opens a file or folder. B goes back.", "北米版の DS ゲームを選択してください。A で開く、B で戻る。", "请选择美版 DS 原版游戏。按 A 打开，按 B 返回。"),
     ("Cannot open this file. Choose another US copy.", "このファイルを開けません。別の北米版を選んでください。", "无法打开该文件，请选择正确的美版游戏。"),
+    ("Safe mode", "セーフモード", "安全模式"),
+    ("Restart without --safe-mode to use installed mods.", "インストールした MOD を使うには --safe-mode を外して再起動してください。", "去掉 --safe-mode 再启动游戏，即可使用已安装的模组。"),
     ("Switch to Redux", "Redux に切り替える", "切换到 Redux"),
     ("Use Redux artwork", "Redux のイラストを使用", "使用 Redux 美术"),
     ("Use Redux saves and artwork. Your Classic saves will stay separate.", "Redux のセーブデータとイラストを使用します。Classic のセーブデータは別に保持されます。", "使用 Redux 存档和美术。Classic 存档单独保留。"),

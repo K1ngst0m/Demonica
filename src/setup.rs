@@ -81,7 +81,7 @@ pub fn game(o: &mut Options) -> Result<Option<Game>> {
     if o.prepare {
         println!("progress 0.1 Checking Strange Journey Redux (USA)");
     }
-    let standalone = std::env::args_os().len() == 1;
+    let standalone = o.use_saved_game();
     let mut remember = None;
     let mut picked = false;
     let (path, code) = if let Some(path) = &o.game {

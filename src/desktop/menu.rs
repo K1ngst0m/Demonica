@@ -66,6 +66,10 @@ fn step(v: u32, by: i32, n: u32) -> u32 {
 }
 
 impl Item {
+    fn bypassed(self, o: &Options) -> bool {
+        o.safe_mode && (self == Mods || (self == Packs && o.textures.is_none()))
+    }
+
     fn slider(self) -> bool {
         !matches!(
             self,
@@ -228,7 +232,8 @@ impl Menu {
                         self.new_card,
                     ),
                 };
-                Line::Setting(self.lang.text(name), self.lang.text(&val), later)
+                let val = if i.bypassed(o) { "Safe mode" } else { &val };
+                Line::Setting(self.lang.text(name), self.lang.text(val), later)
             })
             .collect()
     }
@@ -260,6 +265,7 @@ impl Menu {
             return self.lang.path(b.hint());
         }
         self.lang.text(match ROWS[self.row] {
+            item if item.bypassed(o) => "Restart without --safe-mode to use installed mods.",
             Session if can_restart(o) => {
                 "Restart to apply settings or quit the game. Save your progress first."
             }
@@ -401,7 +407,7 @@ impl Menu {
         if !item.slider() && by != 0 {
             return Ok(false);
         }
-        if item == Rules && o.campaign_locked() {
+        if item.bypassed(o) || (item == Rules && o.campaign_locked()) {
             return Ok(false);
         }
         if item == Card || (!self.cart && matches!(item, Rules | Portraits)) {
