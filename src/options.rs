@@ -20,7 +20,8 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --resolution 1..4  Internal rendering scale (default 2)
   --mod PATH         With --prepare, install a Mido API 1 ZIP
   --with-mods        Use installed packages during a diagnostic run
-  --safe-mode        Skip installed mods, texture packs and loose file overrides
+  --manage-mods      Open Mod packages before playing
+  --safe-mode        Skip installed mods, packs, HD text and loose file overrides
   --hd-font          Use HD English text from your US game (Vulkan)
   --textures PATH    Texture folder (F7 toggles). With --prepare, install ZIP or folder
   --fullscreen       Open fullscreen
@@ -71,6 +72,7 @@ pub struct Options {
     pub record: Option<PathBuf>,
     pub package: Option<PathBuf>,
     pub with_mods: bool,
+    pub manage_mods: bool,
     pub safe_mode: bool,
     pub hd_font: bool,
     pub textures: Option<PathBuf>,
@@ -153,6 +155,7 @@ impl Options {
                         .collect::<std::result::Result<_, _>>()?
                 }
                 _ if val.is_some() => return Err(format!("Unexpected argument to {key}").into()),
+                "--manage-mods" => o.manage_mods = true,
                 "--safe-mode" => o.safe_mode = true,
                 "--with-mods" => o.with_mods = true,
                 "--verify" => o.verify = true,
@@ -179,6 +182,16 @@ impl Options {
         }
         if o.package.is_some() && !o.prepare {
             return Err("Use --mod with --prepare".into());
+        }
+        if o.manage_mods
+            && (!o.use_packages()
+                || o.with_mods
+                || o.prepare
+                || o.verify
+                || o.record.is_some()
+                || o.saves.is_some())
+        {
+            return Err("--manage-mods requires a normal interactive launch".into());
         }
         if o.safe_mode && (o.with_mods || o.prepare) {
             return Err("Choose either safe mode or mod loading".into());
@@ -355,6 +368,15 @@ mod tests {
             "--console --textures abc",
             "--console --hd-font",
             "--safe-mode --hd-font",
+            "--manage-mods --safe-mode",
+            "--manage-mods --headless --frames 10",
+            "--manage-mods --replay inputs",
+            "--manage-mods --console",
+            "--manage-mods --record inputs",
+            "--manage-mods --with-mods",
+            "--manage-mods --prepare",
+            "--manage-mods --verify",
+            "--manage-mods --backup",
             "--prepare --verify",
             "--take-over 2",
             "--take-over 21 --frames 20 --raw-replay a",
@@ -386,7 +408,7 @@ mod tests {
     }
 
     #[test]
-    fn safe_startup_accepts_saved_paths_only_for_interactive_profiles() {
+    fn interactive_startup_uses_saved_paths() {
         let parse = |s: &str| {
             Options::parse(s.split_whitespace().map(Into::into))
                 .unwrap()
@@ -397,6 +419,10 @@ mod tests {
             assert!(safe.use_saved_game());
             assert!(!safe.use_packages());
         }
+        let manage = parse("--manage-mods");
+        assert!(manage.manage_mods && manage.use_packages());
+        assert_eq!(manage.use_saved_game(), launcher().is_none());
+        assert!(!parse("").manage_mods);
         let supplied = parse("--game file.3ds");
         assert!(supplied.can_prompt());
         assert!(!supplied.use_saved_game());
@@ -411,6 +437,33 @@ mod tests {
             "--safe-mode --console",
         ] {
             assert!(!parse(flags).can_prompt(), "{flags}");
+        }
+    }
+
+    #[test]
+    fn launcher_startup_choices_use_the_standalone_paths() {
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../recomplauncher.json")).unwrap();
+        let startup = manifest["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == "startup")
+            .unwrap();
+        assert_eq!(startup["in"], "args");
+        let choices = startup["choices"].as_array().unwrap();
+        assert_eq!(choices.len(), 3);
+        for (i, choice) in choices.iter().enumerate() {
+            let args = choice["args"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|arg| arg.as_str().unwrap().into());
+            let o = Options::parse(args).unwrap().unwrap();
+            assert_eq!(o.manage_mods, i == 1);
+            assert_eq!(o.safe_mode, i == 2);
+            assert_eq!(o.use_packages(), !o.safe_mode);
+            assert!(!o.campaign_locked());
         }
     }
 

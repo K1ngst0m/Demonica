@@ -94,6 +94,18 @@
   },
   "settings": [
     {
+      "id": "startup",
+      "label": "Startup",
+      "help": "Applies on each Play. Safe mode skips installed mods, texture packs, loose overrides and HD text. It keeps your campaign, artwork and saves.",
+      "in": "args",
+      "choices": [
+        {"label": "Play", "args": []},
+        {"label": "Manage mods", "args": ["--manage-mods"]},
+        {"label": "Safe mode", "args": ["--safe-mode"]}
+      ],
+      "group": "Launch"
+    },
+    {
       "id": "campaign",
       "label": "Campaign",
       "group": "Game",

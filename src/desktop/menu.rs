@@ -136,7 +136,12 @@ enum Line {
     Binding(String, String, &'static str),
 }
 impl Menu {
-    pub fn new(o: &Options, cart: bool, active: Option<&crate::packages::Active>) -> Result<Self> {
+    pub fn new(
+        o: &Options,
+        cart: bool,
+        active: Option<&crate::packages::Active>,
+        editing_mods: bool,
+    ) -> Result<Self> {
         Ok(Self {
             row: 0,
             root: o.preferences_dir()?,
@@ -154,7 +159,7 @@ impl Menu {
             note: String::new(),
             manager: None,
             mods: active.map(packages::Manager::new),
-            editing_mods: active.is_some_and(|a| a.selection.failure().is_some()),
+            editing_mods,
             history: None,
             controls: None,
             ending: false,

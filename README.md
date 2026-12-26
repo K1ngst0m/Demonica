@@ -8,8 +8,6 @@
 
 Demonica is a single-screen PC port of *Shin Megami Tensei: Strange Journey Redux* built on [Mido](https://github.com/K1ngst0m/Mido).
 
-Explore the Schwarzwelt with your map and party in view. Scan for hidden enemies, plan a full turn of attacks, and choose which skills your demons inherit.
-
 | ![Descending through the ice caves of Antlia](media/screenshots/antlia.webp) | ![Facing Morax with a full party](media/screenshots/morax.webp) | ![Scanning for a hidden enemy in Bootes](media/screenshots/enemy-search.webp) |
 | :---: | :---: | :---: |
 | Exploration | Battle | Enemy Search |
@@ -18,42 +16,49 @@ Explore the Schwarzwelt with your map and party in view. Scan for hidden enemies
 
 ## Play
 
-Bring your own decrypted US copy of *Strange Journey Redux* (`.3ds`, `.cci` or `.cia`). No game files are included.
+Use your own decrypted US copy of *Strange Journey Redux* (`.3ds`, `.cci` or `.cia`) and a Vulkan driver. No game files are included.
 
-[Download Demonica for Windows or Linux](https://github.com/K1ngst0m/Demonica/releases). You’ll need a Vulkan driver.
+- **RecompLauncher** — Choose your game in Easy Setup and press Play.
+- **[Standalone](https://github.com/K1ngst0m/Demonica/releases)** — Extract the archive and run `demonica.exe` or `./demonica`. For the Linux AppImage, make it executable first.
 
-- **RecompLauncher** — Choose your copy in Easy Setup, then press Play. Game Settings and F6 use the same preferences.
-- **Windows** — Extract the ZIP and run `demonica.exe`.
-- **Linux** — Extract the tarball and run `./demonica`, or make the AppImage executable and open it.
+For [Classic preview or DS artwork](CLASSIC.md), select an untrimmed US `.nds` in Setup or **Original DS game**. You can change artwork independently. Redux and Classic use separate saves.
 
-Select your game when prompted. Use the arrow keys, **Enter** and **Esc**. On Steam Deck, use the left stick or D-pad to move, **A** to confirm and **B** to go back. Hold **Tab** or **LT** to see the touch screen.
+### Controls
 
-Press **M** or **RT** to expand the map. Pan with movement controls or drag with the mouse. Change floors with **Q/E**, the shoulder buttons or the mouse wheel. **Backspace/Select** opens the sector list, **Y** shows the legend and **Enter/A** recenters the map.
+| Action | Keyboard | Controller |
+| --- | --- | --- |
+| Move · Confirm · Back | Arrows · Enter · Esc | Stick or D-pad · A · B |
+| System Config | F6 | LT + Start |
+| Peek at touch screen | Hold Tab | Hold LT |
+| Double speed | Hold Left Shift | Hold right stick up |
+| Toggle map | M | RT |
+| Change floor | Q / E | LB / RB |
+| Sectors · Legend · Recenter | Backspace · Y · Enter | Select · Y · A |
 
-Open settings with **F6** or **LT + Start** to adjust volume, display and battle rewards (1× to 8×). For yellow values, save your progress and choose **Restart or quit → Apply and restart**. The settings menu supports English, Japanese and Simplified Chinese. This setting only changes the menu.
+Pan with movement controls or drag. Scroll to change floors.
 
-For sharper English text, choose **English font → HD** in System Config or RecompLauncher. It uses your US game and Vulkan. Try 2× resolution or higher. Select **Game or pack** to restore your usual font.
+### Settings and saves
 
-Hold **Left Shift** or push the **right stick up** for 2× speed. Release to return to normal speed.
+System Config and RecompLauncher share display, volume and battle rewards (1×–8×). Try **English font → HD** at 2× resolution or higher. For yellow changes, save first, then choose **Restart or quit → Apply and restart**.
 
-Use **Control bindings** to remap gameplay keys and buttons. Select an action and press its new key or button. If it’s in use, the two actions swap. Settings navigation stays unchanged.
+In System Config, remap controls or switch the settings menu to English, Japanese or Simplified Chinese.
 
-**Save backups** keeps Redux and Classic separate. To bring over US Redux saves, close Citra or Azahar, then choose **Import saves**. Select a profile or its `sdmc` folder. Check the slot list before confirming. Import backs up your current saves and replaces all Redux slots, including the field save.
+To import US Redux saves, close Citra or Azahar. Choose **Save backups → Import saves**, select a profile or its `sdmc` folder and review the slots. Confirming backs up your saves and replaces all Redux slots, including the field save.
 
-Drop one ZIP or texture folder onto the game window to review it. You can also browse with a controller or install through RecompLauncher.
+Data lives in `%APPDATA%\demonica` on Windows, `$XDG_DATA_HOME/demonica` (usually `~/.local/share/demonica`) on Linux, or the game’s `recompdata` folder under RecompLauncher.
 
-- **Mod packages** manages file mods and translations. Try `examples/load-prompt.zip` or zip [this mod.toml](examples/load-prompt/mod.toml). Save before choosing **Apply and restart**.
-- **Texture packs** manages Citra and Azahar packs across both campaigns. Toggle categories, update or remove packs here. Press **F7** to compare.
+### Mods
 
-Launch with `--safe-mode` to skip installed mods and textures without removing them.
+Drop a ZIP or texture folder onto the window, browse with a controller or install through Setup.
 
-To [try Classic or switch artwork](CLASSIC.md), choose your untrimmed US `.nds` under **Original DS game** or in **RecompLauncher Setup**. If the DS file moves, select it again at startup or switch to Redux. Your Classic saves stay separate.
+- **Mod packages** handles file mods and translations. Try `examples/load-prompt.zip` or zip [this mod.toml](examples/load-prompt/mod.toml).
+- **Texture packs** manages Citra and Azahar packs across both campaigns. Press F7 to compare.
 
-Standalone data lives in `%APPDATA%\demonica` on Windows or `$XDG_DATA_HOME/demonica` (usually `~/.local/share/demonica`) on Linux. RecompLauncher keeps its own profiles in `recompdata` inside the game folder.
+In RecompLauncher, **Startup** applies on every Play. **Manage mods** (`--manage-mods`) opens the manager before gameplay. **Safe mode** (`--safe-mode`) skips installed mods, packs, loose overrides and HD text while keeping your campaign and saves. Choose **Play** to restore your setup.
 
 ## Build on Linux
 
-Install Rust 1.95 or newer, SDL3 development files and a Vulkan driver. Then run these commands and select your game when prompted.
+Install Rust 1.95+, SDL3 development files and a Vulkan driver.
 
 ```sh
 git clone --recurse-submodules https://github.com/K1ngst0m/Demonica.git

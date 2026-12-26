@@ -130,18 +130,15 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
         let mut desktop = (!o.headless)
             .then(|| Desktop::open(o, renderer, restarting || game.picked))
             .transpose()?;
+        // Apply and restart reuses the command line. Only a fresh Play or
+        // a failed package load should put the player back in the manager.
+        let open_mods = packages
+            .as_ref()
+            .is_some_and(|p| (o.manage_mods && !restarting) || p.selection.failure().is_some());
         let mut menu = desktop
             .as_ref()
-            .map(|_| desktop::menu::Menu::new(o, game.ds.is_some(), packages.as_ref()))
+            .map(|_| desktop::menu::Menu::new(o, game.ds.is_some(), packages.as_ref(), open_mods))
             .transpose()?;
-        if packages
-            .as_ref()
-            .is_some_and(|p| p.selection.failure().is_some())
-        {
-            if let Some(d) = &mut desktop {
-                d.settings = true;
-            }
-        }
         let device = desktop.as_ref().and_then(|d| d.shared.clone());
         startup.opened(device.is_some() && o.record.is_none());
         let mut replay = o.replay.as_deref().map(Replay::open).transpose()?;
@@ -226,6 +223,14 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                 println!("live_input={frame}");
             }
             let live = if let Some(d) = desktop.as_mut() {
+                // Startup is independent of keyboard focus. The first poll can
+                // clear pending shortcuts while SDL is still showing the window.
+                if frame == 1 && open_mods {
+                    startup.interactive();
+                    if !d.pause(menu.as_mut().unwrap(), o, &mut s, &mut art)? {
+                        break;
+                    }
+                }
                 let Some(input) = d.poll(replay.is_none() && !o.console)? else {
                     break;
                 };
