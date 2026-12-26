@@ -533,7 +533,7 @@ mod tests {
         affinity::translate(old_enemies, &mut enemies)?;
         assert_eq!(
             format!("{:x}", Sha256::digest(&enemies)),
-            "67e428cb68e230b09604f985062a01f5d515804600b0917e641220afdb0d757a"
+            "fa6c4f4f99c36e718928e9cea94427a490d87eaa8a4012d0f0240a2a00806b62"
         );
         let scripts = ai::translate(&ds, &game, &skills)?;
         assert_eq!(scripts.len(), 10);

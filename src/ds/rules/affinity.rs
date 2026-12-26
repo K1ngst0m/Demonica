@@ -9,16 +9,18 @@ const MATCHED: &[usize] = &[
     486, 487, 488, 489,
 ];
 
-// Only matching species whose differing DS ailment words are all neutral
-// (100). Other differences, including weakness flags, need separate checks.
+// Both engines split each word into a ten-bit factor and a six-bit
+// affinity class. Keep both parts, even when only the class differs.
+// The final pair at party +94 / enemy +70 is outside the ten ailments.
 // Five localizations changed spelling. Check their encounter script
 // identifiers in addition to the shared species and stat fields.
 const AILMENTS: &[usize] = &[
-    20, 36, 37, 38, 40, 47, 51, 52, 59, 68, 72, 73, 77, 84, 92, 95, 121, 128, 129, 130, 132, 134,
-    137, 138, 139, 140, 147, 149, 150, 152, 153, 160, 161, 164, 170, 171, 172, 174, 179, 180, 182,
-    183, 187, 190, 196, 197, 200, 201, 207, 223, 224, 228, 245, 249, 252, 259, 260, 261, 262, 264,
-    269, 270, 271, 272, 273, 275, 280, 281, 283, 284, 285, 291, 292, 293, 294, 295, 298, 299, 300,
-    302, 303, 309, 319, 321, 323, 344, 355, 356, 357, 358, 359, 372, 388, 393,
+    20, 36, 37, 38, 40, 47, 51, 52, 59, 68, 72, 73, 77, 84, 92, 93, 95, 121, 128, 129, 130, 132,
+    134, 137, 138, 139, 140, 147, 149, 150, 152, 153, 160, 161, 164, 170, 171, 172, 174, 179, 180,
+    182, 183, 187, 188, 190, 196, 197, 200, 201, 207, 218, 223, 224, 228, 240, 245, 249, 252, 259,
+    260, 261, 262, 264, 269, 270, 271, 272, 273, 275, 280, 281, 283, 284, 285, 291, 292, 293, 294,
+    295, 298, 299, 300, 302, 303, 309, 319, 321, 323, 344, 355, 356, 357, 358, 359, 362, 372, 373,
+    388, 393,
 ];
 
 pub(super) fn translate(ds: &[u8], base: &mut [u8]) -> Result<()> {
@@ -78,11 +80,11 @@ mod tests {
         translate(old, &mut result)?;
         crate::ds::events::verify(
             &result,
-            "c43e41ec5f79949f3d55b51cdff16d39de2bd9da7da6ed61160ec1a002299e86",
+            "bb22022bde3a2787913bf26e8dddc3a266a50cab96559d4de02318c091d0f599",
         )?;
         assert_eq!(
             original.iter().zip(&result).filter(|(a, b)| a != b).count(),
-            442
+            508
         );
         let stock = records(&result, 0, 104, 600 * 104)?;
         let battle = records(&result, 1, 136, 600 * 136)?;
@@ -102,20 +104,44 @@ mod tests {
                 assert_eq!(&result[fear..fear + 2], &[100, 0]);
             }
         }
-        for id in [27, 28, 218, 256, 296, 305, 306, 399, 400, 406, 490] {
+        for (id, slot, before, after) in [
+            (93, 3, 0x0464u16, 0x092cu16),
+            (188, 6, 0x0464, 0x092c),
+            (218, 9, 0x092c, 0x012c),
+            (240, 1, 0x092c, 0x012c),
+            (362, 1, 0x0064, 0x0864),
+            (373, 5, 0x0019, 0x0819),
+        ] {
+            for offset in [stock + id * 104 + 74, battle + id * 136 + 50] {
+                let word = offset + slot * 2;
+                assert_eq!(original[word..word + 2], before.to_le_bytes());
+                assert_eq!(result[word..word + 2], after.to_le_bytes());
+            }
+        }
+        // Even Alciel's differing nineteenth word must remain native.
+        for id in [27, 28, 79, 256, 296, 305, 306, 399, 400, 406, 490] {
             let a = stock + id * 104;
             let b = battle + id * 136;
             assert_eq!(original[a..a + 104], result[a..a + 104]);
             assert_eq!(original[b..b + 136], result[b..b + 136]);
         }
-        for id in [52, 68, 190, 196, 245] {
-            let src = records(old, 0, 100, 491 * 100)? + id * 100 + 74;
+        let ds_stock = records(old, 0, 100, 491 * 100)?;
+        let mut changed = 0;
+        assert_eq!(AILMENTS.len(), 100);
+        assert!(AILMENTS.windows(2).all(|pair| pair[0] < pair[1]));
+        for &id in AILMENTS {
+            let src = ds_stock + id * 100 + 74;
             let a = stock + id * 104 + 74;
             let b = battle + id * 136 + 50;
             assert_ne!(original[a..a + 20], result[a..a + 20]);
             assert_eq!(old[src..src + 20], result[a..a + 20]);
             assert_eq!(result[a..a + 20], result[b..b + 20]);
+            changed += (a..a + 20)
+                .step_by(2)
+                .filter(|&i| original[i..i + 2] != result[i..i + 2])
+                .count();
         }
+        assert_eq!(changed, 196);
         let mut renamed = original.to_vec();
         renamed[battle + 245 * 136 + 112] ^= 1;
         assert!(translate(old, &mut renamed).is_err());
