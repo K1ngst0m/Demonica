@@ -14,7 +14,14 @@ pub struct ChoiceRows {
     pub last: i32,
 }
 impl ChoiceRows {
+    fn on_ring(self, x: f32, y: f32) -> bool {
+        (x - 22.).hypot(y - self.focus as f32) < 18.6
+    }
     pub fn row(self, y: u16) -> Option<i32> {
+        // The selected band owns its bottom edge as well as its top.
+        if (i32::from(y) - self.focus).abs() <= 10 {
+            return Some(self.focus);
+        }
         let c = self.first + (i32::from(y) + 10 - self.first).div_euclid(20) * 20;
         (self.first..=self.last).contains(&c).then_some(c)
     }
@@ -47,13 +54,13 @@ pub const TOP: Rect = [0., 0., 400., 240.];
 pub const LOWER: Rect = [0., 0., 320., 240.];
 
 struct Grid<'a>(&'a Screen);
-fn part_mask(p: &Layout, u: f32, v: f32) -> bool {
+fn part_alpha(p: &Layout, u: f32, v: f32) -> u8 {
     if let Some((buf, width, height)) = &p.painted {
         let k = height / 240;
         let i = ((v * k as f32) as usize * *width as usize + (u * k as f32) as usize) * 4;
-        return buf.get(i + 3).is_none_or(|a| *a < 90);
+        return buf.get(i + 3).copied().unwrap_or(0);
     }
-    false
+    255
 }
 impl Grid<'_> {
     fn rgb(&self, x: usize, y: usize) -> [u8; 3] {
@@ -217,10 +224,21 @@ impl Layout {
         {
             let (u, v) = ((x - dx) / dw, (y - dy) / dh);
             if (0.0..1.).contains(&u) && (0.0..1.).contains(&v) {
-                if !active || part_mask(self, *sx + u * sw, *sy + v * sh) {
+                if !active {
                     return None;
                 }
-                return active.then_some(((sx + u * sw) as u16, (sy + v * sh) as u16));
+                let (x, y) = (sx + u * sw, sy + v * sh);
+                let alpha = part_alpha(self, x, y);
+                if alpha < 90 {
+                    return None;
+                }
+                // The SELECT ring overlaps the adjacent answer. Only the
+                // opaque cursor pixels belong to the current row, not the
+                // translucent row background visible through its corners.
+                if let Some(rows) = self.choices.filter(|r| alpha == 255 && r.on_ring(x, y)) {
+                    return Some((x as u16, rows.focus as u16));
+                }
+                return Some((x as u16, y as u16));
             }
         }
         None

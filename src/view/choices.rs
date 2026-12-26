@@ -78,11 +78,12 @@ impl Grid<'_> {
 impl Layout {
     pub(super) fn choices(&mut self, g: &Grid<'_>, hud: Hud) {
         let Some(m) = g.menu() else { return };
-        self.choices = Some(ChoiceRows {
+        let rows = ChoiceRows {
             first: m.first,
             focus: m.center,
             last: m.last,
-        });
+        };
+        self.choices = Some(rows);
         let (original, _, height) = g.0;
         let k = (*height / 240) as i32;
         let mut layer = g.0.clone();
@@ -102,15 +103,14 @@ impl Layout {
                 };
                 let mut rgba = [r, green, blue, 255];
                 let band = (m.center - 10..m.center + 11).contains(&j);
-                let radius =
-                    (x as f32 / k as f32 - 22.).hypot(y as f32 / k as f32 - m.center as f32);
+                let ring = rows.on_ring(x as f32 / k as f32, y as f32 / k as f32);
                 let badge = i < 49 && r > 100 && (r as i16 - blue as i16) > 58;
                 if band {
                     if i >= w - 23 && r < 90 {
                         let p = idx + 4 * ((320 - w) * k) as usize;
                         rgba.copy_from_slice(&original[p..p + 4]);
                     }
-                } else if (radius < 18.6 && r < 157) || badge {
+                } else if (ring && r < 157) || badge {
                     // Keep the entire SELECT ring and NEW flags.
                 } else if (m.first - 10..m.last + 10).contains(&j)
                     && i >= 14

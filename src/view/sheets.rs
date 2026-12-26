@@ -1005,6 +1005,44 @@ mod tests {
     }
 
     #[test]
+    fn select_ring_owns_both_arcs_and_the_overlap() {
+        for focus in [83, 103] {
+            let rows = ChoiceRows {
+                first: 83,
+                focus,
+                last: 103,
+            };
+            let mut s = lcd();
+            let data = Arc::make_mut(&mut s.0);
+            for y in 64..122 {
+                for x in 0..144 {
+                    let alpha = if rows.on_ring(x as f32, y as f32) {
+                        255
+                    } else {
+                        185
+                    };
+                    data[(y * 320 + x) * 4 + 3] = alpha;
+                }
+            }
+            let mut plan = Layout::new(&s, false, false, Hud::default(), false);
+            plan.parts.clear();
+            plan.add(true, [0., 64., 144., 58.], 236., 67., 1.);
+            plan.choices = Some(rows);
+            plan.painted = Some(s);
+            let at = |x: i32, dy: i32| {
+                let (_, y) = plan.touch((236 + x) as f32, (3 + focus + dy) as f32)?;
+                rows.row(y)
+            };
+            for dy in -18..=18 {
+                assert_eq!(at(22, dy), Some(focus));
+            }
+            let (dy, next) = if focus == 83 { (13, 103) } else { (-13, 83) };
+            assert_eq!(at(42, dy), Some(next));
+            assert_eq!(at(70, dy), Some(next));
+        }
+    }
+
+    #[test]
     fn overwrite_keeps_only_the_recent_field_save_header_and_blocks_its_hits() {
         let mut source = lcd();
         pixel(&mut source, 19, 76, FIELD_SAVE);
