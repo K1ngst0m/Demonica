@@ -253,7 +253,13 @@ impl Layout {
     fn arrange(&mut self, g: Grid<'_>, hud: Hud) {
         // Upper screen texture/layer pair disambiguates the fusion program
         // from a white flash, an idle lower grid and command transitions.
-        if hud.scanning && hud.search && !hud.party {
+        if hud.action_members != 0 && hud.search && !hud.dialogue && !g.talking() {
+            // A full-screen hit flash can pass both the name keyboard
+            // and the magenta result header probes on the lower LCD.
+            self.page = "action";
+            self.add(false, TOP, 0., 0., 1.);
+            self.vitals(hud.action_members);
+        } else if hud.scanning && hud.search && !hud.party {
             if g.rgb(0, 0)[0] > 45 || g.idle() {
                 self.add(false, TOP, 0., 0., 1.);
             } else if (89..130).any(|y| g.rgb(151, y)[1] > 132) && g.rgb(12, 3)[1] < 125 {
@@ -386,7 +392,7 @@ impl Layout {
         self.painted.as_ref().unwrap_or(bottom)
     }
     pub fn translucent(&self, p: &Part) -> bool {
-        self.painted.is_some() && p.lower
+        self.painted.is_some() && p.lower || self.page == "action" && p.order
     }
     pub fn inset(&self, x: f32, y: f32) -> bool {
         self.page == "field"

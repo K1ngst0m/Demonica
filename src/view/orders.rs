@@ -163,6 +163,8 @@ impl Orders {
                 }
             }
         }
+        // Leave a tall opponent's head clear. Keep the queue in one
+        // position from targeting through the final Yes/No, above speech.
         let mut row = 0;
         for (i, entry) in self.entries.iter_mut().enumerate() {
             if !g.occupied(i) {
@@ -186,7 +188,7 @@ impl Orders {
                 // On a mid-turn resume there is no historical label. Keep
                 // the live action icon and name instead of guessing a skill.
                 let x = 80. * i as f32;
-                let y = 41. + row as f32 * 16.;
+                let y = 106. + row as f32 * 16.;
                 if !decision {
                     plan.badge([x + 18., 36., 44., 22.], 310., y, 0.68);
                 }
@@ -280,7 +282,7 @@ impl Layout {
         self.badge(
             [0., (24 * row) as f32, len, 24.],
             395. - len * scale,
-            41. + row as f32 * 16.,
+            106. + row as f32 * 16.,
             scale,
         );
         self.parts.last_mut().unwrap().order = true;

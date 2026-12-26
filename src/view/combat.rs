@@ -19,6 +19,16 @@ impl Grid<'_> {
     pub(super) fn talking(&self) -> bool {
         // Speech bubble on the protagonist's TALK command. It persists
         // between the answer closing and the next line appearing.
+        // The TALK stamp has a dark background. A white hit flash can
+        // otherwise turn the first skill icon into a speech bubble.
+        if !(2..13).any(|y| {
+            (17..48)
+                .filter(|&x| self.rgb(x, y).into_iter().max().unwrap() < 85)
+                .count()
+                >= 16
+        }) {
+            return false;
+        }
         (1..13)
             .map(|y| {
                 (2..14)
@@ -34,41 +44,66 @@ impl Grid<'_> {
     }
 }
 impl Layout {
-    fn animate(&mut self, g: &Grid<'_>) {
-        // Redux places each moving sprite on a separate, vertically lit
-        // blue column. The lighting varies by member and by scanline. Use
-        // that column's margins to remove its grid, keeping the flash, HP
-        // changes and damage numbers in the same space as the actor.
-        let mut layer = g.0.clone();
-        let k = layer.2 as usize / 240;
-        let data = Arc::make_mut(&mut layer.0);
-        let occupied = |i: usize| g.count(i * 80 + 5..i * 80 + 74, 14..43) >= 3;
-        let count = (0..4).filter(|&i| occupied(i)).count();
-        for (j, i) in (0..4).filter(|&i| occupied(i)).enumerate() {
-            let left = if j < count.div_ceil(2) {
-                2. + j as f32 * 47.
-            } else {
-                398. - (count - j) as f32 * 47.
-            };
-            let x = i * 80;
-            for y in 52 * k..215 * k {
-                let line = &mut data[(y * 320 + x) * 4 * k..][..320 * k];
-                let sample =
-                    |u: usize| -> [u8; 3] { line[(u * k + k / 2) * 4..][..3].try_into().unwrap() };
-                let a = sample(6);
-                let b = sample(73);
-                for p in line[4 * 4 * k..76 * 4 * k].as_chunks_mut::<4>().0 {
-                    let delta = |i: usize| p[i].abs_diff(a[i]).min(p[i].abs_diff(b[i]));
-                    let d = (i16::from(delta(0)) * 4)
-                        .max(i16::from(delta(1)))
-                        .max(i16::from(delta(2)) * 3 / 4);
-                    p[3] = ((d - 50) * 14).clamp(0, 255) as u8;
-                }
-            }
-            self.badge([x as f32 + 4., 52., 72., 163.], left + 1.4, 126., 0.6);
-            self.badge([x as f32, 14., 80., 24.], left, 224., 0.575);
+    pub(super) fn vitals(&mut self, members: u8) {
+        // Party sprites can span multiple columns. Keep only the native
+        // name, active border and HP/MP gauges, below the move banner.
+        let slots = (0..4).filter(|i| members & (1 << i) != 0);
+        let left = 200. - slots.clone().count() as f32 * 36.;
+        for (n, i) in slots.enumerate() {
+            self.badge(
+                [2. + 79. * i as f32, 14., 79., 25.],
+                left + 72. * n as f32,
+                217.5,
+                0.9,
+            );
         }
-        self.painted = Some(layer);
+    }
+
+    pub fn impacts(&mut self, glyphs: &[crate::field::hits::Glyph], ram: &[u8]) {
+        if self.page != "action" || glyphs.is_empty() {
+            return;
+        }
+        // Pack the game's glyphs once, preserving their animated sizes,
+        // transparency and colours. Never sample pixels behind the text.
+        // A weakness or critical label belongs to its own hit. Leave room
+        // above that amount before stacking the next one on the same ally.
+        let mut notices = [[false; 9]; 4];
+        for g in glyphs.iter().filter(|g| g.notice()) {
+            notices[g.anchor().0][g.hit] = true;
+        }
+        let mut sheet = vec![0u8; 320 * 96 * 4];
+        let (mut u, mut v) = (1, 1);
+        for g in glyphs {
+            let (slot, x, y) = g.anchor();
+            let Some(card) = self
+                .parts
+                .iter()
+                .find(|p| p.lower && !p.order && p.source[0] == (2 + slot * 79) as f32)
+            else {
+                continue;
+            };
+            let center = card.dest[0] + 36.;
+            if u + g.w + 1 > 320 {
+                u = 1;
+                v += 22;
+            }
+            if v + g.h > 96 {
+                break;
+            }
+            g.paint(ram, &mut sheet[((v * 320 + u) * 4) as usize..], 320);
+            let k = 0.78;
+            let extra = notices[slot][..g.hit].iter().filter(|&&n| n).count();
+            let dx = center + x * k;
+            let baseline = if g.notice() { 218. } else { 214. };
+            let dy = baseline + y * k - 16. * g.hit as f32 - 20. * extra as f32;
+            self.badge([u as f32, v as f32, g.w as f32, g.h as f32], dx, dy, k);
+            let part = self.parts.last_mut().unwrap();
+            part.order = true;
+            part.dest[2] = g.rect[2] * k;
+            part.dest[3] = g.rect[3] * k;
+            u += g.w + 2;
+        }
+        self.orders = Some((Arc::new(sheet), 320, 96));
     }
     // Cmdr Skill stays under Skill. Its selected art is dark ink on cyan,
     // so counting white text in the second row loses the selected command.
@@ -129,7 +164,13 @@ impl Layout {
         self.add(false, TOP, 0., 0., 1.);
         if g.playback() {
             self.page = "action";
-            self.animate(g);
+            let mut members = 0;
+            for i in 0..4 {
+                if g.count(i * 80 + 5..i * 80 + 74, 14..43) >= 3 {
+                    members |= 1 << i;
+                }
+            }
+            self.vitals(members);
         } else if self.menu_message(g, dialogue) {
             // A tutorial can leave a full command grid behind a notice.
             return;
@@ -192,6 +233,15 @@ impl Layout {
             // The roster can remain for several refreshes after a command
             // closes. Its help text is stale until the next table arrives.
             if g.count(2..318, 98..187) == 0 {
+                // The command grid fades between steps while Redux still
+                // draws the same portraits. Keep them visible and inert.
+                if !dialogue && g.actor().is_some() {
+                    for i in 0..4 {
+                        if g.occupied(i) {
+                            self.badge([80. * i as f32, 0., 80., 96.], 48. * i as f32, 182.4, 0.6);
+                        }
+                    }
+                }
                 return;
             }
             self.page = "battle";
@@ -304,6 +354,31 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn party_flash_cannot_open_name_entry_or_add_an_empty_member() {
+        let mut pixels = vec![255; 320 * 240 * 4];
+        for x in 12..26 {
+            pixels[(167 * 320 + x) * 4..][..3].copy_from_slice(&[255, 0, 255]);
+        }
+        let screen = (Arc::new(pixels), 320, 240);
+        assert!(Grid(&screen).entry() && Grid(&screen).tag(167));
+        let mut hud = Hud::default();
+        hud.search = true;
+        hud.action_members = 0b1011;
+        let plan = Layout::new(&screen, false, false, hud, false);
+        assert_eq!(plan.page, "action");
+        assert_eq!(plan.parts[0].dest, TOP);
+        let bars = &plan.parts[1..];
+        assert_eq!(bars.len(), 3);
+        for (bar, x) in bars.iter().zip([2., 81., 239.]) {
+            assert_eq!(bar.source[0], x);
+            assert!(!bar.active);
+            assert_eq!(bar.dest[1] + bar.dest[3], 240.);
+        }
+        assert_eq!(bars[2].dest[0] - bars[1].dest[0], 72.);
+        assert!(plan.touch(201., 230.).is_none());
+    }
 
     #[test]
     fn enemy_strip_cannot_keep_a_dismissed_result_alive() {

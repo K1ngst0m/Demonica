@@ -1,6 +1,7 @@
 //! Redux field presentation. Mido gives us the ephemeral PICA vertices, including
 //! the actual glyphs, UVs, tints, gauges and animated effects. Never change guest
 //! vertex buffers. Coordinates below are in the title's 400 x 240 design space.
+pub mod hits;
 mod rewards;
 use std::{cell::Cell, str::FromStr};
 use zakuro_gpu::{
@@ -34,6 +35,7 @@ pub struct Hud {
     pub(crate) rewards: rewards::Rewards,
     pub search: bool,
     pub party: bool,
+    pub action_members: u8,
     pub scanning: bool,
     pub prompt: bool,
     pub dialogue: bool,
@@ -60,6 +62,7 @@ thread_local! {static BATCH: Cell<Hud> = Cell::new(Hud::default());}
 #[derive(Default)]
 pub struct Field {
     pub visible: Hud,
+    pub hits: hits::Hits,
     pending: Option<Hud>,
     address: u32,
     lab_return: u8,
@@ -67,6 +70,7 @@ pub struct Field {
 
 impl Field {
     pub fn begin(&self, gpu: &mut Gpu, style: Style) {
+        self.hits.begin();
         let previous = self.pending.unwrap_or(self.visible);
         let docked = style == Style::Navigation && previous.party && !previous.scanning;
         BATCH.set(Hud {
@@ -101,10 +105,12 @@ impl Field {
                     // Holding Hide removes both frames and the shade.
                     self.lab_return = 0;
                 }
+                self.hits.present();
                 self.visible = ready
             }
         }
         if batch.seen {
+            self.hits.submit();
             self.pending = Some(batch)
         }
     }
@@ -156,6 +162,14 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
         && bottom - y == (dim & 0xffff) as f32;
     match r[REG_FRAMEBUFFER_DIMENSIONS] {
         BOTTOM => {
+            // The four HP rails are 79px apart. Only the long action
+            // cards draw them at y=33, and empty columns have no rail.
+            if layer == 243 && dim == 0x800080 && [y, right - x, bottom] == [33., 38., 39.] {
+                if let Some(i) = [4., 83., 162., 241.].iter().position(|u| *u == x) {
+                    state.action_members |= 1 << i;
+                }
+            }
+            hits::record(r, layer, v);
             if layer == 155 && dim == 0x1000080 && state.rewards.showing {
                 state.rewards.lower([x, y, right, bottom]);
             }

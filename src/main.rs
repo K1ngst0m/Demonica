@@ -296,6 +296,7 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                     desktop.as_ref().is_some_and(|d| d.map_open),
                 );
                 pages.advance(&mut plan, &bottom, frame, field.visible);
+                plan.impacts(&field.hits.visible, &s.memory.phys.fcram);
                 if filming && o.trace && plan.page != video_page {
                     println!("display={frame} page={}", plan.page);
                     video_page = plan.page;
