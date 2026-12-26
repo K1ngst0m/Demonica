@@ -62,6 +62,8 @@ impl Language {
 // Shared actions, texture categories and file selection come from Mido.
 #[rustfmt::skip]
 pub(super) const LOCAL: &[(&str, &str, &str)] = &[
+    ("Restart or quit", "再起動・終了", "重启或退出"),
+    ("Restart to apply settings or quit the game. Save your progress first.", "設定を適用して再起動するか、ゲームを終了します。先にセーブしてください。", "重启以应用设置，或退出游戏。请先保存进度。"),
     ("Remap gameplay controls. System Config keeps its original controls.", "ゲーム中のキーやボタンを変更します。設定画面の操作は変わりません。", "更改游戏内按键。系统设置菜单仍使用默认按键。"),
     ("Confirm again to reset keyboard and controller. Back cancels.", "もう一度決定でキーボードとコントローラーを初期化します。戻ると取り消します。", "再次确认将重置键盘和手柄。返回可取消。"),
     ("Press a key. Esc or R3 cancels. Stick and trigger controls stay fixed.", "キーを押してください。Esc または R3 で取消。スティックとトリガーは固定です。", "请按下键盘按键，按 Esc 或 R3 取消。摇杆和扳机功能固定。"),

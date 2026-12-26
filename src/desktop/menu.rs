@@ -6,7 +6,7 @@ use crate::{
         art::{Art, Artwork},
         Cartridge,
     },
-    settings,
+    settings, End,
 };
 use mido::mods::browser::{Browser, Pick};
 use std::path::PathBuf;
@@ -27,14 +27,15 @@ enum Item {
     Controls,
     Packs,
     Card,
+    Session,
 }
 use Item::{
     Art as Portraits, Backups, Campaign as Rules, Card, Controls, Exp, Language, Money, Packs,
-    Resolution, Resume, Volume, Window,
+    Resolution, Resume, Session, Volume, Window,
 };
-const ROWS: [Item; 13] = [
+const ROWS: [Item; 14] = [
     Resume, Backups, Rules, Portraits, Exp, Money, Resolution, Window, Language, Volume, Controls,
-    Packs, Card,
+    Packs, Card, Session,
 ];
 const MODES: [&str; 3] = ["auto", "windowed", "fullscreen"];
 const LABELS: [&str; 3] = ["Automatic", "Windowed", "Fullscreen"];
@@ -65,7 +66,7 @@ fn step(v: u32, by: i32, n: u32) -> u32 {
 
 impl Item {
     fn slider(self) -> bool {
-        !matches!(self, Resume | Backups | Controls | Card | Packs)
+        !matches!(self, Resume | Backups | Controls | Card | Packs | Session)
     }
 }
 mod controls;
@@ -92,7 +93,8 @@ pub struct Menu {
     manager: Option<textures::Manager>,
     history: Option<history::History>,
     controls: Option<controls::Controls>,
-    pub(crate) restore: Option<mido::saves::Prepared>,
+    ending: bool,
+    pub(crate) end: Option<End>,
 }
 
 enum Line {
@@ -119,10 +121,24 @@ impl Menu {
             manager: None,
             history: None,
             controls: None,
-            restore: None,
+            ending: false,
+            end: None,
         })
     }
     fn rows(&self, o: &Options, art: &Artwork, pad: Option<&Gamepad>) -> Vec<Line> {
+        if self.ending {
+            let t = |label| Line::Setting(self.lang.text(label), String::new(), false);
+            let mut rows = vec![t(mido::i18n::CANCEL)];
+            if can_restart(o) {
+                rows.push(Line::Setting(
+                    self.lang.text(mido::i18n::APPLY_AND_RESTART),
+                    self.lang.text(label(self.game)),
+                    false,
+                ));
+            }
+            rows.push(t(mido::i18n::QUIT_GAME));
+            return rows;
+        }
         if let Some(c) = &self.controls {
             return c.rows(&self.lang, pad);
         }
@@ -142,6 +158,7 @@ impl Menu {
         ROWS.iter()
             .map(|i| {
                 let (name, val, later) = match *i {
+                    Session => (session_label(o), String::new(), false),
                     Resume => ("Resume", String::new(), false),
                     Backups => (
                         mido::i18n::SAVE_BACKUPS,
@@ -197,6 +214,9 @@ impl Menu {
         if !self.note.is_empty() {
             return self.lang.text(&self.note);
         }
+        if self.ending {
+            return self.lang.text(mido::i18n::UNSAVED_PROGRESS_WILL_BE_LOST);
+        }
         if let Some(h) = &self.history {
             return h.hint(self.row, &self.lang);
         }
@@ -210,6 +230,10 @@ impl Menu {
             return self.lang.path(b.hint());
         }
         self.lang.text(match ROWS[self.row] {
+            Session if can_restart(o) => {
+                "Restart to apply settings or quit the game. Save your progress first."
+            }
+            Session => mido::i18n::UNSAVED_PROGRESS_WILL_BE_LOST,
             Resume => "Return to the game.",
             Backups => "Back up or restore the current campaign without changing the other one.",
             Rules if o.data.is_some() => {
@@ -266,7 +290,11 @@ impl Menu {
         self.browser = None;
         Ok(())
     }
-    // True returns to the guest. Arrows never activate an action row.
+    fn cancel_end(&mut self) {
+        self.ending = false;
+        self.row = ROWS.iter().position(|item| *item == Session).unwrap();
+    }
+    // True closes System Config. Arrows never activate an action row.
     fn edit(
         &mut self,
         by: i32,
@@ -276,6 +304,21 @@ impl Menu {
         audio: Option<&AudioStreamOwner>,
         bindings: &Bindings,
     ) -> Result<bool> {
+        if self.ending {
+            if by != 0 {
+                return Ok(false);
+            }
+            if self.row == 0 {
+                self.cancel_end();
+                return Ok(false);
+            }
+            self.end = Some(if self.row == 1 && can_restart(o) {
+                End::Restart
+            } else {
+                End::Quit
+            });
+            return Ok(true);
+        }
         if let Some(c) = &mut self.controls {
             if by == 0 {
                 c.select(self.row, &self.root)?;
@@ -284,9 +327,9 @@ impl Menu {
         }
         if let Some(h) = &mut self.history {
             if by == 0 {
-                self.restore = h.choose(&mut self.row)?;
+                self.end = h.choose(&mut self.row)?.map(End::Restore);
             }
-            return Ok(self.restore.is_some());
+            return Ok(self.end.is_some());
         }
         if let Some(m) = &mut self.manager {
             if by == 0 {
@@ -300,7 +343,7 @@ impl Menu {
             }
             return Ok(false);
         }
-        let gpu = &mut system.gpu;
+
         let item = ROWS[self.row];
         if !item.slider() && by != 0 {
             return Ok(false);
@@ -315,17 +358,17 @@ impl Menu {
         let by = if by == 0 { 1 } else { by };
         match item {
             Resume => return Ok(true),
+            Session | Backups if accessing_saves(system) => {
+                self.note = mido::i18n::RESUME_TO_FINISH_FILE_ACCESS.into();
+            }
+            Session => {
+                self.row = 0;
+                self.ending = true;
+            }
             Backups => {
                 if o.replay.is_some() || o.record.is_some() {
                     self.note = "Open backups outside a replay or recording.".into();
                 } else {
-                    // While paused no guest ticks run. Wait for an in-flight
-                    // save or load to close its host file before copying it.
-                    use zakuro_core::services::fs::FileBacking;
-                    if system.services.fs.files.values().any(|f|matches!(&f.backing,FileBacking::Host(path) if path.extension().is_some_and(|s|s=="sav"))) {
-                        self.note = "Resume until saving or loading finishes.".into();
-                        return Ok(false);
-                    }
                     self.history = Some(history::History::open(o.data()?, o.campaign)?);
                     self.row = 0;
                 }
@@ -344,6 +387,7 @@ impl Menu {
                 };
             }
             Portraits => {
+                let gpu = &mut system.gpu;
                 let ds = self.art == Art::Redux;
                 if ds && !gpu.draws_on_gpu() {
                     return Err("DS artwork needs Vulkan.".into());
@@ -404,6 +448,22 @@ impl Menu {
         }
         Ok(false)
     }
+}
+fn can_restart(o: &Options) -> bool {
+    o.record.is_none() && o.replay.is_none()
+}
+fn session_label(o: &Options) -> &'static str {
+    if can_restart(o) {
+        "Restart or quit"
+    } else {
+        mido::i18n::QUIT_GAME
+    }
+}
+// The guest is paused through the whole confirmation. Leave any in-flight
+// archive operation to finish before allowing a snapshot or closing the game.
+fn accessing_saves(system: &System) -> bool {
+    use zakuro_core::services::fs::FileBacking;
+    system.services.fs.files.values().any(|f|matches!(&f.backing,FileBacking::Host(path) if path.extension().is_some_and(|s|s=="sav")))
 }
 mod draw;
 enum Action {
@@ -475,7 +535,9 @@ impl Desktop {
             }
             if redraw {
                 updated = Instant::now();
-                let title = if m.controls.is_some() {
+                let title = if m.ending {
+                    session_label(o)
+                } else if m.controls.is_some() {
                     controls::TITLE
                 } else if let Some(h) = &m.history {
                     h.title()
@@ -601,7 +663,8 @@ impl Desktop {
                         }
                     }
                     m.row = row;
-                    if m.controls.is_some()
+                    if m.ending
+                        || m.controls.is_some()
                         || m.browser.is_some()
                         || m.manager.is_some()
                         || m.history.is_some()
@@ -622,11 +685,16 @@ impl Desktop {
                     if let Some(c) = m.controls.take() {
                         self.bindings = c.bindings;
                     }
+                    m.ending = false;
                     m.manager = None;
                     m.history = None;
                     m.browser = None;
                     m.row = 0;
                     return Ok(true);
+                }
+                Back if m.ending => {
+                    m.cancel_end();
+                    Ok(false)
                 }
                 Back if m.controls.is_some() => {
                     let c = m.controls.take().unwrap();
@@ -672,7 +740,7 @@ impl Desktop {
                 _ => continue,
             };
             match changed {
-                Ok(true) => return Ok(m.restore.is_none()),
+                Ok(true) => return Ok(m.end.is_none()),
                 Ok(false) => (),
                 Err(e) => m.note = e.to_string(),
             }

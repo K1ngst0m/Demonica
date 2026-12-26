@@ -10,7 +10,7 @@ const Y: usize = 78;
 pub(super) fn first_row(visible: usize) -> usize {
     Y + (super::VISIBLE - visible) * STEP / 2
 }
-pub const STEP: usize = 39;
+pub const STEP: usize = 37;
 const WHITE: u32 = 0xf0f7ff;
 const BLUE: u32 = 0x64d9ff;
 const CYAN: u32 = 0x7dffed;
@@ -225,7 +225,7 @@ impl Paint {
                 }
                 if let Some(panel) = self.window.take() {
                     if title != super::controls::TITLE {
-                        self.blit(&panel, 386, 131, 72, 12, 568, y + 1);
+                        self.blit(&panel, 386, 131, 72, 11, 568, y + 1);
                     }
                     self.window = Some(panel);
                 }

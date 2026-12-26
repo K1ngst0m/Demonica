@@ -25,7 +25,7 @@ Bring your own decrypted US copy of *Strange Journey Redux* (`.3ds`, `.cci` or `
 
 Select your game when prompted. Use the arrow keys to move, **Enter** to confirm and **Esc** to go back. Press **M** or **RT** to expand the map. Hold **Tab** or **LT** to see the touch screen.
 
-Open settings with **F6** or **LT + Start** to adjust volume, display and battle rewards (1× to 8×). Yellow values take effect on restart. The settings menu supports English, Japanese and Simplified Chinese. Game text stays in English.
+Open settings with **F6** or **LT + Start** to adjust volume, display and battle rewards (1× to 8×). For yellow values, save your progress and choose **Restart or quit → Apply and restart**. The settings menu supports English, Japanese and Simplified Chinese. Game text stays in English.
 
 Use **Control bindings** to remap gameplay keys and buttons. Select an action and press its new key or button. If it’s in use, the two actions swap. Settings navigation stays unchanged.
 

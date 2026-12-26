@@ -77,7 +77,7 @@ fn viewport((w, h): (u32, u32)) -> (f32, f32, f32) {
 }
 
 impl Desktop {
-    pub fn open(o: &Options, renderer: presenter::Renderer) -> Result<Self> {
+    pub fn open(o: &Options, renderer: presenter::Renderer, restarting: bool) -> Result<Self> {
         let sdl = sdl3::init()?;
         let video = sdl.video()?;
         let window = |vulkan: bool| -> Result<_> {
@@ -120,7 +120,7 @@ impl Desktop {
             pads: sdl.gamepad().ok(),
             deadline: None,
             settings: false,
-            rearm: false,
+            rearm: restarting,
             bindings: if o.console || o.replay.is_some() {
                 Bindings::default()
             } else {

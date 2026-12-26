@@ -40,38 +40,58 @@ use options::Options;
 use view::Layout;
 use zakuro_core::{memory::config::host_clock, replay::Recorder};
 
-fn run() -> Result<()> {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let Some(mut o) = Options::parse(args.iter().cloned())? else {
-        return Ok(());
-    };
-    if let Some(command) = &o.saves {
-        return command.run(&o.data()?, o.campaign);
-    }
-    settings::apply(&mut o, &args)?;
-    let Some(game) = setup::game(&o)? else {
-        return Ok(());
-    };
-    if o.verify || o.prepare {
-        return Ok(());
-    }
-    let data = o.data()?;
-    if o.headless && o.replay.is_some() {
-        if let Some(scene) = std::env::var_os("DEMONICA_SCENE_LOAD") {
-            o.campaign.check_scene(Path::new(&scene))?;
-        }
-    }
-    let _guard = o.campaign.session(&data)?;
-    let _library = packs::lock(&o, &data)?;
-    // Keep the profile lock through the restart. Drop every guest archive and
-    // the desktop before Mido publishes the replacement user tree.
-    while let Some(restore) = play(&o, &game, &data)? {
-        restore.commit(&data)?;
-    }
-    Ok(())
+enum End {
+    Quit,
+    Restart,
+    Restore(saves::Prepared),
 }
 
-fn play(o: &Options, game: &setup::Game, data: &Path) -> Result<Option<saves::Prepared>> {
+fn run() -> Result<()> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    // A settings restart can change campaigns. Drop the old session and its
+    // library lock before resolving the new profile, just like a fresh launch.
+    let mut restarting = false;
+    loop {
+        let Some(mut o) = Options::parse(args.iter().cloned())? else {
+            return Ok(());
+        };
+        if let Some(command) = &o.saves {
+            return command.run(&o.data()?, o.campaign);
+        }
+        settings::apply(&mut o, &args)?;
+        let Some(game) = setup::game(&o)? else {
+            return Ok(());
+        };
+        if o.verify || o.prepare {
+            return Ok(());
+        }
+        let data = o.data()?;
+        if o.headless && o.replay.is_some() {
+            if let Some(scene) = std::env::var_os("DEMONICA_SCENE_LOAD") {
+                o.campaign.check_scene(Path::new(&scene))?;
+            }
+        }
+        let _guard = o.campaign.session(&data)?;
+        let _library = packs::lock(&o, &data)?;
+        // Keep the profile lock through the restart. Drop every guest archive and
+        // the desktop before Mido publishes the replacement user tree.
+        loop {
+            match play(&o, &game, &data, restarting)? {
+                End::Quit => return Ok(()),
+                End::Restart => {
+                    restarting = true;
+                    break;
+                }
+                End::Restore(restore) => {
+                    restore.commit(&data)?;
+                    restarting = true;
+                }
+            }
+        }
+    }
+}
+
+fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Result<End> {
     println!("campaign={}", o.campaign.id());
     if (o.replay.is_none() || o.take_over.is_some()) && !o.headless {
         if let Some(id) = backups::backup(data)? {
@@ -92,7 +112,7 @@ fn play(o: &Options, game: &setup::Game, data: &Path) -> Result<Option<saves::Pr
     let mut art = ds::art::Artwork::open(o, game, data)?;
     presenter::run_with_software(|renderer, startup| {
         let mut desktop = (!o.headless)
-            .then(|| Desktop::open(o, renderer))
+            .then(|| Desktop::open(o, renderer, restarting))
             .transpose()?;
         let mut menu = desktop
             .as_ref()
@@ -318,7 +338,7 @@ fn play(o: &Options, game: &setup::Game, data: &Path) -> Result<Option<saves::Pr
         if s.recompiled_instructions == 0 && completed > scene.start {
             return Err("No direct execution".into());
         }
-        Ok(menu.and_then(|m| m.restore))
+        Ok(menu.and_then(|m| m.end).unwrap_or(End::Quit))
     })
 }
 fn main() {
