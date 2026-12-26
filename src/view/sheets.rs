@@ -412,6 +412,15 @@ impl Grid<'_> {
                 .into_iter()
                 .any(|y| (x + 18..x + 48).step_by(2).any(|i| self.rgb(i, y)[1] < 120))
     }
+    fn back_label(&self) -> bool {
+        // Sample a stroke in each letter of BACK and the open space
+        // inside B and C. A lit B key alone doesn't tell us its action.
+        [(231, 227), (242, 232), (247, 228), (254, 228)]
+            .into_iter()
+            .all(|(x, y)| self.rgb(x, y)[1] < 110)
+            && self.rgb(233, 228)[1] > 180
+            && self.rgb(251, 230)[1] > 180
+    }
     pub(super) fn strip_keys(&self) -> [bool; 6] {
         [0, 53, 106, 159, 212, 265].map(|x| self.strip_key(x))
     }
@@ -641,6 +650,9 @@ impl Layout {
     fn deck(&mut self, g: &Grid<'_>, hud: Hud) {
         self.page = "deck";
         self.commands = g.commands();
+        if self.commands.is_some() && g.back_label() {
+            self.key_strip = Some(g.strip_keys());
+        }
         self.add(false, TOP, 0., 0., 1.);
         if !hud.stats {
             // Keep the ship readout and current mission. Command positions
@@ -1365,6 +1377,17 @@ mod tests {
         hud.tutorial = false;
         pixel(&mut lcd, 265 + 15, 222, [0; 3]);
         assert!(Grid(&lcd).lab_apps(hud).is_none());
+    }
+
+    #[test]
+    fn back_label_needs_both_the_strokes_and_the_spaces() {
+        let mut s = lcd();
+        assert!(!Grid(&s).back_label());
+        pixel(&mut s, 233, 228, [255; 3]);
+        pixel(&mut s, 251, 230, [232; 3]);
+        assert!(Grid(&s).back_label());
+        pixel(&mut s, 247, 228, [255; 3]);
+        assert!(!Grid(&s).back_label());
     }
 
     #[test]

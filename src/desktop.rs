@@ -453,7 +453,7 @@ impl Desktop {
         {
             if back
                 && (plan.reserve_picker
-                    || matches!(page, "target" | "battle")
+                    || matches!(page, "target" | "battle" | "deck")
                         && !lost_focus
                         && plan.key_strip.is_some_and(|k| k[4])
                     || page == "dossier"
