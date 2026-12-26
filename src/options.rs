@@ -46,6 +46,7 @@ pub struct Options {
     pub saves: Option<crate::backups::Command>,
     pub boost: crate::boost::Boost,
     pub campaign: Campaign,
+    pub campaign_explicit: bool,
     pub art: Art,
     pub ds: Option<PathBuf>,
     pub layout: crate::field::Style,
@@ -111,7 +112,10 @@ impl Options {
                         o.boost.macca = factor;
                     }
                 }
-                "--campaign" => o.campaign = value()?.to_string_lossy().parse()?,
+                "--campaign" => {
+                    o.campaign = value()?.to_string_lossy().parse()?;
+                    o.campaign_explicit = true;
+                }
                 "--art" => o.art = value()?.to_string_lossy().parse()?,
                 "--ds" => o.ds = Some(value()?.into()),
                 "--game" => o.game = Some(value()?.into()),
@@ -221,6 +225,12 @@ impl Options {
         }
         Ok(Some(o))
     }
+    // A restart reuses the launch arguments. Changing the preference in
+    // either case would switch a different profile on its next launch.
+    pub fn campaign_locked(&self) -> bool {
+        self.data.is_some() || self.campaign_explicit
+    }
+
     pub fn use_packages(&self) -> bool {
         !self.safe_mode
             && (self.with_mods || (!self.headless && self.replay.is_none() && !self.console))

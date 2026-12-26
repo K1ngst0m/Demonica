@@ -18,7 +18,7 @@ pub fn apply(o: &mut Options, args: &[OsString]) -> Result<()> {
     // Offline recovery and package checks must use the campaign selected
     // in the menu, even if graphics settings cannot be loaded.
     if o.saves.is_some() || (o.prepare && o.package.is_some()) {
-        if o.data.is_none() && !explicit(args, "--campaign") {
+        if !o.campaign_locked() {
             o.campaign = campaign(&read(&o.preferences_dir()?)?)?;
         }
         return Ok(());
@@ -77,7 +77,7 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
                 .ok_or_else(|| format!("Invalid {key} in settings.toml").into())
         })
     };
-    if o.data.is_none() && !explicit("--campaign") {
+    if !o.campaign_locked() {
         o.campaign = campaign(prefs)?;
     }
     if !explicit("--art") {
@@ -144,7 +144,16 @@ mod tests {
             (8, 1, 0, 3)
         );
         assert!(o.windowed && !o.fullscreen);
+        assert!(o.campaign_locked());
+        for flags in [vec!["--campaign=redux"], vec!["--campaign", "redux"]] {
+            let args: Vec<_> = flags.into_iter().map(OsString::from).collect();
+            let mut fixed = Options::parse(args.clone())?.unwrap();
+            configure(&mut fixed, &args, &file)?;
+            assert!(fixed.campaign_locked());
+            assert_eq!(fixed.campaign, Campaign::Redux);
+        }
         let mut o = Options::parse([])?.unwrap();
+        assert!(!o.campaign_locked());
         configure(&mut o, &[], &file)?;
         assert_eq!((o.campaign, o.art), (Campaign::ClassicPreview, Art::Ds));
         assert_eq!((o.boost.exp, o.boost.macca, o.volume), (8, 7, 45));

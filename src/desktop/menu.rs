@@ -264,7 +264,7 @@ impl Menu {
             Session => mido::i18n::UNSAVED_PROGRESS_WILL_BE_LOST,
             Resume => "Return to the game.",
             Backups => "Back up or restore the current campaign without changing the other one.",
-            Rules if o.data.is_some() => {
+            Rules if o.campaign_locked() => {
                 "This profile is locked to the campaign selected at launch."
             }
             Rules => "Classic preview uses selected DS rules. Each campaign has its own saves.",
@@ -399,7 +399,7 @@ impl Menu {
         if !item.slider() && by != 0 {
             return Ok(false);
         }
-        if item == Rules && o.data.is_some() {
+        if item == Rules && o.campaign_locked() {
             return Ok(false);
         }
         if item == Card || (!self.cart && matches!(item, Rules | Portraits)) {
