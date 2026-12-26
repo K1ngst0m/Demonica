@@ -40,7 +40,7 @@ impl MapTap {
         touch: &mut Option<(u16, u16)>,
     ) {
         let prior = self.0.take();
-        let Some(page @ ("field" | "map" | "legend")) = page else {
+        let Some(page @ ("field" | "map" | "legend" | "map-select")) = page else {
             return;
         };
         if press {
@@ -55,18 +55,32 @@ impl MapTap {
 // returns before the guest actually accepts a turn on the player's floor.
 #[derive(Default)]
 pub struct MapReturn {
+    panned: bool,
+    stroke: Option<(u16, u16)>,
     back_ticks: u8,
     turning_right: Option<bool>,
     pending: Option<Recenter>,
 }
 #[derive(Default)]
 struct Recenter {
+    panned: bool,
     age: u8,
     sent: bool,
     home_ticks: u8,
     turn: Option<(Pad, f32)>,
 }
 impl MapReturn {
+    // On the current floor the STEP labels stay lit even if the player
+    // marker has scrolled out of view. Remember drags until we close.
+    pub fn track_map(&mut self, touch: Option<(u16, u16)>) {
+        self.stroke = touch.filter(|&(x, y)| (32..=284).contains(&x) && (20..=203).contains(&y));
+        if self.stroke.is_some() {
+            self.panned = true;
+        } else if matches!(touch, Some((290..=319, 104..=131))) {
+            self.panned = false;
+        }
+    }
+
     pub fn poll(
         &mut self,
         closing: bool,
@@ -88,7 +102,10 @@ impl MapReturn {
         };
         let previous = std::mem::replace(&mut self.turning_right, right);
         if closing {
-            self.pending = Some(Recenter::default());
+            self.pending = Some(Recenter {
+                panned: std::mem::take(&mut self.panned),
+                ..Default::default()
+            });
         }
         let Some(mut home) = self.pending.take() else {
             return false;
@@ -105,7 +122,8 @@ impl MapReturn {
             return false;
         }
         home.age += 1;
-        if back {
+        let pan = home.panned && !home.sent;
+        if back || pan {
             if home.home_ticks > 10 {
                 return false;
             }
@@ -135,7 +153,17 @@ impl MapReturn {
             input.buttons = Pad::empty();
             input.circle_x = 0.;
         }
-        let recenter = !closing && !home.sent && self.back_ticks > 8;
+        // Don't join the recenter tap to the preceding stylus drag.
+        if pan && home.age <= 4 {
+            input.touch = self.stroke;
+        }
+        let recenter = !closing
+            && !home.sent
+            && if pan {
+                home.age >= 9 && (!back || self.back_ticks > 8)
+            } else {
+                self.back_ticks > 8
+            };
         home.sent |= recenter;
         self.pending = Some(home);
         recenter

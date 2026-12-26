@@ -206,10 +206,17 @@ impl Layout {
             }
         } else {
             let g = Grid(bottom);
-            // The Phase Shifter question dims the map past the colour
-            // threshold. Its live lower-screen map quad distinguishes this
-            // scan from a fusion reveal, which uses the same upper layers.
-            if g.map() || (hud.map && hud.search && hud.scanning) {
+            if hud.map && g.map_select() {
+                // FIELD is also the embarkation list. While the dungeon map
+                // is underneath, its entire overlay belongs to the map.
+                plan.page = "map-select";
+                plan.expanded_map(hud.style);
+                if g.disembark() && g.strip_key(212) && g.strip_key(265) {
+                    plan.choices = g.field_rows();
+                }
+            } else if g.map() || (hud.map && hud.search && hud.scanning) {
+                // Phase Shifter can dim the grid below the colour threshold.
+                // A live map quad distinguishes it from a fusion reveal.
                 plan.field(&g, hud, expand);
             } else {
                 plan.arrange(g, hud);
@@ -517,6 +524,14 @@ impl Grid<'_> {
                 && b[2] as u16 * 3 > b[1] as u16 * 4
         }) && self.rgb(68, 6)[0] > self.rgb(63, 6)[0].saturating_add(5)
     }
+    fn map_select(&self) -> bool {
+        // MAP SELECT fades from blue to the red CLOSE frame. The edge
+        // opposite the touch ripple survives even the first blend step.
+        [1, 14].into_iter().all(|y| {
+            let [r, g, b] = self.rgb(315, y);
+            r > 95 && g < 145 && b > 75
+        })
+    }
     fn map_back(&self) -> bool {
         // While browsing away from the player the game replaces both
         // STEP labels with dashes and gives B and A identical BACK labels.
@@ -561,17 +576,7 @@ impl Layout {
             self.page = "scan";
         } else if (expand || legend) && !hud.dialogue {
             self.page = if legend { "legend" } else { "map" };
-            self.parts.clear();
-            self.add(false, TOP, 0., 0., 1.);
-            self.parts[0].alpha = 40;
-            if hud.style == Style::Immersive {
-                // Dash, Menu and Confirm belong to the walking HUD. Keep
-                // the legend, floor controls and map grid at the same scale.
-                let k = 240. / 218.;
-                self.add(true, [0., 0., 320., 218.], 200. - 160. * k, 0., k);
-            } else {
-                self.add(true, LOWER, 40., 0., 1.);
-            }
+            self.expanded_map(hud.style);
         } else if !nav && (hud.party || hud.dialogue) {
             if hud.dialogue {
                 self.page = "field-message";
@@ -579,6 +584,19 @@ impl Layout {
             self.compass(hud.style, hud.dialogue);
         }
         self.map_back = matches!(self.page, "field" | "map") && hud.party && g.map_back();
+    }
+    fn expanded_map(&mut self, style: Style) {
+        self.parts.clear();
+        self.add(false, TOP, 0., 0., 1.);
+        self.parts[0].alpha = 40;
+        if style == Style::Immersive {
+            // Dash, Menu and Confirm belong to the walking HUD. Keep
+            // the legend, floor controls and map grid at the same scale.
+            let k = 240. / 218.;
+            self.add(true, [0., 0., 320., 218.], 200. - 160. * k, 0., k);
+        } else {
+            self.add(true, LOWER, 40., 0., 1.);
+        }
     }
     fn navigation(&mut self) {
         // A continuous perspective view. Keep each team slot as one complete
@@ -856,6 +874,32 @@ mod tests {
         assert_eq!(message.page, "field-message");
         assert!(!message.inset(30., 80.));
         assert_eq!(message.touch(359., 168.), None);
+    }
+
+    #[test]
+    fn sector_list_keeps_the_map_geometry_through_both_fades() {
+        let mut screen = (Arc::new(vec![0u8; 320 * 240 * 4]), 320, 240);
+        let mut hud = Hud::default();
+        hud.map = true;
+        for (color, visible) in [
+            ([72, 152, 255], false),
+            ([116, 132, 217], true),
+            ([251, 69, 103], true),
+            ([161, 111, 179], true),
+            ([72, 152, 255], false),
+            ([230, 230, 230], false),
+        ] {
+            for y in [1, 14] {
+                Arc::make_mut(&mut screen.0)[(y * 320 + 315) * 4..][..3].copy_from_slice(&color);
+            }
+            assert_eq!(Grid(&screen).map_select(), visible);
+            if visible {
+                let page = Layout::new(&screen, false, false, hud, true);
+                assert_eq!(page.page, "map-select");
+                assert_eq!(page.touch(359., 168.), Some((304, 152)));
+                assert!(page.choices.is_none());
+            }
+        }
     }
 
     #[test]

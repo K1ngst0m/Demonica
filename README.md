@@ -26,7 +26,9 @@ Bring your own decrypted US copy of *Strange Journey Redux* (`.3ds`, `.cci` or `
 - **Windows** — Extract the ZIP and run `demonica.exe`.
 - **Linux** — Extract the tarball and run `./demonica`, or make the AppImage executable and open it.
 
-Select your game when prompted. Use the arrow keys, **Enter** and **Esc**. On Steam Deck, use the left stick or D-pad to move, **A** to confirm and **B** to go back. Press **M** or **RT** to expand the map. Hold **Tab** or **LT** to see the touch screen.
+Select your game when prompted. Use the arrow keys, **Enter** and **Esc**. On Steam Deck, use the left stick or D-pad to move, **A** to confirm and **B** to go back. Hold **Tab** or **LT** to see the touch screen.
+
+Press **M** or **RT** to expand the map. Pan with movement controls or drag with the mouse. Change floors with **Q/E**, the shoulder buttons or the mouse wheel. **Backspace/Select** opens the sector list, **Y** shows the legend and **Enter/A** recenters the map.
 
 Open settings with **F6** or **LT + Start** to adjust volume, display and battle rewards (1× to 8×). For yellow values, save your progress and choose **Restart or quit → Apply and restart**. The settings menu supports English, Japanese and Simplified Chinese. This setting only changes the menu.
 

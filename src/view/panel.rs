@@ -342,8 +342,8 @@ impl Layout {
                 );
             }
             "field" | "field-message" => self.block(i..n, Tone::Map),
-            "map" | "legend" | "files" | "name" | "dossier" | "apps" | "mission" | "notice"
-            | "outcome" | "analysis" => self.block(i..n, Tone::Dark),
+            "map" | "map-select" | "legend" | "files" | "name" | "dossier" | "apps" | "mission"
+            | "notice" | "outcome" | "analysis" => self.block(i..n, Tone::Dark),
             "mission-log" | "mission-transition" => self.block(i..n, Tone::Dark),
             "documents" => {
                 let end = self.parts[i..]

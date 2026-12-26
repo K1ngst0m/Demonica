@@ -1,5 +1,6 @@
 mod bindings;
 mod focus;
+mod map;
 use bindings::Bindings;
 pub mod menu;
 use crate::{view::Layout, Options, Result};
@@ -102,6 +103,7 @@ pub struct Desktop {
     command_click: crate::desktop_choice::CommandClick,
     legend_hold: Option<(u16, u16)>,
     map_tap: crate::desktop_choice::MapTap,
+    browse: map::Browse,
     last: Option<Layout>,
     frames: u64,
     shared_frames: u64,
@@ -186,6 +188,7 @@ impl Desktop {
             command_click: Default::default(),
             legend_hold: None,
             map_tap: Default::default(),
+            browse: Default::default(),
             peek: false,
             last: None,
             frames: 0,
@@ -213,6 +216,7 @@ impl Desktop {
         self.answer_tap = Default::default();
         self.selection = Default::default();
         self.map_tap = Default::default();
+        self.browse = Default::default();
         self.lesson_click = Default::default();
         self.file_click = Default::default();
         self.row_click = Default::default();
@@ -474,6 +478,17 @@ impl Desktop {
                         row_press = touch;
                     }
                     self.block_click = true;
+                } else if page == "map-select" {
+                    if click.is_some() && focused {
+                        if let (Some(rows), Some((u, v))) = (plan.choices, touch) {
+                            if u >= 258 && v < 16 {
+                                input.touch = touch;
+                            } else {
+                                self.selection.destination(rows, u, v);
+                            }
+                        }
+                    }
+                    self.block_click = true;
                 } else if matches!(page, "tutorial" | "disembark") {
                     if click.is_some() && focused {
                         if let ("disembark", Some(rows), Some((u, v @ 0..=187))) =
@@ -634,7 +649,8 @@ impl Desktop {
             self.last
                 .as_ref()
                 .filter(|_| {
-                    page != "disembark" || (focused && input.circle_x == 0. && input.circle_y == 0.)
+                    !matches!(page, "disembark" | "map-select")
+                        || (focused && input.circle_x == 0. && input.circle_y == 0.)
                 })
                 .and_then(|plan| plan.choices),
             &mut input.buttons,
@@ -646,6 +662,7 @@ impl Desktop {
                 .and_then(|p| p.commands),
             &mut input.buttons,
         );
+        let map_back_click = back && focused && !mouse.left() && click.is_none();
         let back = input.buttons.contains(Pad::B);
         let y = input.buttons.contains(Pad::Y);
         if !back {
@@ -660,7 +677,7 @@ impl Desktop {
         let was_open = self.map_open;
         let held_legend = self.legend_hold.is_some();
         if matches!(page, "map" | "field" | "legend") && !self.peek {
-            let dismiss = back && !self.consume_back && page != "field";
+            let dismiss = (back || map_back_click) && !self.consume_back && page != "field";
             let legend = y && !self.consume_y && page != "field";
             if dismiss {
                 self.consume_back = true
@@ -675,19 +692,44 @@ impl Desktop {
             } else if (toggle || dismiss) && page != "legend" {
                 self.map_open = !self.map_open;
             }
-            if self.legend_hold.is_some() {
-                input.touch = self.legend_hold;
+            if !held_legend {
+                input.touch = self.legend_hold.or(input.touch);
             }
         } else {
             self.legend_hold = None
         }
-        if self.consume_back {
+        if page == "map-select" {
+            // Let B reach the game while FIELD is active, but do not
+            // also close the expanded map when that same press returns.
+            self.consume_back = back;
+            if (map_back_click || toggle) && self.last.as_ref().is_some_and(|p| p.choices.is_some())
+            {
+                input.touch = Some((281, 8));
+            }
+        } else if self.consume_back {
             input.buttons.remove(Pad::B);
         }
         if self.consume_y {
             input.buttons.remove(Pad::Y);
         }
         let closing = was_open && !self.map_open;
+        let floor = wheel
+            .filter(|&(x, y, _)| {
+                let (dx, dy, k) = viewport(self.canvas.window().size());
+                self.last
+                    .as_ref()
+                    .is_some_and(|plan| plan.touch((x - dx) / k, (y - dy) / k).is_some())
+            })
+            .map_or(0, |(_, _, delta)| delta);
+        let map_keypress = self.browse.poll(
+            matches!(page, "map" | "legend") || (page == "field" && self.map_open),
+            page == "map" && focused && !lost_focus && !closing && !mouse.left() && click.is_none(),
+            floor,
+            &mut input,
+        );
+        if page == "map" && !closing {
+            self.map_return.track_map(input.touch);
+        }
         let recenter = self.map_return.poll(
             closing,
             self.last.as_ref().is_some_and(|p| p.map_back),
@@ -709,7 +751,12 @@ impl Desktop {
         }
         self.map_tap.poll(
             map_active.then_some(page),
-            recenter || click.is_some() || (!held_legend && self.legend_hold.is_some()),
+            recenter
+                || click.is_some()
+                || map_keypress
+                || map_back_click
+                || (toggle && page == "map-select")
+                || (!held_legend && self.legend_hold.is_some()),
             &mut input.touch,
         );
         Ok(Some(input))
@@ -889,7 +936,7 @@ impl Desktop {
     ) -> Result<()> {
         use mido::metrics::{Scene, Tick};
         let scene = match self.last.as_ref().map(|l| l.page).unwrap_or_default() {
-            "field" | "scan" | "map" | "legend" => Scene::Field,
+            "field" | "scan" | "map" | "legend" | "map-select" => Scene::Field,
             "action" | "battle" | "target" | "negotiation" | "analysis" | "condition"
             | "outcome" => Scene::Combat,
             "fusion" | "fusion-list" => Scene::Fusion,

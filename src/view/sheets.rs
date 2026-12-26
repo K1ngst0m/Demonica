@@ -331,7 +331,7 @@ impl Grid<'_> {
             .all(|x| self.rgb(x, 11) == [23, 109, 219])
             && [77, 244].into_iter().all(|x| self.rgb(x, 11)[2] < 125)
     }
-    fn field_rows(&self) -> Option<ChoiceRows> {
+    pub(super) fn field_rows(&self) -> Option<ChoiceRows> {
         let rows = (31..188).step_by(18);
         let focus = rows.clone().find(|&y| {
             [y - 12, y + 9]
@@ -468,7 +468,7 @@ impl Grid<'_> {
         // The single centred field slot has no scroll bar.
         [28, 182].into_iter().all(|y| self.rgb(312, y) == [255; 3])
     }
-    fn strip_key(&self, x: usize) -> bool {
+    pub(super) fn strip_key(&self, x: usize) -> bool {
         // Look for ink above and below the dashes on unavailable keys.
         self.bright(x + 15, 222)
             && [226, 227, 233, 234]
