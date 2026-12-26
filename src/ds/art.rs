@@ -12,6 +12,7 @@ use zakuro_gpu::{
 };
 
 mod icons;
+mod radio;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Art {
@@ -134,6 +135,8 @@ fn make(ds: &Cartridge, game: &Title, dir: &Path) -> Result<()> {
         }
     }
     let poses = files.len();
+    radio::mount(ds, game, dir, &mut files)?;
+    let calls = files.len() - poses;
     icons::mount(ds, game, dir, &mut files)?;
     let entries = files
         .iter()
@@ -144,8 +147,8 @@ fn make(ds: &Cartridge, game: &Title, dir: &Path) -> Result<()> {
         format!(r#"{{"textures":{{{}}}}}"#, entries.join(",")),
     )?;
     println!(
-        "ds_portrait_keys={poses} ds_icon_keys={} fallback=redux",
-        files.len() - poses
+        "ds_portrait_keys={poses} ds_icon_keys={} ds_radio_keys={calls} fallback=redux",
+        files.len() - poses - calls
     );
     Ok(())
 }
