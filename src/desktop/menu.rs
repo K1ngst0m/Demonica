@@ -21,16 +21,17 @@ enum Item {
     Money,
     Resolution,
     Window,
+    Language,
     Volume,
     Packs,
     Card,
 }
 use Item::{
-    Art as Portraits, Campaign as Rules, Card, Exp, Money, Packs, Resolution, Resume, Volume,
-    Window,
+    Art as Portraits, Campaign as Rules, Card, Exp, Language, Money, Packs, Resolution, Resume,
+    Volume, Window,
 };
-const ROWS: [Item; 10] = [
-    Resume, Rules, Portraits, Exp, Money, Resolution, Window, Volume, Packs, Card,
+const ROWS: [Item; 11] = [
+    Resume, Rules, Portraits, Exp, Money, Resolution, Window, Language, Volume, Packs, Card,
 ];
 const MODES: [&str; 3] = ["auto", "windowed", "fullscreen"];
 const LABELS: [&str; 3] = ["Automatic", "Windowed", "Fullscreen"];
@@ -59,12 +60,14 @@ fn step(v: u32, by: i32, n: u32) -> u32 {
     1 + (v as i32 - 1 + by).rem_euclid(n as i32) as u32
 }
 
+mod language;
 mod textures;
-const VISIBLE: usize = 10;
+const VISIBLE: usize = ROWS.len();
 
 pub struct Menu {
     row: usize,
     root: PathBuf,
+    lang: language::Language,
     game: Campaign,
     art: Art,
     volume: u8,
@@ -85,6 +88,7 @@ impl Menu {
         Ok(Self {
             row: 0,
             root: o.preferences_dir()?,
+            lang: language::Language::new(&o.menu_language),
             game: o.campaign,
             art: o.art,
             volume: o.volume,
@@ -101,13 +105,13 @@ impl Menu {
     }
     fn rows(&self, o: &Options, art: &Artwork) -> Vec<Line> {
         if let Some(m) = &self.manager {
-            return m.rows(art);
+            return m.rows(art, &self.lang);
         }
         if let Some(b) = &self.browser {
             return b
                 .rows()
                 .into_iter()
-                .map(|(k, v)| Line(k, v, false))
+                .map(|(k, v)| Line(self.lang.path(&k), v, false))
                 .collect();
         }
         ROWS.iter()
@@ -140,6 +144,7 @@ impl Menu {
                         LABELS[self.mode].into(),
                         self.mode != mode(o),
                     ),
+                    Language => ("Menu language", self.lang.label().to_owned(), false),
                     Volume => ("Volume", format!("{}%", self.volume), false),
                     Packs => ("Texture packs", art.pack_status().to_owned(), false),
                     Card => (
@@ -153,21 +158,21 @@ impl Menu {
                         self.new_card,
                     ),
                 };
-                Line(name.into(), val, later)
+                Line(self.lang.text(name), self.lang.text(&val), later)
             })
             .collect()
     }
     fn hint(&self, o: &Options, art: &Artwork) -> String {
         if !self.note.is_empty() {
-            return self.note.clone();
+            return self.lang.text(&self.note);
         }
         if let Some(m) = &self.manager {
-            return m.hint(self.row, art);
+            return m.hint(self.row, art, &self.lang);
         }
         if let Some(b) = &self.browser {
-            return b.hint().into();
+            return self.lang.path(b.hint());
         }
-        match ROWS[self.row] {
+        self.lang.text(match ROWS[self.row] {
             Resume => "Return to the game.",
             Rules if o.data.is_some() => {
                 "This profile is locked to the campaign selected at launch."
@@ -178,18 +183,18 @@ impl Menu {
             Money => "Scale battle winnings. Shop prices and treasure stay the same.",
             Resolution => "Higher values improve 3D detail and increase GPU usage.",
             Window => "Automatic opens fullscreen on Steam Deck and windowed on desktop.",
+            Language => "Changes this menu only. Game text stays in English.",
             Volume => "Adjust game audio. The new volume takes effect when you resume.",
             Packs => "Install, update or remove packs and choose which textures to use.",
             Card if crate::options::launcher().is_some() => {
                 "Choose your original US .nds in RecompLauncher Setup."
             }
             Card => "Select your untrimmed US .nds for Classic preview and DS artwork.",
-        }
-        .into()
+        })
     }
     fn browse(&mut self) -> Result<()> {
         if crate::options::launcher().is_some() {
-            self.note = "Add the original US .nds file in RecompLauncher Setup.".into();
+            self.note = "Choose your original US .nds in RecompLauncher Setup.".into();
         } else {
             self.browser = Some(Browser::open(&self.root, false)?.with_extensions(&["nds"]));
             self.row = 0;
@@ -297,6 +302,11 @@ impl Menu {
                 settings::set(&self.root, "window", value(MODES[next]))?;
                 self.mode = next;
             }
+            Language => {
+                let next = self.lang.step(by);
+                settings::set(&self.root, "menu_language", value(next))?;
+                self.lang = language::Language::new(next);
+            }
             Volume => {
                 let next = (i32::from(self.volume) + 10 * by).clamp(0, 100) as u8;
                 settings::set(&self.root, "volume", value(i64::from(next)))?;
@@ -397,11 +407,7 @@ impl Desktop {
                 } else {
                     "SYSTEM CONFIG"
                 };
-                let status = format!(
-                    "{}   /   {} art",
-                    label(o.campaign),
-                    art_name(art.current())
-                );
+                let status = m.lang.status(label(o.campaign), art_name(art.current()));
                 let rows = m.rows(o, art);
                 offset = offset
                     .min(rows.len().saturating_sub(VISIBLE))
@@ -410,7 +416,14 @@ impl Desktop {
                 let visible = &rows[offset..rows.len().min(offset + VISIBLE)];
                 texture.update(
                     None,
-                    paint.draw(title, &status, visible, m.row - offset, &m.hint(o, art)),
+                    paint.draw(
+                        &m.lang,
+                        title,
+                        &status,
+                        visible,
+                        m.row - offset,
+                        &m.hint(o, art),
+                    ),
                     W * 4,
                 )?;
                 let (x, y, k) = viewport(self.canvas.output_size()?);

@@ -73,6 +73,11 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
     if !explicit("--resolution") {
         o.resolution = number("resolution", 2, 1, 4)?;
     }
+    o.menu_language = prefs
+        .get("menu_language")
+        .and_then(|v| v.as_str())
+        .unwrap_or("en")
+        .to_owned();
     if !explicit("--volume") {
         o.volume = number("volume", 100, 0, 100)? as u8;
     }
@@ -150,7 +155,10 @@ mod tests {
         let _c = Campaign::ClassicPreview.session(&classic)?;
         assert!(classic.join("user/.demonica-campaign").is_file());
         assert_eq!(original, mido::saves::hash(&redux.join("user"), None)?);
-        fs::write(root.join("settings.toml"), "exp=8\nart='ds'")?;
+        fs::write(
+            root.join("settings.toml"),
+            "exp=8\nart='ds'\nmenu_language='ja'",
+        )?;
         let mut o = Options::parse([
             "--raw-replay".into(),
             "inputs".into(),
@@ -161,6 +169,7 @@ mod tests {
         apply(&mut o, &[])?;
         assert_eq!(o.art, Art::Redux);
         assert_eq!(o.boost.exp, 1);
+        assert!(o.menu_language.is_empty());
         Ok(())
     }
 }

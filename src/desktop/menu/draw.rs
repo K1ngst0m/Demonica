@@ -10,7 +10,7 @@ const Y: usize = 78;
 pub(super) fn first_row(visible: usize) -> usize {
     Y + (super::VISIBLE - visible) * STEP / 2
 }
-pub const STEP: usize = 48;
+pub const STEP: usize = 44;
 const WHITE: u32 = 0xf0f7ff;
 const BLUE: u32 = 0x64d9ff;
 const CYAN: u32 = 0x7dffed;
@@ -39,9 +39,50 @@ fn sheet(game: &Title, name: &str, compressed: bool) -> Option<Vec<u8>> {
     }
     Some(data)
 }
+
+#[derive(Clone)]
+struct Fonts([FontRef<'static>; 3]);
+impl Fonts {
+    fn new() -> Result<Self> {
+        Ok(Self([
+            FontRef::try_from_slice(include_bytes!("../../../assets/NotoSans-SemiBold.ttf"))?,
+            FontRef::try_from_slice(include_bytes!("../../../engine/vendor/menu-font.ttf"))?,
+            FontRef::try_from_slice(include_bytes!("../../../assets/DemonicaMenu.ttf"))?,
+        ]))
+    }
+    fn font(&self, ch: char) -> &FontRef<'static> {
+        self.0
+            .iter()
+            .find(|f| f.glyph_id(ch).0 != 0)
+            .unwrap_or(&self.0[0])
+    }
+    fn advance(&self, ch: char, size: f32) -> f32 {
+        let f = self.font(ch).as_scaled(size);
+        f.h_advance(f.glyph_id(ch))
+    }
+    fn width(&self, s: &str, size: f32) -> usize {
+        s.chars().map(|c| self.advance(c, size)).sum::<f32>().ceil() as usize
+    }
+    // Latin words stay together. A Japanese or Chinese line need not contain spaces.
+    fn lines<'a>(&self, text: &'a str) -> (&'a str, &'a str) {
+        let mut width = 0.;
+        let mut last = 0;
+        for (pos, c) in text.char_indices() {
+            if pos > 0 && (c.is_whitespace() || (c >= '\u{3000}' && !"、。，！？）".contains(c)))
+            {
+                last = pos;
+            }
+            width += self.advance(c, 28.);
+            if width > 1008. {
+                let (a, b) = text.split_at(if last == 0 { pos } else { last });
+                return (a.trim_end(), b.trim_start());
+            }
+        }
+        (text, "")
+    }
+}
 pub(super) struct Paint {
-    messages: mido::i18n::Catalog,
-    font: FontRef<'static>,
+    fonts: Fonts,
     base: Vec<u8>,
     parent: Vec<u8>,
     pixels: Vec<u8>,
@@ -50,8 +91,7 @@ pub(super) struct Paint {
 impl Paint {
     pub fn new(game: &Title) -> Result<Self> {
         let mut p = Self {
-            messages: mido::i18n::Catalog::new("en", Default::default()),
-            font: FontRef::try_from_slice(include_bytes!("../../../assets/NotoSans-SemiBold.ttf"))?,
+            fonts: Fonts::new()?,
             base: vec![],
             parent: vec![],
             pixels: vec![0; W * H * 4],
@@ -102,27 +142,18 @@ impl Paint {
             }
         }
     }
-    fn width(&self, s: &str, size: f32) -> usize {
-        let f = self.font.as_scaled(size);
-        s.chars()
-            .map(|c| f.h_advance(f.glyph_id(c)))
-            .sum::<f32>()
-            .ceil() as usize
-    }
     fn text(&mut self, x: usize, baseline: usize, width: usize, s: &str, size: f32, c: u32) {
-        let font = self.font.clone();
-        let f = font.as_scaled(size);
+        let fonts = self.fonts.clone();
         let mut at = x as f32;
         let right = (x + width) as f32;
-        let clipped = self.width(s, size) > width;
+        let clipped = self.fonts.width(s, size) > width;
         let mut color = (c << 8 | 255).to_be_bytes();
         for ch in s.chars() {
-            let mut g = f.scaled_glyph(ch);
-            let adv = f.h_advance(g.id);
-            let stop = clipped && at + adv + f.h_advance(f.glyph_id('…')) > right;
-            if stop {
-                g = f.scaled_glyph('…');
-            }
+            let adv = fonts.advance(ch, size);
+            let stop = clipped && at + adv + fonts.advance('…', size) > right;
+            let symbol = if stop { '…' } else { ch };
+            let f = fonts.font(symbol).as_scaled(size);
+            let mut g = f.scaled_glyph(symbol);
             g.position = point(at, baseline as f32);
             if let Some(out) = f.outline_glyph(g) {
                 let b = out.px_bounds();
@@ -149,6 +180,7 @@ impl Paint {
     }
     pub(super) fn draw(
         &mut self,
+        lang: &super::language::Language,
         title: &str,
         status: &str,
         rows: &[Line],
@@ -156,9 +188,9 @@ impl Paint {
         help: &str,
     ) -> &[u8] {
         self.pixels.copy_from_slice(&self.base);
-        self.text(72, 41, 620, title, 40., BLUE);
+        self.text(72, 41, 576, &lang.text(title), 40., BLUE);
         self.text(
-            W - 72 - self.width(status, 29.).min(472),
+            W - 72 - self.fonts.width(status, 29.).min(472),
             39,
             472,
             status,
@@ -166,46 +198,45 @@ impl Paint {
             CYAN,
         );
         for (i, Line(k, v, later)) in rows.iter().enumerate() {
-            let k = self.messages.get(k).into_owned();
             let y = Y + i * STEP;
             let active = i == selected;
-            let slider = title == "SYSTEM CONFIG" && (1..=7).contains(&i);
+            let slider = title == "SYSTEM CONFIG" && (1..=8).contains(&i);
             if active {
-                for dy in 0usize..47 {
+                for dy in 0usize..STEP - 1 {
                     let cut = 17usize.saturating_sub(dy);
-                    let end = dy.saturating_sub(29);
+                    let end = dy.saturating_sub(STEP - 19);
                     self.rect(61 + cut, y + dy, 1078 - cut - end, 1, 0x62ecff);
-                    if (3..44).contains(&dy) {
+                    if (3..STEP - 4).contains(&dy) {
                         self.rect(64 + cut, y + dy, 1072 - cut - end, 1, 0x000000);
                     }
                 }
                 if let Some(panel) = self.window.take() {
-                    self.blit(&panel, 386, 131, 72, 12, 568, y + 5);
+                    self.blit(&panel, 386, 131, 72, 12, 568, y + 3);
                     self.window = Some(panel);
                 }
-                self.pointer(81, y + 13, true, CYAN);
+                self.pointer(81, y + 11, true, CYAN);
             } else {
                 self.rect(
                     72,
                     y + 2,
                     W - 144,
-                    43,
+                    STEP - 5,
                     if i % 2 == 0 { 0x15385c } else { 0x122f50 },
                 );
             }
-            self.text(111, y + 33, 685, &k, 34., if active { GOLD } else { WHITE });
+            self.text(111, y + 31, 685, k, 34., if active { GOLD } else { WHITE });
             if slider {
-                self.pointer(823, y + 13, false, if active { CYAN } else { 0x548ac1 });
-                self.pointer(1086, y + 13, true, if active { CYAN } else { 0x548ac1 });
+                self.pointer(823, y + 11, false, if active { CYAN } else { 0x548ac1 });
+                self.pointer(1086, y + 11, true, if active { CYAN } else { 0x548ac1 });
             }
             let vx = if slider {
-                962 - self.width(v, 32.).min(230) / 2
+                962 - self.fonts.width(v, 32.).min(230) / 2
             } else {
-                1096 - self.width(v, 32.).min(276)
+                1096 - self.fonts.width(v, 32.).min(276)
             };
             self.text(
                 vx,
-                y + 32,
+                y + 30,
                 if slider { 230 } else { 276 },
                 v,
                 32.,
@@ -216,23 +247,12 @@ impl Paint {
         self.rect(68, note, W - 136, 100, 0x081628);
         self.rect(68, note, 5, 100, 0x337bd5);
         self.rect(W - 73, note, 5, 100, 0x337bd5);
-        let help = self.messages.get(help).into_owned();
-        let mut line = String::new();
-        for word in help.split_whitespace() {
-            if !line.is_empty() && self.width(&format!("{line} {word}"), 28.) > 1008 {
-                break;
-            }
-            if !line.is_empty() {
-                line.push(' ');
-            }
-            line.push_str(word);
-        }
-        let rest = help.strip_prefix(&line).unwrap_or("").trim_start();
-        self.text(96, note + 39, 1008, &line, 28., WHITE);
+        let (line, rest) = self.fonts.lines(help);
+        self.text(96, note + 39, 1008, line, 28., WHITE);
         if !rest.is_empty() {
             self.text(96, note + 78, 1008, rest, 28., WHITE);
         } else if rows.iter().any(|l| l.2) {
-            let s = "Yellow values apply on restart";
+            let s = &lang.text("Yellow values apply on restart");
             self.text(96, note + 78, 1008, s, 25., GOLD);
         }
         // Keep shorter dialogs together over a dimmed copy of System Config.
@@ -254,5 +274,63 @@ impl Paint {
             self.pixels[start..].copy_from_slice(&self.parent[start..]);
         }
         &self.pixels
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::desktop::menu::language::{Language, LOCAL};
+    #[test]
+    fn localized_menu_and_pack_labels_fit_the_embedded_faces() -> Result<()> {
+        let fonts = Fonts::new()?;
+        for code in ["en", "ja", "zh"] {
+            let lang = Language::new(code);
+            let labels = LOCAL.iter().map(|t| t.0).chain([
+                "Resume",
+                "Volume",
+                "Fullscreen",
+                "Windowed",
+                "Cancel",
+                "Enabled",
+                "On",
+                "Off",
+                "Update",
+                "日本語",
+                "简体中文",
+            ]);
+            for label in labels {
+                let s = lang.text(label);
+                assert!(!s.contains('\x1f'));
+                for ch in s.chars() {
+                    assert_ne!(fonts.font(ch).glyph_id(ch).0, 0, "{ch} in {s}");
+                }
+                let message = s
+                    .replace("{n}", "123456")
+                    .replace("{total}", "200000")
+                    .replace("{keys}", "173456")
+                    .replace("{decoded}", "163456");
+                let (a, b) = fonts.lines(&message);
+                for line in [a, b] {
+                    assert!(fonts.width(line, 28.) <= 1008, "{line}");
+                }
+                if label == label.to_uppercase() {
+                    assert!(fonts.width(&s, 40.) <= 576, "{s}");
+                }
+            }
+            for label in [
+                "Classic preview",
+                "Automatic",
+                "Fullscreen",
+                "Windowed",
+                lang.label(),
+            ] {
+                assert!(fonts.width(&lang.text(label), 32.) <= 230, "{label}");
+            }
+            let status = lang.status("Classic preview", "Nintendo DS");
+            assert!(fonts.width(&status, 29.) <= 472, "{status}");
+        }
+        assert!(Y + super::super::VISIBLE * STEP + 116 <= H);
+        Ok(())
     }
 }

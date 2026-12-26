@@ -25,7 +25,7 @@ Bring your own decrypted US copy of *Strange Journey Redux* (`.3ds`, `.cci` or `
 
 Select your game when prompted. Use the arrow keys to move, **Enter** to confirm and **Esc** to go back. Press **M** or **RT** to expand the map. Hold **Tab** or **LT** to see the touch screen.
 
-Open settings with **F6** or **LT + Start** to adjust volume, display and battle rewards (1× to 8×). Yellow values take effect on restart.
+Open settings with **F6** or **LT + Start** to adjust volume, display and battle rewards (1× to 8×). Yellow values take effect on restart. The settings menu supports English, Japanese and Simplified Chinese. Game text stays in English.
 
 In **Texture packs**, choose a Citra or Azahar ZIP or folder. Both campaigns share the library. You can update a pack, turn categories on or off, or remove the installed copy. Press **F7** to compare with the pack off.
 

@@ -56,6 +56,7 @@ pub struct Options {
     pub fullscreen: bool,
     pub windowed: bool,
     pub volume: u8,
+    pub menu_language: String,
     pub replay: Option<PathBuf>,
     pub record: Option<PathBuf>,
     pub textures: Option<PathBuf>,

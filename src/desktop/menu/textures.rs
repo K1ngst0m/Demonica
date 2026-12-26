@@ -1,6 +1,6 @@
 //! Controller and pointer navigation for Mido's texture library.
 //! Only the main thread commits an installation, after explicit confirmation.
-use super::{Artwork, Browser, Line, Pick, Result};
+use super::{language::Language, Artwork, Browser, Line, Pick, Result};
 use crate::packs::textures::{stage, Entry, Library, Staged};
 use mido::mods::transaction::Batch;
 use std::{
@@ -55,10 +55,10 @@ impl Manager {
         }
     }
 
-    pub fn rows(&self, art: &Artwork) -> Vec<Line> {
+    pub fn rows(&self, art: &Artwork, lang: &Language) -> Vec<Line> {
         match &self.page {
             Page::Library => {
-                let mut rows = vec![line("Install or update", ">")];
+                let mut rows = vec![line(lang.text("Install or update"), ">")];
                 for p in &self.library.packs {
                     let state = if !p.enabled {
                         "Off"
@@ -69,107 +69,111 @@ impl Manager {
                     } else {
                         "Inactive"
                     };
-                    rows.push(line(&p.name, state));
+                    rows.push(line(&p.name, &lang.text(state)));
                 }
                 rows
             }
             Page::Browse(b) => b
                 .rows()
                 .into_iter()
-                .map(|(k, v)| Line(k, v, false))
+                .map(|(k, v)| Line(lang.path(&k), v, false))
                 .collect(),
-            Page::Reading(..) => vec![line("Cancel import", "")],
+            Page::Reading(..) => vec![line(lang.text("Cancel import"), "")],
             Page::Confirm(s) => vec![
-                line("Cancel", ""),
+                line(lang.text("Cancel"), ""),
                 line(
                     &s.entry.name,
-                    if self.library.existing(&s.entry).is_some() {
+                    &lang.text(if self.library.existing(&s.entry).is_some() {
                         "Update"
                     } else {
                         "Install"
-                    },
+                    }),
                 ),
             ],
             Page::Remove(i) => vec![
-                line("Keep installed", ""),
-                line(&self.library.packs[*i].name, "Remove"),
+                line(lang.text("Keep installed"), ""),
+                line(&self.library.packs[*i].name, &lang.text("Remove")),
             ],
             Page::Edit(i) => {
                 let p = &self.library.packs[*i];
                 let mut rows = vec![line(
                     &p.name,
-                    if p.enabled { "Enabled" } else { "Disabled" },
+                    &lang.text(if p.enabled { "Enabled" } else { "Disabled" }),
                 )];
                 for (cat, n) in &p.counts {
                     rows.push(line(
-                        cat.label(),
+                        lang.text(cat.label()),
                         &format!(
                             "{}   {}",
                             n,
-                            if p.disabled.contains(cat) {
+                            lang.text(if p.disabled.contains(cat) {
                                 "Off"
                             } else {
                                 "On"
-                            }
+                            })
                         ),
                     ));
                 }
-                rows.push(line("Remove installed copy", ">"));
+                rows.push(line(lang.text("Remove installed copy"), ">"));
                 rows
             }
         }
     }
 
-    pub fn hint(&self, row: usize, art: &Artwork) -> String {
-        match &self.page {
+    pub fn hint(&self, row: usize, art: &Artwork, lang: &Language) -> String {
+        lang.text(match &self.page {
             Page::Library if row == 0 => {
-                "Choose a Citra or Azahar ZIP or folder for Strange Journey Redux.".into()
+                "Choose a Citra or Azahar ZIP or folder for Strange Journey Redux."
             }
             Page::Library => {
                 let p = &self.library.packs[row - 1];
-                format!(
-                    "{} selected / {} files. Open to change categories or remove.",
-                    p.selected(),
-                    p.counts.values().sum::<usize>()
-                )
+                return lang
+                    .text("{n} of {total} files selected. Open to choose categories or remove.")
+                    .replace("{n}", &p.selected().to_string())
+                    .replace("{total}", &p.counts.values().sum::<usize>().to_string());
             }
-            Page::Browse(b) => b.hint().into(),
-            Page::Reading(_, n) => format!("Checking files ({})", n.load(Ordering::Relaxed)),
+            Page::Browse(b) => return lang.path(b.hint()),
+            Page::Reading(_, n) => {
+                return lang
+                    .text("Checking files ({n})")
+                    .replace("{n}", &n.load(Ordering::Relaxed).to_string())
+            }
             Page::Confirm(s) if self.library.existing(&s.entry).is_some() => {
-                "Replace the installed copy and keep its category settings.".into()
+                "Replace the installed copy and keep its category settings."
             }
             Page::Confirm(_) if active(&self.library).is_some() => {
-                "Activating this pack will turn off the current one.".into()
+                "Enabling this pack will turn off the current one."
             }
-            Page::Confirm(s) => format!(
-                "{} textures. Both campaigns share the installation.",
-                s.entry.selected()
-            ),
-            Page::Remove(_) => "Your original files and saves will stay untouched.".into(),
+            Page::Confirm(s) => {
+                return lang
+                    .text("{n} textures. Both campaigns share the installation.")
+                    .replace("{n}", &s.entry.selected().to_string())
+            }
+            Page::Remove(_) => "Your original files and saves will stay untouched.",
             Page::Edit(i) => {
                 let p = &self.library.packs[*i];
                 if row == p.counts.len() + 1 {
-                    return "Only the installed copy will be removed.".into();
-                }
-                if !p.enabled {
-                    return if active(&self.library).is_some() {
+                    "Only the installed copy will be removed."
+                } else if !p.enabled {
+                    if active(&self.library).is_some() {
                         "Enabling this pack will turn off the current one."
                     } else {
                         "Enable this pack to use the selected categories."
                     }
-                    .into();
-                }
-                if p.selected() == 0 {
-                    return "All categories are off.".into();
-                }
-                match art.counts(p) {
-                    Some((keys, decoded)) => format!(
-                        "Indexed {keys}, loaded {decoded}. Matching files override DS artwork."
-                    ),
-                    None => "Inactive. Check installed files or resume and toggle with F7.".into(),
+                } else if p.selected() == 0 {
+                    "All categories are off."
+                } else if let Some((keys, decoded)) = art.counts(p) {
+                    return lang
+                        .text(
+                            "Indexed {keys}, loaded {decoded}. Matching files override DS artwork.",
+                        )
+                        .replace("{keys}", &keys.to_string())
+                        .replace("{decoded}", &decoded.to_string());
+                } else {
+                    "Inactive. Check installed files or resume and toggle with F7."
                 }
             }
-        }
+        })
     }
 
     fn read(&mut self, root: PathBuf, source: PathBuf) -> Result<()> {

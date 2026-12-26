@@ -1,0 +1,154 @@
+//! Only System Config text passes through here. Pack names, paths and the
+//! cartridge's dialogue belong to the user or game.
+use mido::i18n;
+
+const LANGUAGES: [(&str, &str); 3] = [("en", "English"), ("ja", "日本語"), ("zh", "简体中文")];
+
+pub(super) struct Language {
+    index: usize,
+    catalog: i18n::Catalog,
+}
+
+impl Language {
+    pub fn new(code: &str) -> Self {
+        let index = LANGUAGES.iter().position(|(k, _)| *k == code).unwrap_or(0);
+        let labels = LOCAL
+            .iter()
+            .filter_map(|(en, ja, zh)| {
+                let translated = match index {
+                    1 => ja,
+                    2 => zh,
+                    _ => return None,
+                };
+                Some((en.to_string(), translated.to_string()))
+            })
+            .collect();
+        Self {
+            index,
+            catalog: i18n::Catalog::new(LANGUAGES[index].0, labels),
+        }
+    }
+    pub fn label(&self) -> &'static str {
+        LANGUAGES[self.index].1
+    }
+    pub fn step(&self, by: i32) -> &'static str {
+        LANGUAGES[(self.index as i32 + by).rem_euclid(LANGUAGES.len() as i32) as usize].0
+    }
+    pub fn text(&self, s: &str) -> String {
+        // Context matters. For example Mido's ACTIVE describes a quest.
+        let key = match s {
+            "Resume" | "Volume" | "Windowed" | "Fullscreen" | "Cancel" | "Update" | "Enabled"
+            | "On" | "Off" => i18n::binding(s),
+            _ => s,
+        };
+        self.catalog.get(key).into_owned()
+    }
+    pub fn path(&self, s: &str) -> String {
+        if s.starts_with('\x1f') {
+            self.catalog.get(s).into_owned()
+        } else {
+            s.to_owned()
+        }
+    }
+    pub fn status(&self, campaign: &str, art: &str) -> String {
+        format!(
+            "{}   /   {}",
+            self.text(campaign),
+            self.text("{} art").replace("{}", art)
+        )
+    }
+}
+
+// Shared actions, texture categories and file selection come from Mido.
+#[rustfmt::skip]
+pub(super) const LOCAL: &[(&str, &str, &str)] = &[
+    ("SYSTEM CONFIG", "システム設定", "系统设置"),
+    ("{} art", "{} のイラスト", "{} 美术"),
+    ("Classic preview", "Classic プレビュー", "Classic 预览"),
+    ("Campaign", "ゲームモード", "游戏模式"),
+    ("Artwork", "イラスト", "美术"),
+    ("Battle EXP", "戦闘の経験値", "战斗经验"),
+    ("Battle Macca", "戦闘のマッカ", "战斗魔货"),
+    ("Internal resolution", "内部解像度", "内部分辨率"),
+    ("Window mode", "画面モード", "显示模式"),
+    ("Automatic", "自動", "自动"),
+    ("Menu language", "メニュー言語", "菜单语言"),
+    ("Texture packs", "テクスチャパック", "贴图包"),
+    ("Original DS game", "DS 版のゲーム", "DS 版游戏"),
+    ("Not selected", "未選択", "未选择"),
+    ("Verified", "確認済み", "已验证"),
+    ("Active", "使用中", "生效中"),
+    ("Paused", "一時停止中", "已暂停"),
+    ("Inactive", "未使用", "未生效"),
+    ("Filtered", "全項目オフ", "全部关闭"),
+    ("Disabled", "無効", "已禁用"),
+    ("Return to the game.", "ゲームに戻ります。", "继续游戏。"),
+    ("This profile is locked to the campaign selected at launch.", "このセーブ先では起動時に選んだモードのみ使えます。", "此存档目录仅用于启动时选择的模式。"),
+    ("Classic preview uses selected DS rules. Each campaign has its own saves.", "Classic は DS 版のルールの一部を再現します。セーブデータはモードごとに独立しています。", "Classic 预览采用部分 DS 版规则。两种模式的存档互相独立。"),
+    ("Switch portraits and icons independently of the campaign.", "ゲームモードを変えずに立ち絵やアイコンを切り替えます。", "单独切换立绘和图标，游戏规则保持不变。"),
+    ("Scale battle EXP for the protagonist, party and reserves.", "主人公と戦闘中の仲魔、ストックの仲魔が得る経験値の倍率です。", "调整主角、出战及后备仲魔获得的战斗经验倍率。"),
+    ("Scale battle winnings. Shop prices and treasure stay the same.", "戦闘で得るマッカの倍率です。店の価格や宝箱の中身は変わりません。", "只调整战斗魔货奖励，商店价格与宝箱内容保持不变。"),
+    ("Higher values improve 3D detail and increase GPU usage.", "値を上げると 3D 表示が精細になり、GPU の負荷が増えます。", "提高分辨率可以显示更多 3D 细节，也会增加 GPU 负担。"),
+    ("Automatic opens fullscreen on Steam Deck and windowed on desktop.", "自動では Steam Deck はフルスクリーン、PC はウィンドウ表示になります。", "自动模式下，Steam Deck 默认全屏，桌面电脑默认窗口显示。"),
+    ("Changes this menu only. Game text stays in English.", "このメニューの言語だけを変更します。ゲーム本編は英語のままです。", "只更改此菜单的语言，游戏正文仍为英文。"),
+    ("Adjust game audio. The new volume takes effect when you resume.", "ゲームに戻ると新しい音量が反映されます。", "回到游戏后使用新音量。"),
+    ("Install, update or remove packs and choose which textures to use.", "パックの追加、更新、削除や使用するテクスチャの選択ができます。", "安装、更新或卸载贴图包，选择要使用的贴图分类。"),
+    ("Select your untrimmed US .nds for Classic preview and DS artwork.", "Classic と DS 版イラスト用に、未トリムの北米版 .nds を選んでください。", "为 Classic 和 DS 版美术选择未裁剪的美版 .nds 文件。"),
+    ("Choose your original US .nds in RecompLauncher Setup.", "RecompLauncher のセットアップで北米版 .nds を選んでください。", "在 RecompLauncher 的安装设置中选择美版 .nds 文件。"),
+    ("SELECT DS GAME", "DS 版を選択", "选择 DS 版游戏"),
+    ("DS file verified. Choose a campaign or artwork, then restart.", "DS 版を確認しました。モードかイラストを選んで再起動してください。", "DS 文件已验证。选择游戏模式或美术后重启。"),
+    ("Yellow values apply on restart", "黄色の項目は再起動後に反映されます", "黄色选项在重启后生效"),
+    ("DS artwork needs Vulkan.", "DS 版イラストには Vulkan が必要です。", "DS 版美术需要 Vulkan。"),
+    ("Texture packs need Vulkan", "テクスチャパックには Vulkan が必要です。", "贴图包需要 Vulkan。"),
+    ("Use a normal launch without --textures or a recording to manage packs.", "パックの管理には --textures と録画再生を使わずに起動してください。", "管理贴图包时，请正常启动游戏，关闭录像回放并移除 --textures 参数。"),
+    ("TEXTURE PACKS", "テクスチャパック", "贴图包"),
+    ("SELECT ZIP OR FOLDER", "ZIP またはフォルダーを選択", "选择 ZIP 或文件夹"),
+    ("CHECKING TEXTURES", "テクスチャを確認中", "正在检查贴图"),
+    ("UPDATE PACK?", "パックを更新しますか？", "更新贴图包？"),
+    ("INSTALL PACK?", "パックを追加しますか？", "安装贴图包？"),
+    ("REMOVE PACK?", "パックを削除しますか？", "卸载贴图包？"),
+    ("PACK SETTINGS", "パック設定", "贴图包设置"),
+    ("Install or update", "追加・更新", "安装或更新"),
+    ("Cancel import", "読み込みを中止", "取消导入"),
+    ("Install", "追加", "安装"),
+    ("Keep installed", "削除しない", "保留"),
+    ("Remove", "削除", "卸载"),
+    ("Remove installed copy", "インストールしたパックを削除", "卸载已安装的副本"),
+    ("Choose a Citra or Azahar ZIP or folder for Strange Journey Redux.", "本作の Citra または Azahar 用 ZIP かフォルダーを選んでください。", "选择适用于本作的 Citra 或 Azahar 贴图包 ZIP 或文件夹。"),
+    ("{n} of {total} files selected. Open to choose categories or remove.", "{total} 個中 {n} 個を選択中。開くと分類の選択や削除ができます。", "已选择 {n}/{total} 个文件。打开可调整分类或卸载。"),
+    ("Checking files ({n})", "ファイルを確認中（{n}）", "正在检查文件（{n}）"),
+    ("Replace the installed copy and keep its category settings.", "分類の設定を引き継いで更新します。", "更新已安装的副本，保留原有分类设置。"),
+    ("Enabling this pack will turn off the current one.", "このパックを有効にすると、現在のパックは無効になります。", "启用此包会关闭当前使用的贴图包。"),
+    ("{n} textures. Both campaigns share the installation.", "テクスチャ {n} 個。両モードで共通です。", "共 {n} 张贴图。两种游戏模式共用这一份安装。"),
+    ("Your original files and saves will stay untouched.", "元のファイルとセーブデータは残ります。", "原文件和存档都会保留。"),
+    ("Only the installed copy will be removed.", "インストールしたコピーだけを削除します。", "仅移除已安装的副本。"),
+    ("Enable this pack to use the selected categories.", "有効にすると選んだ分類を使用します。", "启用后使用已选分类。"),
+    ("All categories are off.", "全ての分類がオフです。", "所有分类均已关闭。"),
+    ("Indexed {keys}, loaded {decoded}. Matching files override DS artwork.", "登録 {keys}、読み込み済み {decoded}。同じ絵はこのパックが優先されます。", "已索引 {keys} 项，已加载 {decoded} 项。与 DS 美术冲突时优先使用此包。"),
+    ("Expected Strange Journey (USA, BMTE) for --ds", "北米版 Strange Journey（BMTE）の .nds を選んでください。", "请选择美版 Strange Journey（BMTE）的 .nds 文件。"),
+    ("Unsupported or incomplete BMTE image. Use the original untrimmed US .nds", "このファイルは使用できません。未トリムの北米版 .nds を選んでください。", "文件不完整或版本不受支持。请选择未裁剪的美版 .nds 文件。"),
+    ("Texture folder has a different game ID. Select 00040000001CD200.", "別のゲーム用です。00040000001CD200 を選んでください。", "此贴图包属于其他游戏。请选择 00040000001CD200。"),
+    ("No compatible Citra or Azahar PNGs found", "Citra または Azahar 用の PNG が見つかりません。", "未找到兼容 Citra 或 Azahar 的 PNG 贴图。"),
+    ("Choose a texture ZIP or folder", "テクスチャの ZIP かフォルダーを選んでください。", "请选择贴图 ZIP 或文件夹。"),
+    ("Missing texture pack parts. Keep all numbered ZIPs in one folder and select one.", "一部の ZIP がありません。同じフォルダーに全ての ZIP を置いてください。", "缺少分卷。请将所有带编号的 ZIP 放在同一文件夹，再任选一个。"),
+    ("Texture packs changed on disk. Reopen the menu.", "パックが変更されました。メニューを開き直してください。", "磁盘上的贴图包已更改，请重新打开菜单。"),
+    ("Select a pack outside the managed texture directory.", "管理フォルダーの外にあるパックを選んでください。", "请选择贴图管理目录以外的文件。"),
+    ("Texture pack exceeds size limit", "パックの容量が上限を超えています。", "贴图包大小超出限制。"),
+    ("Invalid ZIP entry", "ZIP に無効な項目があります。", "ZIP 中有无效条目。"),
+    ("Inactive. Check installed files or resume and toggle with F7.", "未使用です。ファイルを確認するか、ゲームに戻り F7 で切り替えてください。", "未生效。请检查文件，或回到游戏按 F7 切换。"),
+];
+
+#[test]
+fn changing_language_only_translates_host_strings() {
+    let en = Language::new("unknown");
+    let zh = Language::new(en.step(-1));
+    let ja = Language::new(zh.step(-1));
+    assert_eq!(en.label(), "English");
+    assert_eq!(zh.text("Resume"), "继续游戏");
+    assert_eq!(ja.text("Resume"), "再開");
+    assert_eq!(zh.path("Resume"), "Resume");
+    assert_eq!(ja.path("Volume"), "Volume");
+    assert_eq!(ja.text("Active"), "使用中");
+    assert_eq!(ja.path(i18n::MOD_USE_FOLDER), ja.text(i18n::MOD_USE_FOLDER));
+    assert_ne!(zh.text(i18n::PACK_PORTRAITS), en.text(i18n::PACK_PORTRAITS));
+}
