@@ -50,7 +50,7 @@ pub struct Hud {
     panorama_texture: u32,
     seen: bool,
     docked: bool,
-    lab_header_or_shade: bool,
+    pub(crate) lab_header_or_shade: bool,
 }
 
 thread_local! {static BATCH: Cell<Hud> = Cell::new(Hud::default());}

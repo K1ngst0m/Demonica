@@ -30,6 +30,7 @@ impl CommandGrid {
 pub enum ListColumn {
     MainApp,
     SubApp,
+    LabApp,
     Condition,
     Document,
     Source,
@@ -88,12 +89,13 @@ impl RowList {
             ListColumn::Document
             | ListColumn::Condition
             | ListColumn::MainApp
-            | ListColumn::SubApp => (4, 301, 8, 292),
+            | ListColumn::SubApp
+            | ListColumn::LabApp => (4, 301, 8, 292),
             ListColumn::Parent => (154, 152, 2, 148),
             ListColumn::Destination => (0, 152, 2, 148),
         };
-        // NEW can extend beyond the document row, including the sloped edge.
-        if self.column == ListColumn::Document && x < 33 {
+        // NEW can extend beyond a row, including the sloped edge.
+        if matches!(self.column, ListColumn::Document | ListColumn::LabApp) && x < 33 {
             for i in 0..self.column.rows() {
                 let focus = self.focus == i;
                 let start = top + 18 * u16::from(i) + if focus { 1 } else { 7 };
@@ -129,7 +131,7 @@ impl Grid<'_> {
             let top = usize::from(column.top());
             let rows = column.rows();
             let probes = match column {
-                ListColumn::MainApp | ListColumn::SubApp => [219, 232],
+                ListColumn::MainApp | ListColumn::SubApp | ListColumn::LabApp => [219, 232],
                 ListColumn::Source => [191, 237],
                 ListColumn::Document => [249, 230],
                 ListColumn::Condition => [211, 251],
@@ -196,6 +198,30 @@ impl Grid<'_> {
             _ => return None,
         };
         self.row_list(&[column]).map(|list| (list, keys))
+    }
+    fn lab_apps(&self, hud: Hud) -> Option<RowList> {
+        if !hud.lab_header_or_shade
+            || hud.tutorial_exit
+            || !hud.dialogue
+            || hud.stats
+            || hud.tutorial
+            || self.rgb(5, 10) != [45, 95, 159]
+            || self.strip_keys() != [false, false, false, false, true, true]
+        {
+            return None;
+        }
+        // A single SUB APP heading and three separate column labels.
+        // The quantity editor and equipment comparison have different headers.
+        let ink = |x| (1..9).any(|y| self.rgb(x, y)[1] > 110);
+        if (0..132).chain(187..320).any(ink)
+            || ![134..141, 151..158, 161..169, 178..185]
+                .into_iter()
+                .all(|mut r| r.any(ink))
+            || self.rgb(245, 18)[0] < 80
+        {
+            return None;
+        }
+        self.row_list(&[ListColumn::LabApp])
     }
     pub(super) fn disembark(&self) -> bool {
         // A long destination list also has ink in all three title-menu
@@ -792,6 +818,15 @@ impl Layout {
         {
             self.page = "message";
             self.add(false, TOP, 0., 0., 1.);
+        } else if let Some(list) = g.lab_apps(hud) {
+            self.page = "list";
+            self.key_strip = Some(g.strip_keys());
+            self.row_list = Some(list);
+            // Keep the money, total and speaker visible throughout selection.
+            self.add(false, TOP, 0., 0., 1.);
+            let k = 214. / 320.;
+            self.add(true, [0., 0., 320., 188.], 186., 31., k);
+            self.note(186., 31. + 188. * k, k);
         } else if !hud.search && g.seam() && g.team_stock() {
             self.reserves(g, hud.style, false);
         } else if g.seam()
@@ -1196,6 +1231,44 @@ mod tests {
     }
 
     use zakuro_core::services::hid::PadState as Pad;
+    #[test]
+    fn lab_app_rows_do_not_take_over_a_lesson_or_purchase_prompt() {
+        let mut lcd = lcd();
+        for x in 0..320 {
+            pixel(&mut lcd, x, 10, [45, 95, 159]);
+            pixel(&mut lcd, x, 16, [98, 103, 109]);
+        }
+        pixel(&mut lcd, 245, 18, [98, 103, 109]);
+        for x in [135, 152, 162, 180] {
+            pixel(&mut lcd, x, 6, [7, 124, 255]);
+        }
+        for x in [212, 265] {
+            pixel(&mut lcd, x + 15, 222, [255; 3]);
+        }
+        for x in [219, 232] {
+            for y in [129, 150] {
+                pixel(&mut lcd, x, y, [160, 255, 255]);
+            }
+        }
+        let mut hud = Hud::default();
+        hud.lab_header_or_shade = true;
+        hud.dialogue = true;
+        let grid = Grid(&lcd);
+        let plan = Layout::new(&lcd, false, false, hud, false);
+        assert_eq!(plan.page, "list");
+        let rows = plan.row_list.unwrap();
+        assert_eq!((rows.column, rows.focus), (ListColumn::LabApp, 6));
+        let (x, y) = plan.touch(192., 124.).unwrap();
+        assert_eq!(rows.row(x, y), Some(6));
+        assert!(plan.touch(360., 22.).is_none());
+        assert!(plan.touch(220., 188.).is_none());
+        hud.tutorial = true;
+        assert!(grid.lab_apps(hud).is_none());
+        hud.tutorial = false;
+        pixel(&mut lcd, 265 + 15, 222, [0; 3]);
+        assert!(Grid(&lcd).lab_apps(hud).is_none());
+    }
+
     #[test]
     fn equipment_apps_keep_the_active_row_and_only_toggle_sub_apps() {
         for (focus, column) in [(0, ListColumn::MainApp), (8, ListColumn::SubApp)] {
