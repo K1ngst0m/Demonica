@@ -204,6 +204,8 @@ impl Layout {
             self.results(&g, hud.dialogue)
         } else if g.battle() {
             self.battle(&g, hud.dialogue)
+        } else if g.disembark() {
+            self.disembark(&g)
         } else if g.title() {
             self.start()
         } else if g.rgb(2, 14) == [152, 144, 152] {

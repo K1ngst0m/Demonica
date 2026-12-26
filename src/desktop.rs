@@ -289,10 +289,17 @@ impl Desktop {
                         strip_press = touch;
                     }
                     self.block_click = true;
-                } else if page == "tutorial" {
+                } else if matches!(page, "tutorial" | "disembark") {
                     if click.is_some() && focused {
-                        self.lesson_click.press(touch);
-                        lesson_press = true;
+                        if let ("disembark", Some(rows), Some((u, v @ 0..=187))) =
+                            (page, plan.choices, touch)
+                        {
+                            self.selection.destination(rows, u, v);
+                        } else if !self.selection.moving() || !matches!(touch, Some((266.., 220..)))
+                        {
+                            self.lesson_click.press(touch);
+                            lesson_press = true;
+                        }
                     }
                     self.block_click = true;
                 } else if let (Some(rows), Some((_, v))) = (plan.choices, touch) {
@@ -330,7 +337,7 @@ impl Desktop {
             &mut input.buttons,
         );
         self.lesson_click.poll(
-            focused && page == "tutorial",
+            focused && matches!(page, "tutorial" | "disembark"),
             focused && mouse.left(),
             lesson_press,
             &mut input.buttons,
@@ -344,7 +351,12 @@ impl Desktop {
             &mut input.buttons,
         );
         self.selection.poll(
-            self.last.as_ref().and_then(|plan| plan.choices),
+            self.last
+                .as_ref()
+                .filter(|_| {
+                    page != "disembark" || (focused && input.circle_x == 0. && input.circle_y == 0.)
+                })
+                .and_then(|plan| plan.choices),
             &mut input.buttons,
         );
         self.command_click.poll(

@@ -276,9 +276,32 @@ impl CommandClick {
 }
 
 impl Selection {
+    pub fn moving(&self) -> bool {
+        self.target.is_some()
+    }
+    pub fn destination(&mut self, rows: ChoiceRows, x: u16, y: u16) {
+        // The highlighted FIELD row grows over both neighbours. Test it
+        // first, following the bevels and the two-pixel gaps between rows.
+        let hit = |top: i32, h: i32, left: i32| {
+            let j = i32::from(y) - top;
+            (0..h).contains(&j)
+                && (left + (8 - j).max(0)..320 - left - (j + 9 - h).max(0)).contains(&i32::from(x))
+        };
+        let target = if hit(rows.focus - 12, 22, 83) {
+            (!self.moving()).then_some(rows.focus)
+        } else {
+            (rows.first..=rows.last)
+                .step_by(18)
+                .find(|&row| row != rows.focus && hit(row - 7, 16, 86))
+        };
+        self.point(rows, target);
+    }
     pub fn click(&mut self, rows: ChoiceRows, y: u16) {
+        self.point(rows, rows.row(y));
+    }
+    fn point(&mut self, rows: ChoiceRows, target: Option<i32>) {
         *self = Self::default();
-        if let Some(target) = rows.row(y) {
+        if let Some(target) = target {
             if rows.focus == target {
                 self.pulse = Some((Pad::A, 5));
             } else {
@@ -573,6 +596,61 @@ mod tests {
         pointer.poll(Some(grid), &mut keys);
         assert!(keys.is_empty());
     }
+    #[test]
+    fn destination_hit_areas_follow_highlight_and_bevels() {
+        let rows = ChoiceRows {
+            first: 31,
+            focus: 139,
+            last: 157,
+        };
+        let press = |x, y| {
+            let mut s = Selection::default();
+            s.destination(rows, x, y);
+            let mut pad = Pad::empty();
+            s.poll(Some(rows), &mut pad);
+            pad
+        };
+        for y in 127..=148 {
+            assert_eq!(press(160, y), Pad::A);
+        }
+        for (x, y) in [
+            (93, 24),
+            (86, 40),
+            (118, 41),
+            (83, 134),
+            (229, 148),
+            (160, 166),
+        ] {
+            assert!(press(x, y).is_empty(), "{x} {y}");
+        }
+        assert_eq!(press(94, 24), Pad::UP);
+        assert_eq!(press(160, 126), Pad::UP);
+        assert_eq!(press(160, 150), Pad::DOWN);
+        assert_eq!(press(225, 165), Pad::DOWN);
+        assert!(press(226, 165).is_empty());
+    }
+
+    #[test]
+    fn disembark_cancels_on_takeover_or_loss_of_focus() {
+        let rows = ChoiceRows {
+            first: 31,
+            focus: 31,
+            last: 157,
+        };
+        for (during, mut held) in [(None, Pad::empty()), (Some(rows), Pad::UP)] {
+            let mut s = Selection::default();
+            let mut buttons = Pad::empty();
+            s.destination(rows, 160, 157);
+            s.poll(Some(rows), &mut buttons);
+            assert_eq!(buttons, Pad::DOWN);
+            s.poll(during, &mut held);
+            assert!(!held.contains(Pad::DOWN));
+            buttons = Pad::empty();
+            s.poll(Some(rows), &mut buttons);
+            assert!(buttons.is_empty());
+        }
+    }
+
     #[test]
     fn navigation_is_not_confirmation() {
         let mut cursor = Selection::default();

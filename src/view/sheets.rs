@@ -27,6 +27,29 @@ impl CommandGrid {
 }
 
 impl Grid<'_> {
+    pub(super) fn disembark(&self) -> bool {
+        // A long destination list also has ink in all three title-menu
+        // probes. The FIELD ribbon stays above the list at any length.
+        [92, 160, 229]
+            .into_iter()
+            .all(|x| self.rgb(x, 11) == [23, 109, 219])
+            && [77, 244].into_iter().all(|x| self.rgb(x, 11)[2] < 125)
+    }
+    fn field_rows(&self) -> Option<ChoiceRows> {
+        let rows = (31..188).step_by(18);
+        let focus = rows.clone().find(|&y| {
+            [y - 12, y + 9]
+                .into_iter()
+                .all(|j| self.rgb(224, j)[1] > 220)
+                && [y - 9, y + 7].into_iter().all(|j| self.rgb(224, j)[0] < 30)
+        })?;
+        let last = rows.rev().find(|&y| y == focus || self.bright(224, y))?;
+        Some(ChoiceRows {
+            first: 31,
+            focus: focus as i32,
+            last: last as i32,
+        })
+    }
     fn advancing(&self) -> bool {
         // When a message owns the menu, the game replaces Back and
         // Confirm with a blank and Next. This lasts across the gaps between
@@ -208,6 +231,22 @@ impl Layout {
     pub(super) fn console_back(&mut self) {
         // Use the left padding of the game's own translucent help field.
         self.background([6., 190., 4., 25.]);
+    }
+    pub(super) fn disembark(&mut self, g: &Grid<'_>) {
+        self.page = "disembark";
+        self.add(false, TOP, 0., 0., 1.);
+        // Keep the entire deck preview beside the original list, including
+        // the NEW flags on the left and the last row's raised border.
+        self.add(false, [67., 24., 266., 136.], 134., 24., 1.);
+        self.add(true, [72., 8., 172., 180.], 0., 30., 134. / 172.);
+        self.note(0., 202., 0.83);
+        if g.strip_key(53) {
+            self.add(true, [53., 218., 53., 22.], 269., 202., 0.8);
+        }
+        if g.strip_key(212) && g.strip_key(265) {
+            self.choices = g.field_rows();
+            self.add(true, [212., 218., 108., 22.], 312., 202., 0.8);
+        }
     }
     pub(super) fn start(&mut self) {
         self.page = "title";
@@ -801,6 +840,78 @@ mod tests {
     }
     fn pixel(s: &mut Screen, x: usize, y: usize, rgb: [u8; 3]) {
         Arc::make_mut(&mut s.0)[(320 * y + x) * 4..][..3].copy_from_slice(&rgb);
+    }
+
+    #[test]
+    fn first_destination_has_no_invisible_second_row() {
+        let mut s = lcd();
+        for x in [92, 160, 229] {
+            pixel(&mut s, x, 11, [23, 109, 219]);
+        }
+        for y in [19, 40] {
+            for x in 94..=225 {
+                pixel(&mut s, x, y, [174, 255, 255]);
+            }
+        }
+        for x in [53, 212, 265] {
+            pixel(&mut s, x + 15, 222, [255; 3]);
+        }
+        let plan = Layout::new(&s, false, false, Hud::default(), false);
+        assert_eq!(plan.page, "disembark");
+        let rows = plan.choices.unwrap();
+        assert_eq!((rows.first, rows.focus, rows.last), (31, 31, 31));
+        assert_eq!(plan.touch(64., 29.), None);
+        assert_eq!(plan.touch(72., 191.), None);
+        assert!(matches!(plan.touch(65., 48.), Some((155, 31))));
+    }
+
+    #[test]
+    fn eight_destinations_keep_the_current_row_instead_of_three_title_slices() {
+        let mut s = lcd();
+        for x in [92, 160, 229] {
+            pixel(&mut s, x, 11, [23, 109, 219]);
+        }
+        for first in (24..166).step_by(18) {
+            for y in first..first + 16 {
+                for x in 86..234 {
+                    pixel(&mut s, x, y, [230, 234, 239]);
+                }
+            }
+        }
+        for y in 127..=148 {
+            let color = if y == 127 || y == 148 {
+                [174, 255, 255]
+            } else {
+                [0; 3]
+            };
+            pixel(&mut s, 224, y, color);
+        }
+        for x in [53, 212, 265] {
+            pixel(&mut s, x + 15, 222, [255; 3]);
+        }
+        assert!(Grid(&s).title());
+        let plan = Layout::new(&s, false, false, Hud::default(), false);
+        assert_eq!(plan.page, "disembark");
+        let rows = plan.choices.unwrap();
+        assert_eq!((rows.first, rows.focus, rows.last), (31, 139, 157));
+        assert!(matches!(
+            plan.touch(69., 132.),
+            Some((159..=161, 138..=139))
+        ));
+        assert!(matches!(
+            plan.touch(66., 147.),
+            Some((155..=158, 157..=158))
+        ));
+        assert_eq!(plan.touch(68., 213.), None);
+        assert!(matches!(
+            plan.touch(376., 211.),
+            Some((280..=301, 220..=239))
+        ));
+        pixel(&mut s, 160, 11, [0; 3]);
+        assert_eq!(
+            Layout::new(&s, false, false, Hud::default(), false).page,
+            "title"
+        );
     }
 
     #[test]
