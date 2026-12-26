@@ -35,6 +35,18 @@ impl Grid<'_> {
             })
         }) && self.rgb(5, 10) != [45, 95, 159]
     }
+    // Config's column labels and blue rule remain visible while the panel
+    // fades. The dialogue flag can disappear before the last copy of No.
+    fn config_underlay(&self) -> bool {
+        let [r, green, b] = self.rgb(5, 10).map(i32::from);
+        let [title, mid, end] = self.rgb(5, 14).map(i32::from);
+        (22..=46).contains(&r)
+            && (green - r * 2).abs() <= 6
+            && (b * 3 - green * 5).abs() <= 5
+            && (title - green).abs() <= 5
+            && (0..=10).contains(&(mid - title))
+            && (0..=10).contains(&(end - mid))
+    }
     fn menu(&self) -> Option<Menu> {
         // Probe the gap between cursor and type. Even and odd menus are
         // centred on the same baseline, half a row apart.
@@ -76,6 +88,29 @@ impl Grid<'_> {
     }
 }
 impl Layout {
+    fn difficulty(&mut self, m: &Menu) {
+        self.page = "difficulty";
+        self.parts.clear();
+        // Shorten only the empty blue padding after the last warning.
+        // Keep the native border and use the same row art for each tab.
+        self.add(false, TOP, 0., 0., 1.);
+        self.add(false, [0., 216., 400., 24.], 0., 198., 1.);
+        let count = (m.last - m.first) / 20 + 1;
+        let pitch = 392. / count as f32;
+        let width = (m.width - 44) as f32;
+        let scale = ((pitch - 4.) / width).min(1.22);
+        for i in 0..count {
+            let y = (m.first + 20 * i) as f32;
+            let x = 4. + pitch * (i as f32 + 0.5) - width * scale / 2.;
+            self.add(
+                true,
+                [44., y - 10., width, 20.],
+                x,
+                221. - 10. * scale,
+                scale,
+            );
+        }
+    }
     pub(super) fn choices(&mut self, g: &Grid<'_>, hud: Hud) {
         let Some(m) = g.menu() else { return };
         let rows = ChoiceRows {
@@ -197,7 +232,8 @@ impl Layout {
                     > 4
             });
         let keyboard = dim_header && g.count(24..295, 185..202) > 150;
-        let dense = slot
+        let dense = g.config_underlay()
+            || slot
             || hud.stats
             || (dim_header && !keyboard && g.rgb(5, 14)[0] > 42 && g.rgb(5, 14)[2] < 80);
         let help = g.count(10..285, 188..217) > 15
@@ -205,23 +241,18 @@ impl Layout {
             && g.rgb(8, 205)[0] < 40
             && g.rgb(8, 205)[2] < 115;
         let scale = (214. / w as f32).min(1.);
-        let below_panel = difficulty || hud.tutorial;
+        if difficulty && matches!(m.last - m.first, 40 | 60) {
+            self.difficulty(&m);
+            return;
+        }
+        let below_panel = hud.tutorial;
         let (x, cy, k) = if below_panel {
-            // Difficulty warnings and the list of carry-over decisions
-            // extend to the last line. Keep every answer below the panel.
-            if difficulty {
-                self.page = "difficulty";
-            }
+            // The list of carry-over decisions extends to the last line.
             self.parts.clear();
             self.console_back();
             self.add(false, [0., 0., 400., 220.], 35., 0., 0.825);
             let k = (56. / (high - low) as f32).min(0.72);
-            let left = if difficulty {
-                142.
-            } else {
-                200. - w as f32 * k * 0.5
-            };
-            (left, 211., k)
+            (200. - w as f32 * k * 0.5, 211., k)
         } else if keyboard {
             (10., 143., 0.86)
         } else if slot {
@@ -334,8 +365,38 @@ mod tests {
         assert_eq!(page.choices.unwrap().focus, 123);
     }
     #[test]
+    fn leaving_config_does_not_move_the_answers_or_show_the_underlying_tip() {
+        for (rule, labels, dialogue) in [
+            ([23, 48, 80], [50, 53, 58], true),
+            ([25, 53, 89], [56, 59, 64], true),
+            ([31, 65, 109], [68, 72, 78], false),
+        ] {
+            let mut lcd = panel();
+            for (y, color) in [(10, rule), (14, labels)] {
+                let i = (y * 320 + 5) * 4;
+                lcd[i..i + 3].copy_from_slice(&color);
+            }
+            lcd[(103 * 320 + 75) * 4..(103 * 320 + 78) * 4].fill(0);
+            lcd[(204 * 320 + 20) * 4..(204 * 320 + 100) * 4].fill(255);
+            let lower = (Arc::new(lcd), 320, 240);
+            let mut hud = Hud::default();
+            hud.dialogue = dialogue;
+            let page = Layout::new(&lower, false, false, hud, false);
+            assert_eq!(page.page, "choice");
+            assert_eq!(page.parts.len(), 2);
+            let [x, y, _, height] = page.parts[1].dest;
+            assert!(x > 250.);
+            assert_eq!(y + height / 2., 119.);
+        }
+    }
+
+    #[test]
     fn clear_data_keeps_difficulty_warning_above_last_choice() {
         let mut lcd = panel();
+        for y in [63, 83, 103] {
+            let i = (y * 320 + 72) * 4;
+            lcd[i..i + 3].fill(0);
+        }
         for x in 115..140 {
             let i = (210 * 320 + x) * 4;
             lcd[i..i + 3].copy_from_slice(&[240, 130, 0]);
@@ -345,8 +406,12 @@ mod tests {
         assert_eq!(page.page, "difficulty");
         let upper = page.parts.iter().find(|p| !p.lower).unwrap();
         let rows = page.parts.iter().find(|p| p.active).unwrap();
-        assert!(upper.source[3] >= 220.);
-        assert!(upper.dest[1] + upper.dest[3] <= rows.dest[1]);
+        assert_eq!(upper.dest, TOP);
+        assert!(rows.dest[1] >= 201.);
+        for (x, y) in [(52., 63), (151., 83), (249., 103), (348., 123)] {
+            assert_eq!(page.touch(x, 221.).unwrap().1, y);
+        }
+        assert_eq!(page.touch(200., 221.), None);
         assert!(rows.dest[1] + rows.dest[3] <= 240.);
         assert!(page.touch(145., 156.).is_none());
         assert_eq!(page.choices.unwrap().focus, 123);

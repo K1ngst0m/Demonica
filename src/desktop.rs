@@ -298,7 +298,7 @@ impl Desktop {
         input.buttons = self.bindings.guest(held, |b| {
             buttons.contains(&b) || self.pad.as_ref().is_some_and(|p| p.button(b))
         });
-        if self.last.as_ref().is_some_and(|p| p.page == "title") {
+        if matches!(page, "title" | "difficulty") {
             if input.buttons.contains(Pad::LEFT) {
                 input.buttons.remove(Pad::LEFT);
                 input.buttons.insert(Pad::UP);
@@ -322,6 +322,11 @@ impl Desktop {
             (forward as i8 - backward as i8) as f32
         } else {
             sy
+        };
+        let (x, y) = if page == "difficulty" && x.abs() > y.abs() {
+            (0., -x)
+        } else {
+            (x, y)
         };
         let len = x.hypot(y);
         if len > 0.18 {
@@ -526,7 +531,11 @@ impl Desktop {
         self.answer_tap.poll(
             self.last
                 .as_ref()
-                .filter(|_| matches!(page, "choice" | "file-confirm") && focused && click.is_none())
+                .filter(|_| {
+                    matches!(page, "choice" | "file-confirm" | "difficulty")
+                        && focused
+                        && click.is_none()
+                })
                 .and_then(|p| p.choices),
             self.bindings.confirm(&pressed, &buttons),
             &mut input.buttons,

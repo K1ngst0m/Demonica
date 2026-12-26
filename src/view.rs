@@ -91,6 +91,26 @@ impl Grid<'_> {
             .map(|j| x.clone().step_by(2).filter(|&i| self.bright(i, j)).count())
             .sum()
     }
+    // The anniversary print fades from black to white and back. Its paper
+    // crosses the menu, battle and choice thresholds during the same shot.
+    fn anniversary(&self) -> Option<u8> {
+        let [paper, g, b] = self.rgb(0, 0);
+        if paper == 0 || paper != g || paper != b {
+            return None;
+        }
+        let margin = [
+            (319, 0),
+            (0, 239),
+            (319, 239),
+            (40, 100),
+            (270, 130),
+            (160, 182),
+        ];
+        let ink = [(94, 38), (220, 56), (90, 128), (160, 100)];
+        (margin.iter().all(|&(x, y)| self.rgb(x, y) == [paper; 3])
+            && ink.iter().all(|&(x, y)| self.rgb(x, y)[0] < paper / 4 + 1))
+        .then_some(paper)
+    }
     fn title(&self) -> bool {
         // The three title entries have centred lettering. The rest of the
         // middle band is the blue grid, including when the cursor moves.
@@ -144,6 +164,8 @@ impl Layout {
             plan.add(true, LOWER, 40., 0., 1.);
         } else if dual {
             plan.pair()
+        } else if let Some(paper) = Grid(bottom).anniversary() {
+            plan.splash(bottom, paper);
         } else if hud.panorama {
             // Every scrolling name reaches the top LCD. Keep the lower
             // scenery out of menu detection, including during dialogue.
@@ -164,7 +186,11 @@ impl Layout {
             plan.add(false, TOP, 200. * (1. - scale), 0., scale);
             // The bottom LCD keeps the previous list under Hide/End/Next.
             // Only its key strip accepts lower-screen input.
-            plan.add(true, [0., 220., 320., 20.], 40., 220., 1.);
+            // Before the difficulty panel opens, Hide is the only lit
+            // label. Do not flash a detached strip over the empty backdrop.
+            if Grid(bottom).strip_keys() != [false, true, false, false, false, false] {
+                plan.add(true, [0., 220., 320., 20.], 40., 220., 1.);
+            }
         } else {
             let g = Grid(bottom);
             // The Phase Shifter question dims the map past the colour
@@ -197,6 +223,20 @@ impl Layout {
             active: lower,
             dest: [x, y, source[2] * scale, source[3] * scale],
         })
+    }
+    fn splash(&mut self, bottom: &Screen, paper: u8) {
+        self.page = "splash";
+        // Keep both marks on the same black field. Use the fading ink as
+        // a light-on-dark print without introducing a second white screen.
+        let mut print = bottom.clone();
+        for px in Arc::make_mut(&mut print.0).chunks_exact_mut(4) {
+            let ink = paper.saturating_sub(px[0]);
+            px.copy_from_slice(&[ink, ink, ink, 255]);
+        }
+        self.painted = Some(print);
+        self.add(false, [0., 56., 400., 120.], 0., 0., 1.);
+        self.add(true, [64., 0., 192., 240.], 152., 111., 0.5);
+        self.parts.last_mut().unwrap().active = false;
     }
     fn pair(&mut self) {
         self.page = "pair";
@@ -315,6 +355,11 @@ impl Layout {
                 let alpha = part_alpha(self, x, y);
                 if alpha < 90 {
                     return None;
+                }
+                // Tabs have separate hit boxes. Adjacent guest rows share
+                // a pixel at the selected band's bottom edge.
+                if self.page == "difficulty" {
+                    return Some((x as u16, (sy + sh / 2.) as u16));
                 }
                 // The SELECT ring overlaps the adjacent answer. Only the
                 // opaque cursor pixels belong to the current row, not the
@@ -558,6 +603,24 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logo_fade_never_becomes_a_menu_or_accepts_touch() {
+        for shade in [1, 52, 101, 144, 169, 255] {
+            let mut lcd = vec![shade; 320 * 240 * 4];
+            for y in 20..160 {
+                lcd[(y * 320 + 88) * 4..(y * 320 + 232) * 4].fill(0);
+            }
+            let lower = (Arc::new(lcd), 320, 240);
+            let plan = Layout::new(&lower, false, false, Hud::default(), false);
+            assert_eq!(plan.page, "splash");
+            assert_eq!(plan.touch(200., 155.), None);
+            assert_eq!(
+                Layout::new(&lower, true, false, Hud::default(), false).page,
+                "pair"
+            );
+        }
+    }
 
     #[test]
     fn tutorial_keeps_only_the_touch_strip() {

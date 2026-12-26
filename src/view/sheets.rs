@@ -1317,14 +1317,6 @@ impl Layout {
     }
     pub(super) fn notice(&mut self, g: &Grid<'_>) {
         self.add(false, TOP, 0., 0., 1.);
-        let [r, b, c] = g.rgb(0, 0);
-        if r == b && r == c && r > 50 {
-            self.page = "splash";
-            self.parts.clear();
-            self.add(false, TOP, 0., 54., 0.55);
-            self.add(true, LOWER, 220., 52.5, 0.5625);
-            return;
-        }
         if g.count(30..285, 0..48) > 10
             && g.count(4..70, 0..52) < 8
             && g.count(260..318, 0..52) < 8
