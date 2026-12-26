@@ -36,6 +36,7 @@ pub enum ListColumn {
     Expendables,
     Skill,
     Compendium,
+    Sort,
     Battle,
     Condition,
     Document,
@@ -50,6 +51,7 @@ impl ListColumn {
     }
     fn top(self) -> u8 {
         match self {
+            Self::Sort => 19,
             Self::Battle => 93,
             Self::Parent | Self::Destination => 75,
             _ => 21,
@@ -64,7 +66,7 @@ impl ListColumn {
     }
     fn rows(self) -> u8 {
         match self {
-            Self::Battle => 5,
+            Self::Battle | Self::Sort => 5,
             Self::Parent | Self::Destination => 6,
             _ => 9,
         }
@@ -98,6 +100,7 @@ impl RowList {
     pub fn row(self, x: u16, y: u16) -> Option<u8> {
         let top = u16::from(self.column.top());
         let (left, width, inset, normal) = match self.column {
+            ListColumn::Sort => (83, 154, 3, 148),
             ListColumn::Source => (4, 300, 8, 292),
             ListColumn::Document
             | ListColumn::Condition
@@ -155,6 +158,7 @@ impl Grid<'_> {
             let rows = column.rows();
             let probes = match column {
                 ListColumn::MainApp | ListColumn::SubApp | ListColumn::LabApp => [219, 232],
+                ListColumn::Sort => [98, 220],
                 ListColumn::Battle => [176, 232],
                 ListColumn::Source => [191, 237],
                 ListColumn::Document => [249, 230],
@@ -198,12 +202,13 @@ impl Grid<'_> {
                         visible |= 1 << i;
                     }
                 }
-                let track = if column == ListColumn::Gear {
-                    53
-                } else {
-                    top as u8 + 14
+                let mut track = match column {
+                    ListColumn::Gear => 53..177,
+                    // The thumb behind Sort belongs to the covered list.
+                    ListColumn::Sort => 0..0,
+                    _ => top as u8 + 14..177,
                 };
-                let thumb = (track..177).find(|&y| {
+                let thumb = track.find(|&y| {
                     let [r, g, b] = self.rgb(312, usize::from(y));
                     r < 125 && g > 90 && b > 200
                 });
@@ -301,6 +306,22 @@ impl Grid<'_> {
             return None;
         }
         self.row_list(&[ListColumn::Gear])
+    }
+    pub(super) fn sort_list(&self, hud: Hud) -> Option<RowList> {
+        // The five sort orders sit on a dimmed compendium. The ribbon
+        // resembles FIELD, and its last three rows can pass the title test.
+        if !hud.stats
+            || hud.dialogue
+            || self.rgb(5, 10) != [23, 48, 80]
+            || ![92, 160, 229]
+                .into_iter()
+                .all(|x| self.rgb(x, 11) == [23, 109, 219])
+            || self.strip_keys() != [false, false, false, false, true, true]
+            || !self.back_label()
+        {
+            return None;
+        }
+        self.row_list(&[ListColumn::Sort])
     }
     pub(super) fn disembark(&self) -> bool {
         // A long destination list also has ink in all three title-menu
@@ -527,6 +548,23 @@ impl Layout {
     pub(super) fn console_back(&mut self) {
         // Use the left padding of the game's own translucent help field.
         self.background([6., 190., 4., 25.]);
+    }
+    pub(super) fn sort_menu(&mut self, g: &Grid<'_>, list: RowList) {
+        self.page = "list";
+        self.row_list = Some(list);
+        self.key_strip = Some(g.strip_keys());
+        self.add(false, TOP, 0., 0., 1.);
+        // Cover the skill plate as a whole. Keep both lines of help
+        // below the last raised row and clear of the stat column.
+        let k = 1.3;
+        self.add(
+            true,
+            [82., 8., 156., 106.],
+            400. - 156. * k,
+            219. - 106. * k,
+            k,
+        );
+        self.note(176., 219., 0.7);
     }
     pub(super) fn disembark(&mut self, g: &Grid<'_>) {
         self.page = "disembark";
@@ -1464,6 +1502,42 @@ mod tests {
         assert!(Grid(&s).back_label());
         pixel(&mut s, 247, 228, [255; 3]);
         assert!(!Grid(&s).back_label());
+    }
+
+    #[test]
+    fn sort_keeps_the_last_option_and_ignores_the_covered_list() {
+        let mut s = lcd();
+        let mut hud = Hud::default();
+        hud.stats = true;
+        pixel(&mut s, 5, 10, [23, 48, 80]);
+        for x in [92, 160, 229] {
+            pixel(&mut s, x, 11, [23, 109, 219]);
+        }
+        for x in [212, 265] {
+            pixel(&mut s, x + 15, 222, [255; 3]);
+        }
+        pixel(&mut s, 233, 228, [255; 3]);
+        pixel(&mut s, 251, 230, [232; 3]);
+        for x in [98, 220] {
+            for y in [91, 112] {
+                pixel(&mut s, x, y, [120, 255, 255]);
+            }
+            for y in [26, 44, 62, 80] {
+                pixel(&mut s, x, y, [240; 3]);
+            }
+        }
+        pixel(&mut s, 97, 28, [239; 3]);
+        let plan = Layout::new(&s, false, false, hud, false);
+        let list = plan.row_list.unwrap();
+        assert_eq!((list.column, list.focus), (ListColumn::Sort, 4));
+        let hit = |x, y| plan.touch(x, y).and_then(|(u, v)| list.row(u, v));
+        assert_eq!(hit(280., 108.), Some(0));
+        assert_eq!(hit(280., 190.), Some(4));
+        assert_eq!(hit(280., 217.), Some(4));
+        assert_eq!(hit(280., 225.), None);
+        assert_eq!(hit(190., 170.), None);
+        pixel(&mut s, 5, 10, [45, 95, 159]);
+        assert!(Grid(&s).sort_list(hud).is_none());
     }
 
     #[test]

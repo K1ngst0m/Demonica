@@ -247,6 +247,8 @@ impl Layout {
             } else {
                 self.battle(&g, hud.dialogue)
             }
+        } else if let Some(list) = g.sort_list(hud) {
+            self.sort_menu(&g, list)
         } else if g.disembark() {
             self.disembark(&g)
         } else if let Some((list, keys)) = g.app_list(hud) {
