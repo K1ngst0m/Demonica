@@ -53,6 +53,7 @@ pub struct Desktop {
     selection: crate::desktop_choice::Selection,
     file_click: crate::desktop_choice::FileClick,
     row_click: crate::desktop_choice::RowClick,
+    reserve_click: crate::desktop_choice::ReserveClick,
     strip_click: crate::desktop_choice::StripClick,
     command_click: crate::desktop_choice::CommandClick,
     legend_hold: Option<(u16, u16)>,
@@ -130,6 +131,7 @@ impl Desktop {
             selection: Default::default(),
             file_click: Default::default(),
             row_click: Default::default(),
+            reserve_click: Default::default(),
             strip_click: Default::default(),
             command_click: Default::default(),
             legend_hold: None,
@@ -337,6 +339,7 @@ impl Desktop {
         let mut lesson_press = false;
         let mut file_press = None;
         let mut row_press = None;
+        let mut reserve_press = None;
         let mut strip_press = None;
         if !mouse.left() && click.is_none() {
             self.block_click = false;
@@ -360,6 +363,11 @@ impl Desktop {
                 } else if plan.key_strip.is_some() && matches!(touch, Some((_, 218..))) {
                     if click.is_some() && focused {
                         strip_press = touch.and_then(crate::desktop_choice::StripClick::hit);
+                    }
+                    self.block_click = true;
+                } else if plan.reserve_picker {
+                    if click.is_some() && focused {
+                        reserve_press = touch;
                     }
                     self.block_click = true;
                 } else if plan.row_list.is_some()
@@ -456,6 +464,14 @@ impl Desktop {
                 .filter(|_| focused)
                 .and_then(|p| p.key_strip),
             strip_press,
+            &mut input.buttons,
+        );
+        self.reserve_click.poll(
+            self.last
+                .as_ref()
+                .filter(|_| focused && input.circle_x == 0. && input.circle_y == 0.)
+                .and_then(|p| p.reserve_grid),
+            reserve_press,
             &mut input.buttons,
         );
         self.row_click.poll(

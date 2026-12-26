@@ -4,6 +4,9 @@
 use crate::view::{ChoiceRows, CommandGrid, FileList, ListColumn, RowList, NEXT_ONLY};
 use zakuro_core::services::hid::PadState as Pad;
 
+mod reserve;
+pub use reserve::ReserveClick;
+
 // On a dialogue choice the guest can sample every other refresh. Keep a
 // short keyboard or gamepad tap through the next poll only while the
 // same answer still has focus. A pointer click already has its own pulse.

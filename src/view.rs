@@ -7,6 +7,8 @@ use zakuro_core::Screen;
 mod choices;
 mod combat;
 mod orders;
+mod reserve;
+pub use reserve::ReserveGrid;
 #[derive(Debug, Copy, Clone)]
 pub struct ChoiceRows {
     pub first: i32,
@@ -47,6 +49,7 @@ pub struct Layout {
     pub row_list: Option<RowList>,
     pub key_strip: Option<[bool; 6]>,
     pub reserve_picker: bool,
+    pub reserve_grid: Option<ReserveGrid>,
     pub page: &'static str,
     pub map_back: bool,
     pub scroll_hint: bool,
@@ -124,6 +127,7 @@ impl Layout {
             row_list: None,
             key_strip: None,
             reserve_picker: false,
+            reserve_grid: None,
             parts: Vec::with_capacity(6),
         };
         if peek {
@@ -161,6 +165,9 @@ impl Layout {
                 plan.field(&g, hud, expand);
             } else {
                 plan.arrange(g, hud);
+                if plan.reserve_picker {
+                    plan.reserve_grid = Grid(bottom).reserve_grid(plan.page == "battle");
+                }
             }
             if hud.tutorial_exit && plan.page == "dossier" {
                 plan.page = "message";
@@ -581,6 +588,7 @@ mod tests {
             row_list: None,
             key_strip: None,
             reserve_picker: false,
+            reserve_grid: None,
             parts: vec![],
         }
     }
