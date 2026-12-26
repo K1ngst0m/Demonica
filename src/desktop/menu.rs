@@ -86,6 +86,11 @@ mod packages;
 mod textures;
 const VISIBLE: usize = ROWS.len();
 
+struct DsPicker {
+    browser: Browser,
+    return_row: usize,
+}
+
 pub struct Menu {
     row: usize,
     root: PathBuf,
@@ -99,7 +104,7 @@ pub struct Menu {
     mode: usize,
     cart: bool,
     new_card: bool,
-    browser: Option<Browser>,
+    browser: Option<DsPicker>,
     note: String,
     manager: Option<textures::Manager>,
     mods: Option<packages::Manager>,
@@ -166,8 +171,9 @@ impl Menu {
         if let Some(m) = &self.manager {
             return m.rows(art, &self.lang);
         }
-        if let Some(b) = &self.browser {
-            return b
+        if let Some(picker) = &self.browser {
+            return picker
+                .browser
                 .rows()
                 .into_iter()
                 .map(|(k, v)| Line::Setting(self.lang.path(&k), v, false))
@@ -261,8 +267,13 @@ impl Menu {
         if let Some(m) = &self.manager {
             return m.hint(self.row, art, &self.lang);
         }
-        if let Some(b) = &self.browser {
-            return self.lang.path(b.hint());
+        if let Some(picker) = &self.browser {
+            return match picker.browser.hint() {
+                mido::i18n::MOD_EMPTY | mido::i18n::MOD_BROWSE_HINT => self
+                    .lang
+                    .text("Select your untrimmed US .nds for Classic preview and DS artwork."),
+                path => self.lang.path(path),
+            };
         }
         self.lang.text(match ROWS[self.row] {
             item if item.bypassed(o) => "Restart without --safe-mode to use installed mods.",
@@ -296,18 +307,23 @@ impl Menu {
         if crate::options::launcher().is_some() {
             self.note = "Choose your original US .nds in RecompLauncher Setup.".into();
         } else {
-            self.browser = Some(Browser::open(&self.root, false)?.with_extensions(&["nds"]));
+            self.browser = Some(DsPicker {
+                browser: Browser::open(&self.root, false)?.with_extensions(&["nds"]),
+                return_row: self.row,
+            });
             self.row = 0;
         }
         Ok(())
     }
-    fn pick(&mut self, back: bool) -> Result<()> {
-        let b = self.browser.as_mut().unwrap();
+    // Resume the requested change only after verifying and saving the file.
+    fn pick(&mut self, back: bool) -> Result<bool> {
+        let picker = self.browser.as_mut().unwrap();
+        let b = &mut picker.browser;
         let pick = if back { b.back()? } else { b.select(self.row)? };
-        match pick {
+        let resume = match pick {
             Pick::Stay(n) => {
                 self.row = n;
-                return Ok(());
+                return Ok(false);
             }
             Pick::Open(path) => {
                 let path = std::path::absolute(path)?;
@@ -319,13 +335,18 @@ impl Menu {
                 )?;
                 self.cart = true;
                 self.new_card = true;
-                self.note = "DS file verified. Choose a campaign or artwork, then restart.".into();
+                let resume = matches!(ROWS[picker.return_row], Rules | Portraits);
+                if !resume {
+                    self.note =
+                        "DS file verified. Choose a campaign or artwork, then restart.".into();
+                }
+                resume
             }
-            Pick::Exit => (),
-        }
-        self.row = ROWS.iter().position(|r| *r == Card).unwrap();
+            Pick::Exit => false,
+        };
+        self.row = picker.return_row;
         self.browser = None;
-        Ok(())
+        Ok(resume)
     }
     fn mod_action(&mut self, back: bool, accept: bool) -> Result<bool> {
         match self
@@ -396,10 +417,7 @@ impl Menu {
             }
             return Ok(false);
         }
-        if self.browser.is_some() {
-            if by == 0 {
-                self.pick(false)?;
-            }
+        if self.browser.is_some() && (by != 0 || !self.pick(false)?) {
             return Ok(false);
         }
 
