@@ -47,6 +47,7 @@ enum End {
     Quit,
     Restart,
     Restore(saves::Prepared),
+    Import(tempfile::TempDir),
 }
 
 fn run() -> Result<()> {
@@ -84,6 +85,10 @@ fn run() -> Result<()> {
                 End::Restart => {
                     restarting = true;
                     break;
+                }
+                End::Import(stage) => {
+                    saves::publish(&data, &stage.path().join("user"))?;
+                    restarting = true;
                 }
                 End::Restore(restore) => {
                     restore.commit(&data)?;

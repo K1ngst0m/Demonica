@@ -1,5 +1,6 @@
 //! Mido copies and verifies the entire user tree. Only the SJ slot headers and
 //! the distinction between a field save and the first normal slot live here.
+pub mod emulator;
 use crate::campaign::Campaign;
 use mido::{saves, Result};
 use std::{
@@ -41,6 +42,24 @@ pub fn backup(data: &Path) -> Result<Option<String>> {
     }
     Ok(None)
 }
+const SLOT_SIZE: u64 = 43_208;
+fn header(number: u8, b: &[u8], size: u64) -> Result<Slot> {
+    if size != SLOT_SIZE
+        || b.len() < 0x3c
+        || b[4..10] != [0xad, 0, 0, 0, 7, 0]
+        || !(1..=99).contains(&b[0x2c])
+        || !matches!(b[0x2e], 1..=4)
+    {
+        return Err("Unrecognized Strange Journey save".into());
+    }
+    Ok(Slot {
+        number,
+        level: b[0x2c],
+        clear: b[0x2e] == 4,
+        seconds: u32::from_le_bytes(b[0x38..0x3c].try_into().unwrap()),
+    })
+}
+
 pub fn preview(data: &Path, campaign: Campaign, id: &str) -> Result<Vec<Slot>> {
     saves::check(data, id)?;
     let root = data.join("backups").join(id);
@@ -54,19 +73,7 @@ pub fn preview(data: &Path, campaign: Campaign, id: &str) -> Result<Vec<Slot>> {
         };
         let mut b = [0u8; 0x3c];
         file.read_exact(&mut b)?;
-        if file.metadata()?.len() != 43_208
-            || b[4..10] != [0xad, 0, 0, 0, 7, 0]
-            || !(1..=99).contains(&b[0x2c])
-            || !matches!(b[0x2e], 1..=4)
-        {
-            return Err("Unrecognized Strange Journey save".into());
-        }
-        slots.push(Slot {
-            number,
-            level: b[0x2c],
-            clear: b[0x2e] == 4,
-            seconds: u32::from_le_bytes(b[0x38..].try_into().unwrap()),
-        });
+        slots.push(header(number, &b, file.metadata()?.len())?);
     }
     if slots.is_empty() {
         return Err("No save slots in backup".into());

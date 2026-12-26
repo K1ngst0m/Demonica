@@ -244,19 +244,21 @@ impl Paint {
                     if i % 2 == 0 { 0x15385c } else { 0x122f50 },
                 );
             }
+            // Keep descenders clear of the bevel on the focused row.
+            let baseline = y + STEP / 2 + 8;
             let color = if active { GOLD } else { WHITE };
             let (k, v, later) = match line {
                 Line::Setting(k, v, later) => (k, v, later),
                 Line::Binding(action, key, button) => {
-                    self.text(111, y + 29, 427, action, 33., color);
-                    self.text(550, y + 29, 296, key, 31., CYAN);
-                    self.text(856, y + 29, 258, button, 31., CYAN);
+                    self.text(111, baseline, 427, action, 33., color);
+                    self.text(550, baseline, 296, key, 31., CYAN);
+                    self.text(856, baseline, 258, button, 31., CYAN);
                     continue;
                 }
             };
             self.text(
                 111,
-                y + 29,
+                baseline,
                 if v.is_empty() { 990 } else { 685 },
                 k,
                 33.,
@@ -273,7 +275,7 @@ impl Paint {
             };
             self.text(
                 vx,
-                y + 30,
+                baseline,
                 if slider { 230 } else { 276 },
                 v,
                 32.,

@@ -38,7 +38,7 @@ Hold **Left Shift** or push the **right stick up** for 2× speed. Release to ret
 
 Use **Control bindings** to remap gameplay keys and buttons. Select an action and press its new key or button. If it’s in use, the two actions swap. Settings navigation stays unchanged.
 
-Use **Save backups** to preview or restore all slots, including the field save. Redux and Classic keep separate histories. Restoring backs up the current files and restarts the game.
+**Save backups** keeps Redux and Classic separate. To bring over US Redux saves, close Citra or Azahar, then choose **Import saves**. Select a profile or its `sdmc` folder. Check the slot list before confirming. Import backs up your current saves and replaces all Redux slots, including the field save.
 
 Drop one ZIP or texture folder onto the game window to review it. You can also browse with a controller or install through RecompLauncher.
 

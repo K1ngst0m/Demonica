@@ -1,13 +1,18 @@
 //! Inspect individual slots, but always restore the complete campaign together.
 use super::{language::Language, Line, VISIBLE};
 use crate::{
-    backups::{self, Slot},
+    backups::{self, emulator, Slot},
     campaign::Campaign,
+    End,
 };
-use mido::{i18n as t, saves, Result};
+use mido::{
+    i18n as t,
+    mods::browser::{Browser, Pick},
+    saves, Result,
+};
 use std::path::PathBuf;
 
-const PAGE: usize = VISIBLE - 3; // Back up now, previous, next
+const PAGE: usize = VISIBLE - 4; // Back up now, import, previous, next
 struct Record {
     id: String,
     date: String,
@@ -15,6 +20,13 @@ struct Record {
 }
 enum Page {
     Dates,
+    Sources,
+    Browse(Browser),
+    Preview {
+        index: usize,
+        import: emulator::Import,
+        confirm: bool,
+    },
     Slots(usize),
     Confirm(usize),
 }
@@ -22,6 +34,7 @@ pub(super) struct History {
     data: PathBuf,
     campaign: Campaign,
     ids: Vec<String>,
+    sources: Vec<PathBuf>,
     first: usize,
     visible: Vec<Record>,
     page: Page,
@@ -39,6 +52,27 @@ fn date(id: &str) -> String {
         .unwrap_or_else(|| id.chars().take(19).collect())
 }
 
+fn slot_rows<'a>(l: &Language, action: &str, slots: impl Iterator<Item = &'a Slot>) -> Vec<Line> {
+    let mut lines = vec![Line::Setting(l.text(action), String::new(), false)];
+    for s in slots {
+        let mut label = if s.number == 0 {
+            l.text("Field Save")
+        } else {
+            l.text("File {}").replace("{}", &format!("{:02}", s.number))
+        };
+        if s.clear {
+            label.push_str("    ");
+            label.push_str(&l.text(t::CLEAR_DATA));
+        }
+        lines.push(Line::Setting(
+            format!("{}     Lv.{}", label, s.level),
+            s.duration(),
+            false,
+        ));
+    }
+    lines
+}
+
 impl History {
     pub fn open(data: PathBuf, campaign: Campaign) -> Result<Self> {
         let ids = saves::list(&data)?.into_iter().rev().collect();
@@ -46,6 +80,7 @@ impl History {
             data,
             campaign,
             ids,
+            sources: vec![],
             first: 0,
             visible: Vec::new(),
             page: Page::Dates,
@@ -69,11 +104,15 @@ impl History {
             .collect();
     }
     fn start(&self) -> usize {
-        1 + usize::from(self.first != 0)
+        1 + usize::from(self.campaign == Campaign::Redux) + usize::from(self.first != 0)
     }
     pub fn title(&self) -> &str {
         match self.page {
             Page::Dates => t::SAVE_BACKUPS,
+            Page::Sources => t::IMPORT_SAVES,
+            Page::Browse(_) => t::CHOOSE_SAVE_FOLDER,
+            Page::Preview { confirm: true, .. } => "Replace all Redux slots?",
+            Page::Preview { .. } => t::PREVIEW_SAVES,
             Page::Slots(i) => &self.visible[i].date,
             Page::Confirm(_) => t::RESTORE_BACKUP_PROMPT,
         }
@@ -83,6 +122,9 @@ impl History {
         match self.page {
             Page::Dates => {
                 let mut lines = vec![row(t::BACK_UP_SAVE_FILES)];
+                if self.campaign == Campaign::Redux {
+                    lines.push(row(t::IMPORT_SAVES));
+                }
                 if self.first > 0 {
                     lines.push(row(t::NEWER_BACKUPS));
                 }
@@ -115,26 +157,41 @@ impl History {
                 }
                 lines
             }
-            Page::Slots(i) => {
-                let mut lines = vec![row("Restore all slots…")];
-                for s in self.visible[i].slots.iter().flatten() {
-                    let mut label = if s.number == 0 {
-                        l.text("Field Save")
-                    } else {
-                        l.text("File {}").replace("{}", &format!("{:02}", s.number))
+            Page::Sources => {
+                let mut lines = vec![row(t::CHOOSE_SAVE_FOLDER)];
+                for (i, profile) in self.sources.iter().enumerate() {
+                    let id = profile.file_name().unwrap_or_default().to_string_lossy();
+                    let app = profile
+                        .ancestors()
+                        .nth(4)
+                        .and_then(|x| x.file_name())
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("");
+                    let app = match app {
+                        "azahar-emu" | "Azahar" => "Azahar",
+                        "citra-emu" | "Citra" => "Citra",
+                        _ => "Nintendo 3DS",
                     };
-                    if s.clear {
-                        label.push_str("    ");
-                        label.push_str(&l.text(t::CLEAR_DATA));
-                    }
                     lines.push(Line::Setting(
-                        format!("{}     Lv.{}", label, s.level),
-                        s.duration(),
+                        format!("{app}   {}", i + 1),
+                        id.chars().take(12).collect(),
                         false,
                     ));
                 }
                 lines
             }
+            Page::Browse(ref b) => b
+                .rows()
+                .into_iter()
+                .map(|(k, v)| Line::Setting(l.path(&k), v, false))
+                .collect(),
+            Page::Preview { confirm: true, .. } => vec![row("Cancel"), row(t::IMPORT_AND_RESTART)],
+            Page::Preview { ref import, .. } => slot_rows(l, t::IMPORT_SAVES, import.slots()),
+            Page::Slots(i) => slot_rows(
+                l,
+                "Restore all slots…",
+                self.visible[i].slots.iter().flatten(),
+            ),
             Page::Confirm(i) => vec![
                 row("Cancel"),
                 Line::Setting(
@@ -147,6 +204,12 @@ impl History {
     }
     pub fn hint(&self, row: usize, l: &Language) -> String {
         l.text(match self.page {
+            Page::Sources if row==0 => t::PICK_SDMC,
+            Page::Sources => return self.sources[row-1].to_string_lossy().into_owned(),
+            Page::Browse(ref b) => return l.path(b.hint()),
+            Page::Preview {confirm:true,..} => t::IMPORT_WARNING,
+            Page::Preview {..} => "This replaces all Redux slots, including the field save. Classic saves stay separate.",
+            Page::Dates if row==1 && self.campaign==Campaign::Redux => "Close Citra or Azahar first. Preview your US Redux saves before importing.",
             Page::Dates if row == 0 => self
                 .message
                 .unwrap_or("Copy saved progress only. Save in the game first."),
@@ -164,9 +227,33 @@ impl History {
             Page::Confirm(_) => t::UNSAVED_PROGRESS_WILL_BE_LOST_LABEL,
         })
     }
-    pub fn back(&mut self, row: &mut usize) -> bool {
+    pub fn back(&mut self, row: &mut usize) -> Result<bool> {
         match self.page {
-            Page::Dates => return true,
+            Page::Dates => return Ok(true),
+            Page::Sources => {
+                self.page = Page::Dates;
+                *row = 1;
+            }
+            Page::Browse(ref mut b) => match b.back()? {
+                Pick::Stay(n) => *row = n,
+                _ => {
+                    self.page = Page::Sources;
+                    *row = 0;
+                }
+            },
+            Page::Preview {
+                index,
+                ref mut confirm,
+                ..
+            } => {
+                if *confirm {
+                    *confirm = false;
+                    *row = 0;
+                } else {
+                    self.page = Page::Sources;
+                    *row = index + 1;
+                }
+            }
             Page::Slots(i) => {
                 self.page = Page::Dates;
                 *row = self.start() + i;
@@ -176,9 +263,19 @@ impl History {
                 *row = 0;
             }
         }
-        false
+        Ok(false)
     }
-    pub fn choose(&mut self, row: &mut usize) -> Result<Option<saves::Prepared>> {
+    fn preview_source(&mut self, index: usize) -> Result<()> {
+        let import =
+            emulator::Import::read(&self.sources[index], &self.data).map_err(|_| t::BAD_SOURCE)?;
+        self.page = Page::Preview {
+            index,
+            import,
+            confirm: false,
+        };
+        Ok(())
+    }
+    pub fn choose(&mut self, row: &mut usize) -> Result<Option<End>> {
         self.message = None;
         match self.page {
             Page::Dates if *row == 0 => {
@@ -187,6 +284,57 @@ impl History {
                     self.message = Some(t::SAVED_FILES_BACKED_UP);
                 } else {
                     self.message = Some(t::NO_SAVES_TO_BACK_UP_YET);
+                }
+            }
+            Page::Dates if *row == 1 && self.campaign == Campaign::Redux => {
+                self.sources = emulator::discover();
+                self.page = Page::Sources;
+                *row = usize::from(!self.sources.is_empty());
+            }
+            Page::Sources if *row == 0 => {
+                self.page = Page::Browse(Browser::open(&self.data, true)?);
+            }
+            Page::Sources => {
+                self.preview_source(*row - 1)?;
+                *row = 0;
+            }
+            Page::Browse(ref mut browser) => match browser.select(*row)? {
+                Pick::Stay(n) => *row = n,
+                Pick::Exit => {
+                    self.page = Page::Sources;
+                    *row = 0;
+                }
+                Pick::Open(dir) => {
+                    let sources = emulator::locate(&dir)?;
+                    if sources.is_empty() {
+                        return Err(t::BAD_SOURCE.into());
+                    }
+                    self.sources = sources;
+                    if self.sources.len() == 1 {
+                        self.preview_source(0)?;
+                        *row = 0;
+                    } else {
+                        self.page = Page::Sources;
+                        *row = 1;
+                    }
+                }
+            },
+            Page::Preview {
+                ref import,
+                ref mut confirm,
+                index,
+            } => {
+                if *confirm && *row == 1 {
+                    match import.stage(&self.data, self.campaign) {
+                        Ok(stage) => return Ok(Some(End::Import(stage))),
+                        Err(e) => {
+                            self.page = Page::Sources;
+                            *row = index + 1;
+                            return Err(e);
+                        }
+                    }
+                } else if *row == 0 {
+                    *confirm = !*confirm;
                 }
             }
             Page::Dates if *row < self.start() => {
@@ -213,11 +361,12 @@ impl History {
             }
             Page::Slots(_) => (),
             Page::Confirm(_) if *row == 0 => {
-                self.back(row);
+                self.back(row)?;
             }
             Page::Confirm(i) => {
                 *row = 0;
-                return backups::prepare(&self.data, self.campaign, &self.visible[i].id).map(Some);
+                return backups::prepare(&self.data, self.campaign, &self.visible[i].id)
+                    .map(|s| Some(End::Restore(s)));
             }
         }
         Ok(None)
@@ -245,7 +394,7 @@ mod tests {
                 seconds: 94390,
             }]),
         });
-        row = 1;
+        row = h.start();
         h.choose(&mut row)?;
         row = 1;
         assert!(h.choose(&mut row)?.is_none());
@@ -256,9 +405,9 @@ mod tests {
         assert!(matches!(&h.rows(&l)[row], Line::Setting(text,_,_) if text=="Cancel"));
         assert!(h.choose(&mut row)?.is_none());
         assert!(matches!(h.page, Page::Slots(_)));
-        assert!(!h.back(&mut row));
-        assert_eq!(row, 1);
-        assert!(h.back(&mut row));
+        assert!(!h.back(&mut row)?);
+        assert_eq!(row, h.start());
+        assert!(h.back(&mut row)?);
         Ok(())
     }
 }

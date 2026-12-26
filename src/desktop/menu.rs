@@ -487,7 +487,7 @@ impl Menu {
         }
         if let Some(h) = &mut self.history {
             if by == 0 {
-                self.end = h.choose(&mut self.row)?.map(End::Restore);
+                self.end = h.choose(&mut self.row)?;
             }
             return Ok(self.end.is_some());
         }
@@ -945,11 +945,13 @@ impl Desktop {
                     Ok(false)
                 }
                 Back if m.history.is_some() => {
-                    if m.history.as_mut().unwrap().back(&mut m.row) {
-                        m.history = None;
-                        m.row = ROWS.iter().position(|item| *item == Backups).unwrap();
-                    }
-                    Ok(false)
+                    m.history.as_mut().unwrap().back(&mut m.row).map(|exit| {
+                        if exit {
+                            m.history = None;
+                            m.row = ROWS.iter().position(|item| *item == Backups).unwrap();
+                        }
+                        false
+                    })
                 }
                 Back if m.manager.is_some() => {
                     m.manager.as_mut().unwrap().back(&mut m.row).map(|exit| {
