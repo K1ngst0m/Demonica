@@ -103,6 +103,29 @@ impl LessonClick {
     }
 }
 
+// The lower strip shows gamepad legends. Keep one short press on the
+// same strip, cancelling it if Next or the confirmation takes over.
+#[derive(Default)]
+pub struct FusionClick(Option<([bool; 6], Pad)>);
+impl FusionClick {
+    pub fn poll(&mut self, keys: Option<[bool; 6]>, press: Option<(u16, u16)>, buttons: &mut Pad) {
+        let held = self.0.take();
+        let Some(keys) = keys.filter(|_| buttons.is_empty()) else {
+            return;
+        };
+        if let Some((x @ 0..=316, 220..=239)) = press {
+            let i = usize::from(x / 53);
+            if (2..=51).contains(&(x % 53)) && keys[i] {
+                let key = [Pad::L, Pad::R, Pad::Y, Pad::X, Pad::B, Pad::A][i];
+                buttons.insert(key);
+                self.0 = Some((keys, key));
+            }
+        } else if let Some((_, key)) = held.filter(|(k, _)| *k == keys) {
+            buttons.insert(key);
+        }
+    }
+}
+
 // Redux ignores the stylus in the file browser. A click moves to a
 // visible slot or presses a key, never both. For a two-row move wait for
 // the middle row to light up instead of guessing when the list responds.
@@ -280,6 +303,33 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fusion_strip_respects_dashes_margins_and_the_warning() {
+        let inherit = Some([false, false, true, true, true, true]);
+        let next = Some([false, false, false, false, false, true]);
+        let mut click = FusionClick::default();
+        let mut poll = |strip, hit, mut buttons| {
+            click.poll(strip, hit, &mut buttons);
+            buttons
+        };
+        let off = Pad::empty();
+        for x in [
+            2, 26, 55, 105, 106, 107, 158, 159, 160, 211, 213, 264, 266, 317, 319,
+        ] {
+            assert_eq!(poll(inherit, Some((x, 226)), off), off);
+        }
+        assert_eq!(poll(inherit, Some((110, 219)), off), off);
+        assert_eq!(poll(inherit, Some((110, 223)), off), Pad::Y);
+        assert_eq!(poll(next, None, off), off);
+        assert_eq!(poll(next, Some((182, 227)), off), off);
+        assert_eq!(poll(next, Some((303, 229)), off), Pad::A);
+        assert_eq!(poll(next, None, off), Pad::A);
+        assert_eq!(poll(next, None, off), off);
+        assert_eq!(poll(inherit, Some((160 + 20, 222)), off), Pad::X);
+        assert_eq!(poll(inherit, None, Pad::B), Pad::B);
+        assert_eq!(poll(inherit, None, off), off);
+    }
 
     #[test]
     fn file_click_needs_visible_progress_and_a_separate_action() {

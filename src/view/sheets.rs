@@ -2,6 +2,7 @@
 //! retains the matching coordinates on the guest's touch LCD.
 use super::*;
 
+const REVIEW_KEYS: [bool; 6] = [true, true, false, false, true, true];
 const FIELD_SAVE: [u8; 3] = [171, 105, 0];
 #[derive(Clone, Copy, Debug)]
 pub struct FileList {
@@ -136,12 +137,15 @@ impl Grid<'_> {
         // The single centred field slot has no scroll bar.
         [28, 182].into_iter().all(|y| self.rgb(312, y) == [255; 3])
     }
-    fn file_key(&self, x: usize) -> bool {
+    fn strip_key(&self, x: usize) -> bool {
         // Look for ink above and below the dashes on unavailable keys.
         self.bright(x + 15, 222)
             && [226, 227, 233, 234]
                 .into_iter()
                 .any(|y| (x + 18..x + 48).step_by(2).any(|i| self.rgb(i, y)[1] < 120))
+    }
+    fn strip_keys(&self) -> [bool; 6] {
+        [0, 53, 106, 159, 212, 265].map(|x| self.strip_key(x))
     }
     fn file(&self) -> bool {
         // LOAD has a gold field save above the numbered files. Its dim
@@ -365,6 +369,9 @@ impl Layout {
                 // status would be. The list still owns the whole right side.
                 self.badge([0., 188., 175., 30.], 3., 114., 1.);
             }
+        } else if hud.skill_panel && profile && g.strip_keys() == REVIEW_KEYS {
+            // Profile and Alignment still have L/R navigation and A FUSE.
+            self.fusion_panel(218., REVIEW_KEYS);
         } else if hud.stats {
             // Profile, base/custom list and Analyze share the large portrait
             // and status plate. Only their right-hand data changes.
@@ -422,7 +429,23 @@ impl Layout {
                 return;
             }
             let scroll = g.count(306..320, 25..185) > 22 && g.count(303..320, 120..180) > 8;
-            if end > 133 || scroll {
+            // A raised sixth row reaches y=134 instead of y=131. Keep the
+            // same review viewport and A FUSE hit area as the glow pulses.
+            let review = (hud.skill_panel && !hud.equipment && (26..=137).contains(&end))
+                .then(|| g.strip_keys())
+                .filter(|keys| *keys == REVIEW_KEYS);
+            let source_skills = !hud.stats
+                && !hud.search
+                && g.count(0..42, 0..10) > 22
+                && g.count(278..320, 0..10) > 22
+                && g.strip_keys() == [true, true, false, false, true, false];
+            if source_skills {
+                // PREV/NEXT switch the source's skill details back to
+                // the source list. Confirm is disabled on this tab.
+                self.page = "list";
+                self.add(false, TOP, 0., 0., 1.);
+                self.fusion_panel(137., g.strip_keys());
+            } else if (end > 133 && review.is_none()) || scroll {
                 self.document(g, hud);
             } else {
                 self.page = "list";
@@ -443,7 +466,13 @@ impl Layout {
                     // The lower inheritance rows include the names, source
                     // portraits and costs. They replace the six repeated names.
                     let x = 218.;
-                    let y = 80.;
+                    // Reserve whole rows and leave the moon visible.
+                    let h = if review.is_some() {
+                        29. + ((end - 14) / 18).clamp(1, 6) as f32 * 18.
+                    } else {
+                        h
+                    };
+                    let y = if review.is_some() { 75. } else { 80. };
                     let caption = (400. - x) / 320.;
                     self.add(true, [0., 0., 320., 12.], x, y, caption);
                     // Leave the inherited skill mark and full MP column
@@ -470,7 +499,13 @@ impl Layout {
                         top,
                         scale,
                     );
-                    self.note(x, top + table * scale, caption);
+                    let help = top + table * scale;
+                    self.note(x, help, caption);
+                    // The final skill review is the only notice of A FUSE
+                    // before the Yes/No question. Wait for the first row.
+                    if let Some(keys) = review {
+                        self.fusion_strip(keys, x, help + 30. * caption, caption);
+                    }
                 } else if hud.stats {
                     let k = 0.70_f32;
                     let k = if hud.equipment {
@@ -518,9 +553,50 @@ impl Layout {
             }
         }
     }
-    pub(super) fn parents(&mut self, g: &Grid<'_>) {
-        self.page = "fusion-list";
+    fn fusion_panel(&mut self, h: f32, keys: [bool; 6]) {
+        // Keep the warning or both lines of help with the selected row.
+        // Profile and Alignment already extend through the help area.
+        let x = 209.;
+        let k = 191. / 320.;
+        let end = if h == 218. { 22. } else { 52. };
+        self.add(true, [0., 0., 320., h], x, 204. - (h + end) * k, k);
+        if h < 218. {
+            self.note(x, 204. - 52. * k, k);
+        }
+        self.fusion_strip(keys, x, 204. - 22. * k, k);
+    }
+    fn fusion_strip(&mut self, keys: [bool; 6], x: f32, y: f32, scale: f32) {
+        self.add(true, [0., 218., 320., 22.], x, y, scale);
+        self.fusion_keys = Some(keys);
+    }
+    pub(super) fn parents(&mut self, g: &Grid<'_>, hud: Hud) {
         self.add(false, TOP, 0., 0., 1.);
+        // Y with no inherited skills leaves the table on the lower LCD,
+        // but the upper warning and Next now own the page.
+        let next = g.advancing();
+        if hud.dialogue || next {
+            self.page = "message";
+            if next {
+                self.add(true, [266., 218., 54., 22.], 346., 218., 1.);
+                self.fusion_keys = Some([false, false, false, false, false, true]);
+            }
+            return;
+        }
+        self.page = "fusion-list";
+        let keys = g.strip_keys();
+        let source = [2, 154, 301]
+            .into_iter()
+            .all(|i| (90..110).contains(&g.rgb(i, 16)[0]));
+        let inherit = keys == [false, false, true, true, true, true];
+        if source || inherit {
+            let h = if source {
+                (g.end() + 5).clamp(46, 188) as f32
+            } else {
+                188.
+            };
+            self.fusion_panel(h, keys);
+            return;
+        }
         let result = g.count(305..320, 19..187) > 18;
         let x = 209.;
         let k = 191. / 320.;
@@ -662,7 +738,7 @@ impl PageFlow {
                     plan.file_list = Some(FileList {
                         focus: selected.map(|y| ((y - 14) / 58) as u16),
                         scroll: grid.file_scroll(),
-                        keys: [159, 212, 265].map(|x| grid.file_key(x)),
+                        keys: [159, 212, 265].map(|x| grid.strip_key(x)),
                     });
                 }
                 self.file = selected.map(|y| (bottom.clone(), y, frame));
@@ -741,6 +817,79 @@ mod tests {
             }
             assert_eq!(Grid(&lcd).reserve_rows(), n);
         }
+    }
+
+    #[test]
+    fn last_raised_skill_keeps_the_review_and_its_buttons_in_place() {
+        let mut data = lcd();
+        for x in [0, 53, 212, 265] {
+            pixel(&mut data, x + 15, 222, [230; 3]);
+        }
+        let mut hud = Hud::default();
+        hud.skill_panel = true;
+        hud.stats = true;
+        let mut last = None;
+        for y in [131, 133, 134, 135] {
+            pixel(&mut data, 8, y, [182, 244, 255]);
+            let mut plan = Layout::new(&data, false, false, hud, false);
+            plan.parts.clear();
+            plan.sheet(&Grid(&data), hud);
+            assert_eq!(plan.page, "list");
+            let fuse = plan.touch(384., 197.);
+            assert!(matches!(fuse, Some((267..=316, 220..=239))));
+            if last.is_some() {
+                assert_eq!(last, fuse);
+            }
+            last = fuse;
+            assert_eq!(plan.touch(382., 205.), None);
+        }
+    }
+
+    #[test]
+    fn fusion_warning_covers_the_grid_and_only_next_remains_live() {
+        let mut data = lcd();
+        let mut hud = Hud::default();
+        hud.dialogue = true;
+        for dx in [159, 212, 265] {
+            for x in 16..45 {
+                for y in 222..234 {
+                    let white = dx == 212 || (dx == 265 && y >= 225);
+                    pixel(&mut data, dx + x, y, [if white { 255 } else { 0 }; 3]);
+                }
+            }
+        }
+        let mut plan = Layout::new(&data, false, false, hud, false);
+        plan.parts.clear();
+        plan.parents(&Grid(&data), hud);
+        assert_eq!(plan.page, "message");
+        assert_eq!(plan.touch(328., 186.), None);
+        assert_eq!(plan.touch(381., 198.), None);
+        assert_eq!(plan.touch(370., 230.), Some((290, 230)));
+        assert_eq!(
+            plan.fusion_keys,
+            Some([false, false, false, false, false, true])
+        );
+    }
+
+    #[test]
+    fn source_retains_two_lines_beside_the_upper_skill_names() {
+        let mut data = lcd();
+        for x in [2, 154, 301] {
+            pixel(&mut data, x, 16, [99, 109, 123]);
+        }
+        pixel(&mut data, 8, 185, [160, 188, 255]);
+        let hud = Hud::default();
+        let mut plan = Layout::new(&data, false, false, hud, false);
+        plan.parts.clear();
+        plan.parents(&Grid(&data), hud);
+        assert_eq!(plan.parts[2].source, [0., 188., 320., 30.]);
+        assert_eq!(plan.touch(260., 180.), None);
+        assert_eq!(plan.touch(260., 188.), None);
+        assert!(matches!(
+            plan.touch(381., 199.),
+            Some((280..=310, 220..=239))
+        ));
+        assert_eq!(plan.touch(381., 205.), None);
     }
 
     #[test]

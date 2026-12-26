@@ -37,6 +37,7 @@ pub struct Layout {
     pub choices: Option<ChoiceRows>,
     pub commands: Option<CommandGrid>,
     pub file_list: Option<FileList>,
+    pub fusion_keys: Option<[bool; 6]>,
     pub page: &'static str,
     pub map_back: bool,
     pub parts: Vec<Part>,
@@ -108,6 +109,7 @@ impl Layout {
             choices: None,
             commands: None,
             file_list: None,
+            fusion_keys: None,
             parts: Vec::with_capacity(6),
         };
         if peek {
@@ -197,7 +199,7 @@ impl Layout {
         } else if g.title() {
             self.start()
         } else if g.rgb(2, 14) == [152, 144, 152] {
-            self.parents(&g)
+            self.parents(&g, hud)
         } else if g.seam() || g.rgb(5, 10) == [23, 48, 80] || g.rgb(2, 14)[0] > 115 {
             self.sheet(&g, hud)
         } else {
@@ -490,6 +492,7 @@ mod tests {
             choices: None,
             commands: None,
             file_list: None,
+            fusion_keys: None,
             parts: vec![],
         }
     }
