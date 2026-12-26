@@ -11,7 +11,7 @@ demonica --game redux.3ds --campaign classic-preview --ds strange-journey.nds --
 
 ## Keeping progress separate
 
-A normal launch defaults to Redux. The default data directory has a separate subdirectory for each campaign. If you supply `--data` or a launcher supplies a profile, give Classic preview its own directory. Back up the complete profile, including hidden files. A portable copy of the `user` directory must include its hidden campaign marker.
+The first launch defaults to Redux. Later launches use your saved campaign selection. The default data directory has a separate subdirectory for each campaign. If you use `--data`, give Classic preview its own directory and include `--campaign classic-preview` when playing or managing backups. Back up the complete profile, including hidden files. A portable copy of the `user` directory must include its hidden campaign marker.
 
 Demonica rejects a mismatched profile. Unmarked legacy saves count as Redux. Leave the marker in place and reopen a save with the original campaign. There is no save conversion. Experimental rules may change as more behavior is verified.
 
@@ -35,6 +35,7 @@ This feature requires Vulkan. It covers selected poses of Gore, Jimenez, Zelenin
 - Ares, Morax, Mithras (Lv25), Horkos, Asura, Ouroboros, Tiamat, Maya and Mastema use their DS innate skill lists. Loading an earlier preview can refresh their default Compendium skills when you next save.
 - The preview reads eight physical and elemental affinities for 23 matching party and battle records. This includes Dis, Erthys, Maya and the four Riders. The Erthys fusion preview and saved status page now show no wind weakness. The damage multiplier and weakness marker can change independently. Individual encounters still need testing.
 - Classic restores 196 ailment affinities across 100 species in both party and encounter data. Alraune is weak to Charm and Catoblepas is weak to Stone and Fear. Kin-Ki loses its Stone immunity. Recruitable Morax and Moloch lose their Fear immunity. Their boss encounters keep their original resistances.
+- Reserve demons earn battle EXP only with **Watchful** or **Vigilant**. Watchful grants 25% of the protagonist’s award and Vigilant grants 50%. The two stack. Each share rounds down separately, with a minimum of 1 if the protagonist earned EXP. Boost applies after this calculation. Previously earned levels and EXP stay in place.
 - New parties start with 8 demon slots. The Bootes and Carina briefings raise the limit to 10 and 12. Earlier preview saves keep any larger capacity they already earned.
 - The preview reads strength and power for 41 swords, plus defense or affinity changes for 7 vests. Heat Knife has 23 power at the original price of 860. Redux item numbers, recipes and animations stay in use. Plain Ring adds 1 to both maximum HP and maximum MP. Spell Ring regains its DS ailment resistance. Gun equipment stats and unmatched equipment keep their Redux parameters.
 - Amrita Soda costs 10,000 Macca and sells for 5,000. Amrita Shower costs 25,000 and sells for 12,500. Both price pairs come from the DS cartridge.

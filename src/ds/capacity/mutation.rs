@@ -1,30 +1,6 @@
 //! Both games fall back to a known skill when every candidate is already
 //! learned. This becomes easier to trigger with just three rank 14 targets.
-use super::{Change, Memory, Result};
-
-// The two AJ9E level-up paths pass the event in r5. The selector saves
-// that register at sp+16 and restores it before each caller stores the
-// result at event+32. Check both callers, the selector and the offer test
-// against the executable verified at startup before relying on this ABI.
-pub(super) fn check_context(source: &[u8], base: u32, memory: &Memory) -> Result<()> {
-    for range in [
-        0x1cf6a8u32..0x1cf708,
-        0x1cf864..0x1cf8c4,
-        0x2bba14..0x2bbe38,
-        0x22a17c..0x22a188,
-    ] {
-        for pc in range.step_by(4) {
-            let offset = pc.checked_sub(base).ok_or("Invalid skill change address")? as usize;
-            let expected = source
-                .get(offset..offset + 4)
-                .ok_or("Short skill change code")?;
-            if memory.plain_read32(pc) != Some(u32::from_le_bytes(expected.try_into()?)) {
-                return Err(format!("Unexpected skill change code at {pc:#x}").into());
-            }
-        }
-    }
-    Ok(())
-}
+use super::Change;
 
 // At 2BBDFC a new candidate branches here with Z clear and its ID in
 // r1. Exhaustion falls through from 2BBE18 with Z set. Clear only the
@@ -53,6 +29,7 @@ pub(super) fn changes() -> impl Iterator<Item = Change> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mido::Result;
     use std::path::Path;
     use zakuro_core::{
         memory::{MemoryState, Permission},

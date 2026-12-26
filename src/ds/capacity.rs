@@ -1,6 +1,7 @@
 //! US DS stock grows from 8 to 10 to 12. Redux stores the same counter
 //! in a larger roster. Preserve that layout and its monotone upgrades.
 mod mutation;
+mod reserve;
 
 use mido::Result;
 use zakuro_core::memory::Memory;
@@ -54,7 +55,9 @@ fn changes() -> impl Iterator<Item = Change> {
 }
 
 fn edits() -> impl Iterator<Item = Change> {
-    changes().chain(mutation::changes())
+    changes()
+        .chain(mutation::changes())
+        .chain(reserve::changes())
 }
 
 fn check(source: &[u8], base: u32, read: impl Fn(u32) -> Option<u32>) -> Result<()> {
@@ -76,9 +79,41 @@ fn check(source: &[u8], base: u32, read: impl Fn(u32) -> Option<u32>) -> Result<
     Ok(())
 }
 
+// The two AJ9E level-up paths pass the event in r5. The selector saves
+// that register at sp+16 and restores it before each caller stores the
+// result at event+32. Check both callers, the selector and the offer test
+// against the executable verified at startup before relying on this ABI.
+fn check_context(source: &[u8], base: u32, memory: &Memory) -> Result<()> {
+    for range in [
+        // Active slots, the protagonist's award, the shared minimum,
+        // the two skill literals and the six-slot skill predicate.
+        0x1e9180u32..0x1e9184,
+        0x1e9280..0x1e9430,
+        0x1e964c..0x1e9658,
+        0x1e1c78..0x1e1cc8,
+        0x1cf6a8..0x1cf708,
+        0x1cf864..0x1cf8c4,
+        0x2bba14..0x2bbe38,
+        0x22a17c..0x22a188,
+    ] {
+        for pc in range.step_by(4) {
+            let offset = pc
+                .checked_sub(base)
+                .ok_or("Invalid Classic battle address")? as usize;
+            let expected = source
+                .get(offset..offset + 4)
+                .ok_or("Short Classic battle code")?;
+            if memory.plain_read32(pc) != Some(u32::from_le_bytes(expected.try_into()?)) {
+                return Err(format!("Unexpected Classic battle code at {pc:#x}").into());
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn translate(source: &[u8], base: u32, memory: &mut Memory) -> Result<Vec<u8>> {
     check(source, base, |pc| memory.plain_read32(pc))?;
-    mutation::check_context(source, base, memory)?;
+    check_context(source, base, memory)?;
     let mut copy = source.to_vec();
     for c in edits() {
         let offset = (c.address - base) as usize;
