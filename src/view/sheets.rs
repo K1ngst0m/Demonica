@@ -28,6 +28,8 @@ impl CommandGrid {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListColumn {
+    MainApp,
+    SubApp,
     Condition,
     Document,
     Source,
@@ -36,15 +38,18 @@ pub enum ListColumn {
 }
 
 impl ListColumn {
+    pub fn full_height(self) -> bool {
+        !matches!(self, Self::Parent | Self::Destination)
+    }
     fn top(self) -> u8 {
-        if matches!(self, Self::Source | Self::Document | Self::Condition) {
+        if self.full_height() {
             21
         } else {
             75
         }
     }
     fn rows(self) -> u8 {
-        if matches!(self, Self::Source | Self::Document | Self::Condition) {
+        if self.full_height() {
             9
         } else {
             6
@@ -80,7 +85,10 @@ impl RowList {
         let top = u16::from(self.column.top());
         let (left, width, inset, normal) = match self.column {
             ListColumn::Source => (4, 300, 8, 292),
-            ListColumn::Document | ListColumn::Condition => (4, 301, 8, 292),
+            ListColumn::Document
+            | ListColumn::Condition
+            | ListColumn::MainApp
+            | ListColumn::SubApp => (4, 301, 8, 292),
             ListColumn::Parent => (154, 152, 2, 148),
             ListColumn::Destination => (0, 152, 2, 148),
         };
@@ -121,6 +129,7 @@ impl Grid<'_> {
             let top = usize::from(column.top());
             let rows = column.rows();
             let probes = match column {
+                ListColumn::MainApp | ListColumn::SubApp => [219, 232],
                 ListColumn::Source => [191, 237],
                 ListColumn::Document => [249, 230],
                 ListColumn::Condition => [211, 251],
@@ -170,6 +179,24 @@ impl Grid<'_> {
         None
     }
 
+    // Both app lists have a NAME header and L/R tab controls. The cyan
+    // ON rows also satisfy the title test until the first row scrolls.
+    pub(super) fn app_list(&self, hud: Hud) -> Option<(RowList, [bool; 6])> {
+        if !hud.equipment
+            || !hud.stats
+            || self.rgb(5, 10) != [45, 95, 159]
+            || self.rgb(244, 14)[0] < 80
+        {
+            return None;
+        }
+        let keys = self.strip_keys();
+        let column = match keys {
+            [true, true, false, false, true, true] => ListColumn::SubApp,
+            [true, true, false, false, true, false] => ListColumn::MainApp,
+            _ => return None,
+        };
+        self.row_list(&[column]).map(|list| (list, keys))
+    }
     pub(super) fn disembark(&self) -> bool {
         // A long destination list also has ink in all three title-menu
         // probes. The FIELD ribbon stays above the list at any length.
@@ -390,6 +417,17 @@ impl Layout {
             self.choices = g.field_rows();
             self.add(true, [212., 218., 108., 22.], 312., 202., 0.8);
         }
+    }
+    pub(super) fn apps(&mut self, list: RowList, keys: [bool; 6]) {
+        self.page = "apps";
+        self.row_list = Some(list);
+        self.key_strip = Some(keys);
+        // Keep the full status column, portrait and all four equipment
+        // slots beside the nine rows, two help lines and active keys.
+        self.add(false, [0., 0., 168., 240.], 0., 0., 1.);
+        self.add(false, [231., 0., 126., 84.], 168., 0., 66. / 84.);
+        self.add(false, [234., 84., 133., 66.], 267., 0., 1.);
+        self.add(true, LOWER, 168., 66., 232. / 320.);
     }
     pub(super) fn start(&mut self) {
         self.page = "title";
@@ -1038,6 +1076,53 @@ mod tests {
     }
 
     use zakuro_core::services::hid::PadState as Pad;
+    #[test]
+    fn equipment_apps_keep_the_active_row_and_only_toggle_sub_apps() {
+        for (focus, column) in [(0, ListColumn::MainApp), (8, ListColumn::SubApp)] {
+            let mut s = lcd();
+            pixel(&mut s, 5, 10, [45, 95, 159]);
+            pixel(&mut s, 244, 14, [98, 102, 109]);
+            for x in [0, 53, 212, 265] {
+                if x != 265 || column == ListColumn::SubApp {
+                    pixel(&mut s, x + 15, 222, [255; 3]);
+                }
+            }
+            let y = 21 + 18 * focus;
+            for x in [219, 232] {
+                for v in [y, y + 21] {
+                    pixel(&mut s, x, v, [180, 255, 255]);
+                }
+            }
+            for y in [52, 81, 110] {
+                for x in 145..172 {
+                    pixel(&mut s, x, y, [109, 239, 255]);
+                }
+            }
+            pixel(&mut s, 232, 28 + 18 * 3, [109, 239, 255]);
+            let mut hud = Hud::default();
+            hud.stats = true;
+            assert!(Grid(&s).title());
+            assert!(Grid(&s).app_list(hud).is_none());
+            hud.equipment = true;
+            let page = Layout::new(&s, false, false, hud, false);
+            assert_eq!(page.page, "apps");
+            let list = page.row_list.unwrap();
+            assert_eq!((list.focus, list.column), (focus as u8, column));
+            let mut cursor = crate::desktop_choice::RowClick::default();
+            let mut pad = Pad::empty();
+            cursor.poll(
+                Some(list),
+                page.touch(365., 66. + (y + 9) as f32 * 0.725),
+                &mut pad,
+            );
+            assert_eq!(pad.contains(Pad::A), column == ListColumn::SubApp);
+            assert_eq!(page.key_strip.unwrap()[5], column == ListColumn::SubApp);
+            assert_eq!(list.row(80, 87), Some(3));
+            assert!(list.row(80, 108).is_none());
+            assert!(page.touch(301., 48.).is_none());
+        }
+    }
+
     #[test]
     fn condition_skips_group_labels_and_keeps_help_after_enemy_scrolls_out() {
         let mut s = lcd();

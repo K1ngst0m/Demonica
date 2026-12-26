@@ -214,6 +214,8 @@ impl Layout {
             self.battle(&g, hud.dialogue)
         } else if g.disembark() {
             self.disembark(&g)
+        } else if let Some((list, keys)) = g.app_list(hud) {
+            self.apps(list, keys)
         } else if g.title() {
             self.start()
         } else if g.rgb(2, 14) == [152, 144, 152] {
