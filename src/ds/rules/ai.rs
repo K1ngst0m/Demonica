@@ -20,7 +20,7 @@ fn script(
     to: u16,
 ) -> Result<Vec<u8>> {
     for &at in offsets {
-        // PUSHIS skill, COMM 257 (action) or 311 (Black Rider's check).
+        // PUSHIS skill, COMM 257 (action) or 311 (action check).
         if current.get(at - 2..at) != Some(&29u16.to_le_bytes())
             || !matches!(current.get(at + 2..at + 6), Some([8, 0, 1 | 55, 1]))
         {
@@ -54,6 +54,12 @@ pub(super) fn translate(
         (291, "TZITZIMITL", 39, 38, &[478], Some(6)),
         (378, "EV_SHOKUIN", 38, 37, &[878], Some(8)),
         (488, "ES_BLACKRIDER", 39, 38, &[1734, 1758], Some(8)),
+        // These four use the normal DS spells instead of the free
+        // enemy variants. Keep 640/641 intact for other scripts.
+        (490, "ES_TRUMPETER", 640, 39, &[2490, 2518], Some(8)),
+        (179, "MOT", 640, 39, &[642], Some(6)),
+        (484, "M_ALILAT", 640, 39, &[822, 2234], Some(6)),
+        (482, "M_SERAPH", 641, 40, &[1702, 1770], Some(8)),
     ] {
         let x = &old[a + id * 128..][..128];
         let y = &base[b + id * 136..][..136];

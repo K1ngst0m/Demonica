@@ -701,7 +701,21 @@ mod tests {
         wrong[kin + 112] ^= 1;
         assert!(search_exp(old_enemies, &mut wrong).is_err());
         let scripts = ai::translate(&ds, &game, &skills)?;
-        assert_eq!(scripts.len(), 10);
+        assert_eq!(scripts.len(), 18);
+        let unmodified = super::super::romfs(&game, SKILLS)?;
+        let start = records(&skills, 0, 76, 650 * 76)?;
+        for (spell, free, cost, power) in [(39, 640, 60, 400u16), (40, 641, 70, 450)] {
+            let at = start + (spell - 1) * 76;
+            let other = start + (free - 1) * 76;
+            assert_eq!(skills[at + 34], cost);
+            assert_eq!(skills[at + 40..at + 42], power.to_le_bytes());
+            assert_eq!(skills[other + 34], 0);
+            assert_eq!(skills[other..other + 76], unmodified[other..other + 76]);
+            assert_eq!(skills[at + 35..at + 64], skills[other + 35..other + 64]);
+            let mut wrong = skills.clone();
+            wrong[at + 34] = 0;
+            assert!(ai::translate(&ds, &game, &wrong).is_err());
+        }
         for (path, bytes) in &scripts {
             assert_eq!(bytes, ds.file(&format!("Data/{path}"))?);
             assert_ne!(bytes, super::super::romfs(&game, path)?);
