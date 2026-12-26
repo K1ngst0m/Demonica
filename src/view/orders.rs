@@ -31,6 +31,14 @@ impl Grid<'_> {
             r > 115 && g > 115 && b < 22 && r.abs_diff(g) < 8 && self.occupied(n)
         })
     }
+    // A green recipient can coexist with the acting unit's yellow cursor.
+    // Until it clears the raised row is a pending order, not a list item.
+    pub(super) fn choosing_ally(&self) -> bool {
+        (0..4).any(|n| {
+            let [r, green, b] = self.rgb(80 * n + 6, 14);
+            green > 180 && green > r && b < 90 && self.occupied(n)
+        })
+    }
     // The raised action has a cyan outline around a black 20px band.
     // Skills have a portrait before the icon. Items start with the icon.
     fn raised_order(&self) -> Option<(usize, usize)> {
@@ -119,10 +127,7 @@ impl Orders {
             if plan.page == "battle"
                 && (focus.is_none() || focus == Some(i))
                 && pending.order.row == g.raised_order()
-                && (0..4).any(|n| {
-                    let [r, green, b] = g.rgb(80 * n + 6, 14);
-                    green > 180 && green > r && b < 90 && g.occupied(n)
-                })
+                && g.choosing_ally()
             {
                 pending.targeted = true;
                 self.pending = Some(pending);

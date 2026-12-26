@@ -215,6 +215,10 @@ impl Layout {
             if !raised && self.battle_commands(g) {
                 return;
             }
+            let recipient = g.choosing_ally();
+            if g.actor().is_some() && !recipient {
+                self.row_list = g.row_list(&[ListColumn::Battle]);
+            }
             let last = if g.count(0..320, 155..186) > 10 || (6..90).any(|x| g.rgb(x, 163)[1] > 165)
             {
                 188.
@@ -228,6 +232,9 @@ impl Layout {
                 220.5 - (last - h) * 0.65,
                 0.65,
             );
+            if recipient {
+                self.parts.last_mut().unwrap().active = false;
+            }
             // The old NEXT position now lies on read-only help.
             self.badge([0., 188., 320., 30.], 192., 220.5, 0.65);
         }

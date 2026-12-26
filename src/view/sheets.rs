@@ -32,6 +32,7 @@ pub enum ListColumn {
     MainApp,
     SubApp,
     LabApp,
+    Battle,
     Condition,
     Document,
     Source,
@@ -41,20 +42,20 @@ pub enum ListColumn {
 
 impl ListColumn {
     pub fn full_height(self) -> bool {
-        !matches!(self, Self::Parent | Self::Destination)
+        self.rows() == 9
     }
     fn top(self) -> u8 {
-        if self.full_height() {
-            21
-        } else {
-            75
+        match self {
+            Self::Battle => 93,
+            Self::Parent | Self::Destination => 75,
+            _ => 21,
         }
     }
     fn rows(self) -> u8 {
-        if self.full_height() {
-            9
-        } else {
-            6
+        match self {
+            Self::Battle => 5,
+            Self::Parent | Self::Destination => 6,
+            _ => 9,
         }
     }
 }
@@ -91,6 +92,7 @@ impl RowList {
             | ListColumn::Condition
             | ListColumn::MainApp
             | ListColumn::SubApp
+            | ListColumn::Battle
             | ListColumn::LabApp => (4, 301, 8, 292),
             ListColumn::Parent => (154, 152, 2, 148),
             ListColumn::Destination => (0, 152, 2, 148),
@@ -125,7 +127,7 @@ impl RowList {
 }
 
 impl Grid<'_> {
-    fn row_list(&self, columns: &[ListColumn]) -> Option<RowList> {
+    pub(super) fn row_list(&self, columns: &[ListColumn]) -> Option<RowList> {
         // Read the cyan rim and solid black interior at both ends of the
         // raised row. The unselected Confirm button has a gold rim.
         for &column in columns {
@@ -133,6 +135,7 @@ impl Grid<'_> {
             let rows = column.rows();
             let probes = match column {
                 ListColumn::MainApp | ListColumn::SubApp | ListColumn::LabApp => [219, 232],
+                ListColumn::Battle => [176, 232],
                 ListColumn::Source => [191, 237],
                 ListColumn::Document => [249, 230],
                 ListColumn::Condition => [211, 251],
@@ -1434,6 +1437,40 @@ mod tests {
         let lab = Layout::new(&s, false, false, hud, false);
         assert_eq!(lab.page, "tutorial");
         assert!(lab.row_list.is_none() && lab.touch(305., 135.5).is_none());
+    }
+
+    #[test]
+    fn battle_list_releases_its_raised_row_when_the_recipient_takes_focus() {
+        let mut s = lcd();
+        pixel(&mut s, 6, 14, [255, 255, 0]);
+        for x in [176, 232] {
+            for y in [93, 114] {
+                pixel(&mut s, x, y, [152, 255, 255]);
+            }
+            pixel(&mut s, x, 118, [194, 232, 255]);
+        }
+        for x in 14..300 {
+            pixel(&mut s, x, 93, [152, 255, 255]);
+        }
+        for y in 112..162 {
+            pixel(&mut s, 312, y, [72, 152, 255]);
+        }
+        let plan = |lcd: &Screen| {
+            let mut page = Layout::new(lcd, false, false, Hud::default(), false);
+            page.parts.clear();
+            page.battle(&Grid(lcd), false);
+            page
+        };
+        let list = plan(&s).row_list.unwrap();
+        assert_eq!(list.row(60, 114), Some(0));
+        assert_eq!(list.row(60, 115), None);
+        assert_eq!(list.row(60, 118), Some(1));
+        assert_eq!(list.row(60, 142), None);
+        pixel(&mut s, 86, 14, [151, 253, 29]);
+        assert_eq!(Grid(&s).actor(), Some(0));
+        let target = plan(&s);
+        assert!(target.row_list.is_none());
+        assert!(target.touch(252., 195.).is_none());
     }
 
     #[test]

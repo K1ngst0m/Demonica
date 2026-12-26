@@ -276,7 +276,9 @@ impl RowClick {
                 match y {
                     26..=31 if list.column.full_height() => -1,
                     80..=85 if list.column == ListColumn::Parent => -1,
-                    180..=185 => 1,
+                    104..=109 if list.column == ListColumn::Battle => -1,
+                    178..=183 if list.column == ListColumn::Battle => 1,
+                    180..=185 if list.column != ListColumn::Battle => 1,
                     _ => return,
                 }
             } else {
