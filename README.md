@@ -58,3 +58,5 @@ git clone --recurse-submodules https://github.com/K1ngst0m/Demonica.git
 cd Demonica
 cargo run --release --locked
 ```
+
+For sharper English text, run `cargo run --release --locked --example hd-font -- game.3ds Demonica-HD-Font.zip` with your US Redux game. Drop the ZIP onto the game window and use 2× or higher resolution.

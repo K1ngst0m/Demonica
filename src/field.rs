@@ -2,6 +2,7 @@
 //! the actual glyphs, UVs, tints, gauges and animated effects. Never change guest
 //! vertex buffers. Coordinates below are in the title's 400 x 240 design space.
 pub mod hits;
+mod lettering;
 mod rewards;
 use std::{cell::Cell, str::FromStr};
 use zakuro_gpu::{
@@ -53,6 +54,8 @@ pub struct Hud {
     pub panorama: bool,
     pub credit_footer: bool,
     panorama_texture: u32,
+    pen: Option<lettering::Pen>,
+    fusion_moon: bool,
     seen: bool,
     docked: bool,
     pub(crate) lab_header_or_shade: bool,
@@ -70,13 +73,14 @@ pub struct Field {
 }
 
 impl Field {
-    pub fn begin(&self, gpu: &mut Gpu, style: Style) {
+    pub fn begin(&self, gpu: &mut Gpu, style: Style, hd_labels: bool) {
         self.hits.begin();
         let previous = self.pending.unwrap_or(self.visible);
         let docked = style == Style::Navigation && previous.party && !previous.scanning;
         BATCH.set(Hud {
             style,
             rewards: previous.rewards.next(),
+            pen: (hd_labels && style == Style::Immersive).then(lettering::Pen::default),
             docked,
             ..Default::default()
         });
@@ -220,6 +224,15 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
                     journal_row(layer, dim, v);
                 }
             }
+            if layer == 45
+                && dim == 0x4000100
+                && r[REG_TEXTURE0_FORMAT] == 11
+                && matches!(y, 189. | 203.)
+            {
+                if let Some(pen) = &mut state.pen {
+                    pen.label(v, 16., 304.);
+                }
+            }
             hits::record(r, layer, v);
             if layer == 155 && dim == 0x1000080 && state.rewards.showing {
                 state.rewards.lower([x, y, right, bottom]);
@@ -305,10 +318,36 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
             state.dialogue = true
         }
     }
+    if state.stats
+        && (state.equipment || state.skill_panel)
+        && layer == 52
+        && dim == 0x4000100
+        && r[REG_TEXTURE0_FORMAT] == 11
+        && (101. ..=191.).contains(&y)
+    {
+        if let Some(pen) = &mut state.pen {
+            pen.label(v, 244., 385.);
+        }
+    }
+    // The lower-right moon on the fusion LCD includes a frame, a rotating
+    // phase and a label. Move the run together before the portrait behind
+    // it gets composited, on the parent, source and inheritance pages.
+    if state.style == Style::Immersive
+        && layer == 43
+        && dim == 0x800080
+        && r[REG_TEXTURE0_FORMAT] == 4
+        && x >= 309.
+        && y >= 204.
+    {
+        state.fusion_moon |= [x, y, right, bottom] == [309., 213., 321., 239.];
+        if state.fusion_moon {
+            place(v, 309., 204., 316., 2., 0.82);
+        }
+    }
     BATCH.set(state);
     // Move only the native right-hand plate. Its three-piece background,
     // text runs, icons and pulsing highlight must have one pivot. The
-    // character behind it, stat deltas and moon keep their original size.
+    // character behind it and stat deltas keep their original size.
     if state.style == Style::Immersive
         && layer == 52
         && state.stats
@@ -402,6 +441,38 @@ mod tests {
         }
         let (a, _) = draw(45, 0x4000100, 34., 189., 41., 203.);
         assert_eq!(a, [34., 189., 0., 1.]);
+    }
+
+    #[test]
+    fn fusion_moon_moves_with_its_frame_only() {
+        let mut vs = ShaderUnit::new();
+        vs.program[0] = 0x90000006;
+        let mut regs = [0u32; 0x300];
+        regs[REG_FRAMEBUFFER_DIMENSIONS] = TOP;
+        regs[REG_TEXTURE0_DIMENSIONS] = 0x800080;
+        regs[REG_TEXTURE0_FORMAT] = 4;
+        let draw = |[x, y, r, b]: [f32; 4]| {
+            let mut v = [[[0.; 4]; 16]; 4];
+            v[0][0] = [x, y, 43. / 256., 1.];
+            v[3][0] = [r, b, 43. / 256., 1.];
+            quad(1., &regs, &vs, &mut v);
+            (v[0][0], v[3][0])
+        };
+        BATCH.set(Hud::default());
+        let phase = [366., 204., 398., 236.];
+        let frame = [309., 213., 321., 239.];
+        assert_eq!(draw(phase).0[1], 204.);
+        draw(frame);
+        let (a, b) = draw(phase);
+        assert!(a[1] >= 0. && b[1] < 32. && b[0] <= 400.);
+        assert_eq!(draw([340., 212., 362., 219.]).0[1], a[1] + 8. * 0.82);
+        BATCH.set(Hud {
+            style: Style::Navigation,
+            ..Hud::default()
+        });
+        draw(frame);
+        assert_eq!(draw(phase).0[1], 204.);
+        BATCH.take();
     }
 
     #[test]

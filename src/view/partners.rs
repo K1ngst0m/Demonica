@@ -112,10 +112,9 @@ impl Layout {
             159. * k,
             192. * k / 320.,
         );
-        // Keep fusion level, phase and stock together on one line.
+        // The moon stays on the portrait. The footer belongs to the stock.
         let info = 224. * k;
         self.badge([0., 0., 93., 12.], left, info + 4., 0.8);
-        self.add(false, [317., 202., 83., 38.], left + 75., info, 0.47);
         self.badge([236., 0., 84., 12.], split - 70., info + 4., 0.8);
         self.note(left, 240. - 30. * 208. * k / 320., 208. * k / 320.);
     }

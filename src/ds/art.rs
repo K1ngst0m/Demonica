@@ -178,10 +178,14 @@ pub struct Artwork {
     art: Art,
     allow_software: bool,
     mods: bool,
+    noto: bool,
     live: [Live; 2],
 }
 
 impl Artwork {
+    pub fn hd_labels(&self) -> bool {
+        self.mods && self.noto
+    }
     pub fn current(&self) -> Art {
         self.art
     }
@@ -223,10 +227,11 @@ impl Artwork {
             art: o.art,
             allow_software: packs::managed(o),
             mods: false,
+            noto: false,
             live: Default::default(),
         };
         if let Some(path) = o.textures.as_ref() {
-            art.load(None, &root, || Pack::open(path))
+            art.load(None, path, || Pack::open(path))
                 .map_err(|e| format!("{}: {e}", path.display()))?;
         } else if let Some(e) = entry {
             if let Err(err) = art.load(Some(e), &root, || e.open_with(&root, None)) {
@@ -255,6 +260,8 @@ impl Artwork {
         if let Some(both) = &combined {
             live[1].bind(root, entry, both);
         }
+        let base = entry.map_or_else(|| root.to_owned(), |e| e.folder(root));
+        self.noto = pack.counts_in(&base.join(crate::hd_font::SHEET)).0 != 0;
         self.live = live;
         self.original = Some(pack);
         self.combined = combined;
@@ -351,6 +358,42 @@ impl Artwork {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn label_metrics_follow_the_mounted_sheet() -> Result<()> {
+        use crate::{hd_font::SHEET, packs::textures};
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("profile");
+        let source = dir.path().join("example");
+        let image = source.join(SHEET);
+        std::fs::create_dir_all(image.parent().unwrap())?;
+        std::fs::create_dir_all(&root)?;
+        crate::save(&image, &(vec![255; 256].into(), 8, 8))?;
+        std::fs::write(
+            source.join("pack.json"),
+            serde_json::json!({"textures":{"54AF1F0A387E6068":SHEET}}).to_string(),
+        )?;
+        let mut batch = mido::mods::transaction::Batch::new(&root);
+        textures::install_into(&root, &source, &mut batch)?;
+        batch.finish()?;
+        let game = crate::setup::Game {
+            picked: false,
+            path: Default::default(),
+            ds: None,
+            code: Vec::new(),
+        };
+        let mut options = Options {
+            data: Some(root.clone()),
+            ..Options::default()
+        };
+        let mut art = Artwork::open(&options, &game, &root)?;
+        assert!(art.hd_labels());
+        art.mods = false;
+        assert!(!art.hd_labels());
+        options.safe_mode = true;
+        assert!(!Artwork::open(&options, &game, &root)?.hd_labels());
+        Ok(())
+    }
 
     #[test]
     #[ignore = "requires the player's BMTE and AJ9E cartridges"]

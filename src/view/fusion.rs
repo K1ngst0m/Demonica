@@ -1,14 +1,8 @@
 //! Demon Source and inheritance share a two-line description. Keep it at
-//! native size alongside the moon, independent of the current row count.
+//! native size, independent of the current row count.
 use super::{Grid, Layout};
 
 impl Layout {
-    fn fusion_help(&mut self) {
-        self.fill([320., 210., 80., 30.]);
-        self.note(0., 210., 1.);
-        self.add(false, [309., 202., 91., 38.], 324., 210., 30. / 38.);
-    }
-
     pub(super) fn sources(&mut self, g: &Grid<'_>, keys: [bool; 6], skills: bool) {
         self.key_strip = Some(keys);
         // Source names and costs come from different columns. Only remove
@@ -64,7 +58,7 @@ impl Layout {
         }
         self.add(true, [0., 12., name, height], left, y, k);
         self.add(true, [244., 12., 76., height], left + name * k, y, k);
-        self.fusion_help();
+        self.note(40., 210., 1.);
     }
 
     pub(super) fn inheritance(&mut self, keys: [bool; 6]) {
@@ -90,6 +84,6 @@ impl Layout {
         self.add(true, [0., 12., 320., 176.], split, y, rows);
         // Confirm has its own row. Keep Reset by the source card.
         self.add(true, [175., 224., 35., 12.], 355., y + 9., 1.);
-        self.fusion_help();
+        self.note(40., 210., 1.);
     }
 }

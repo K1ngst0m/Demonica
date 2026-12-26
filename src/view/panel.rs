@@ -397,7 +397,7 @@ impl Layout {
                     )
                 }) =>
             {
-                // The moon and the description share a different baseline.
+                // The description sits below the last interactive row.
                 let end = self
                     .parts
                     .iter()
@@ -408,7 +408,7 @@ impl Layout {
                     .iter()
                     .rposition(|p| p.source[1] == 12. && p.source[2] == 320.)
                     .unwrap_or(i);
-                self.block(start..end.saturating_sub(1), Tone::Dark);
+                self.block(start..end, Tone::Dark);
                 self.block(end..n, Tone::Dark);
             }
             "list" | "fusion-list" => {

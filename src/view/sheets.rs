@@ -2460,7 +2460,8 @@ mod tests {
             .iter()
             .find(|p| p.source == [0., 188., 320., 30.])
             .unwrap();
-        assert_eq!(note.dest, [0., 210., 320., 30.]);
+        assert_eq!(note.dest, [40., 210., 320., 30.]);
+        assert!(!plan.parts.iter().any(|p| !p.lower && p.source[1] == 202.));
         assert_eq!(plan.touch(260., 221.), None);
         assert_eq!(plan.touch(381., 199.), None);
         assert!(matches!(plan.touch(118., 40.), Some((69..=103, 224..=235))));

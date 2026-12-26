@@ -9,6 +9,11 @@ pub mod textures {
     use crate::{redux::USA as TITLE, Result};
     use mido::i18n as text;
     include!("../engine/adapters/textures/library.rs");
+    impl Entry {
+        pub(crate) fn folder(&self, data: &std::path::Path) -> std::path::PathBuf {
+            root(data).join(&self.directory)
+        }
+    }
 }
 
 pub fn managed(o: &Options) -> bool {

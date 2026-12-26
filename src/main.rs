@@ -4,6 +4,7 @@ mod campaign;
 mod capture;
 mod ds;
 mod field;
+mod hd_font;
 mod redux;
 #[cfg(test)]
 mod review;
@@ -248,7 +249,7 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
             s.set_input(input);
             let style = desktop.as_ref().map_or(o.layout, |d| d.style);
             if !o.console {
-                field.begin(&mut s.gpu, style)
+                field.begin(&mut s.gpu, style, art.hd_labels())
             }
             let outcome = s.run_frame();
             let times = start.map(|t| (t, std::time::Instant::now()));
