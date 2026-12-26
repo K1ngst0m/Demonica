@@ -389,7 +389,9 @@ impl Layout {
                 }
                 // Tabs have separate hit boxes. Adjacent guest rows share
                 // a pixel at the selected band's bottom edge.
-                if self.page == "difficulty" {
+                if self.page == "difficulty"
+                    || (self.page == "mission-log" && *sw == 305. && *sh == 18.)
+                {
                     return Some((x as u16, (sy + sh / 2.) as u16));
                 }
                 // The SELECT ring overlaps the adjacent answer. Only the

@@ -174,6 +174,20 @@ impl Grid<'_> {
             let focus = (0..rows).find(|&i| {
                 let y = usize::from(column.raised(i));
                 probes.into_iter().all(|u| {
+                    // The journal fits its cursor between adjacent rows.
+                    // Documents and original LCDs still use the raised plate.
+                    if column == ListColumn::Document
+                        && self.rgb(u, y + 10) == [0; 3]
+                        && self.rgb(u, y + 17) == [0; 3]
+                    {
+                        let cyan = |v| {
+                            let [_, g, b] = self.rgb(u, v);
+                            g > 160 && b > 170
+                        };
+                        if cyan(y + 4) && cyan(y + 21) {
+                            return true;
+                        }
+                    }
                     [y, y + 21].into_iter().all(|v| {
                         let [_, g, b] = self.rgb(u, v);
                         g > 180 && b > 180
@@ -899,12 +913,12 @@ impl Layout {
         self.add(
             false,
             Self::MISSION_BODY,
-            168.,
-            101.,
-            232. / Self::MISSION_BODY[2],
+            184.,
+            104.,
+            216. / Self::MISSION_BODY[2],
         );
         if hud.scroll_hint {
-            self.add(false, [0., 224., 400., 16.], 168., 192., 232. / 400.);
+            self.add(false, [0., 224., 400., 16.], 184., 188., 216. / 400.);
         }
         let keys = g.strip_keys();
         let live = hud.mission && g.rgb(5, 10) == [45, 95, 159];
@@ -916,38 +930,31 @@ impl Layout {
             self.row_list = rows;
         }
         // Main missions are available before the Extra tab unlocks.
-        self.badge([99., 0., 122., 11.], 1., 79., 1.);
+        self.badge([99., 0., 122., 11.], 6., 80., 0.96);
         if keys[1] {
-            self.add(true, [69., 224., 35., 12.], 123., 78., 1.);
+            self.add(true, [69., 224., 35., 12.], 136., 79., 1.);
         }
-        let k = 165. / 320.;
+        let k = 177. / 320.;
         let focus = rows.map(|r| r.focus).or_else(|| {
             // The black plate is already visible underneath the fading
             // blue tint, before its bright outline becomes interactive.
             (0..9).find(|&i| {
-                let y = 23 + usize::from(i) * 18;
-                g.rgb(230, y)[2] < 32 && g.rgb(230, y + 17)[2] < 32
+                let y = 28 + usize::from(i) * 18;
+                g.rgb(230, y)[2] < 32 && g.rgb(230, y + 11)[2] < 32
             })
         });
+        // Reserve identical footprints for the small and focused faces.
+        // Keep the gap outside both the row and its hit area.
         for i in 0..9 {
             if focus != Some(i) && g.rgb(230, 28 + usize::from(i) * 18)[1] < 120 {
                 continue;
             }
-            // A raised title owns the four pixels above its normal cell.
-            // Clip that overlap out of the preceding strip.
-            let start = if focus == Some(i) { 0. } else { 4. };
-            let end = if focus == Some(i + 1) { 18. } else { 22. };
-            self.add(
-                true,
-                [0., 21. + 18. * f32::from(i) + start, 306., end - start],
-                0.,
-                95. + 16. * f32::from(i) + start * k,
-                k,
-            );
+            let y = 25. + 18. * f32::from(i);
+            self.add(true, [0., y, 305., 18.], 3., 97. + 13.5 * f32::from(i), k);
         }
         if rows.is_some_and(|r| r.thumb.is_some()) {
-            self.add(true, [306., 24., 14., 164.], 306. * k, 96., k);
-            self.parts.last_mut().unwrap().dest[3] = 139.;
+            self.add(true, [306., 24., 14., 164.], 3. + 306. * k, 97., k);
+            self.parts.last_mut().unwrap().dest[3] = 118.;
         }
         if !live {
             for part in &mut self.parts {
@@ -1918,11 +1925,14 @@ mod tests {
         assert_eq!(page.article_scroll(130., 115., 1), 0);
         assert_eq!(page.article_scroll(207., 115., 1), 1);
         assert_eq!(page.touch(395., 104.), None);
-        assert_eq!(page.touch(137., 83.).unwrap().1, 229);
+        assert_eq!(page.touch(139., 84.).unwrap().1, 229);
         let pick = |p: &Layout, y| p.touch(90., y).and_then(|(x, y)| list.row(x, y));
         assert_eq!(pick(&page, 101.), Some(0));
         assert_eq!(pick(&page, 117.), Some(1));
         assert_eq!(pick(&page, 133.), None);
+        assert_eq!(pick(&page, 109.), None);
+        assert_eq!(pick(&page, 111.), Some(1));
+        assert_eq!(pick(&page, 120.), Some(1));
 
         // With no Extra tab the same list remains on the left. An
         // outgoing row cannot accept another click during the LCD swap.

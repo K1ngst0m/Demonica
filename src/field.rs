@@ -41,6 +41,7 @@ pub struct Hud {
     pub dialogue: bool,
     pub stats: bool,
     pub mission: bool,
+    pub(crate) mission_rows: bool,
     pub tutorial: bool,
     pub scroll_hint: bool,
     pub tutorial_exit: bool,
@@ -146,6 +147,46 @@ fn place(v: &mut [Vertex], ox: f32, oy: f32, x: f32, y: f32, k: f32) {
         p[0][1] = y + (p[0][1] - oy) * k;
     }
 }
+// Keep the selection glow inside its own cell before rasterization.
+// Cropping the composited LCD would lose the descenders in the preceding
+// title. Both the pulse and its base use the same three-slice plate.
+fn journal_row(layer: i32, dim: u32, v: &mut [Vertex]) {
+    let [x, y, ..] = v[0][0];
+    let [r, b, ..] = v[3][0];
+    let selected = layer == 154;
+    if !matches!(layer, 154 | 155) || !(17.0..187.).contains(&y) {
+        return;
+    }
+    if selected && dim == 0x1000100 && b - y == 30. && matches!(x, 0. | 20. | 288.) {
+        for p in v {
+            p[0][1] = y + 5. + (p[0][1] - y) * 0.8;
+        }
+    } else if dim == 0x1000100 && x == -1. && r == 35. && b - y == 14. {
+        // NEW and INFO sit on top of the quest icon in the original.
+        for p in v {
+            p[0][0] += 1.;
+            if selected {
+                p[0][1] += 6.;
+            }
+        }
+    } else if matches!((layer, dim), (155, 0x4000100) | (154, 0x1000040))
+        && (30.0..255.).contains(&x)
+    {
+        // The focused row uses larger glyphs and starts further left.
+        let start = if selected { 30. } else { 34. };
+        for p in v {
+            p[0][0] = 39. + (p[0][0] - start) * (252. - 39.) / (252. - start);
+            if selected {
+                p[0][1] += 1.;
+            }
+        }
+    } else if selected && dim == 0x1000100 && x == 255. && r == 303. {
+        for p in v {
+            p[0][1] += 2.;
+        }
+    }
+}
+
 fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
     if v.len() != 4 || vs.program.get(vs.entry_point as usize) != Some(&0x90000006) {
         return;
@@ -167,6 +208,16 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
             if layer == 243 && dim == 0x800080 && [y, right - x, bottom] == [33., 38., 39.] {
                 if let Some(i) = [4., 83., 162., 241.].iter().position(|u| *u == x) {
                     state.action_members |= 1 << i;
+                }
+            }
+            if state.mission && state.style == Style::Immersive {
+                // The OBJECTIVE header distinguishes the journal from a
+                // document, a notice or the mission menu behind a prompt.
+                if layer == 155 && dim == 0x1000100 && [x, y, right, bottom] == [34., 12., 88., 22.]
+                {
+                    state.mission_rows = true;
+                } else if state.mission_rows {
+                    journal_row(layer, dim, v);
                 }
             }
             hits::record(r, layer, v);
@@ -328,6 +379,30 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn journal_keeps_the_cursor_and_both_badge_passes_inside_one_row() {
+        let draw = |layer, dim, x, y, r, b| {
+            let mut v = [[[0.; 4]; 16]; 4];
+            v[0][0] = [x, y, 0., 1.];
+            v[3][0] = [r, b, 0., 1.];
+            journal_row(layer, dim, &mut v);
+            (v[0][0], v[3][0])
+        };
+        for i in 0..9 {
+            let y = 18. * i as f32;
+            let (a, b) = draw(154, 0x1000100, 0., y + 17., 20., y + 47.);
+            assert_eq!((a[1], b[1]), (y + 22., y + 46.));
+            let badge = draw(154, 0x1000100, -1., y + 21., 35., y + 35.);
+            assert_eq!(badge, draw(155, 0x1000100, -1., y + 27., 35., y + 41.));
+            let big = draw(154, 0x1000040, 30., y + 23., 42., y + 43.);
+            let small = draw(155, 0x4000100, 34., y + 27., 42., y + 41.);
+            assert_eq!(big.0[0], small.0[0]);
+            assert!(badge.1[0] < big.0[0]);
+        }
+        let (a, _) = draw(45, 0x4000100, 34., 189., 41., 203.);
+        assert_eq!(a, [34., 189., 0., 1.]);
+    }
 
     #[test]
     fn panorama_requires_matching_artwork_on_both_screens() {
