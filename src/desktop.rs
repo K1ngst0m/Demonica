@@ -49,7 +49,7 @@ pub struct Desktop {
     lesson_click: crate::desktop_choice::LessonClick,
     selection: crate::desktop_choice::Selection,
     file_click: crate::desktop_choice::FileClick,
-    fusion_click: crate::desktop_choice::FusionClick,
+    strip_click: crate::desktop_choice::StripClick,
     command_click: crate::desktop_choice::CommandClick,
     legend_hold: Option<(u16, u16)>,
     map_tap: crate::desktop_choice::MapTap,
@@ -113,7 +113,7 @@ impl Desktop {
             lesson_click: Default::default(),
             selection: Default::default(),
             file_click: Default::default(),
-            fusion_click: Default::default(),
+            strip_click: Default::default(),
             command_click: Default::default(),
             legend_hold: None,
             map_tap: Default::default(),
@@ -264,7 +264,7 @@ impl Desktop {
         let focused = self.canvas.window().has_input_focus() && !self.peek;
         let mut lesson_press = false;
         let mut file_press = None;
-        let mut fusion_press = None;
+        let mut strip_press = None;
         if !mouse.left() && click.is_none() {
             self.block_click = false;
         }
@@ -284,9 +284,9 @@ impl Desktop {
                         file_press = touch;
                     }
                     self.block_click = true;
-                } else if plan.fusion_keys.is_some() && matches!(touch, Some((_, 218..))) {
+                } else if plan.key_strip.is_some() && matches!(touch, Some((_, 218..))) {
                     if click.is_some() && focused {
-                        fusion_press = touch;
+                        strip_press = touch;
                     }
                     self.block_click = true;
                 } else if page == "tutorial" {
@@ -313,12 +313,12 @@ impl Desktop {
                 }
             }
         }
-        self.fusion_click.poll(
+        self.strip_click.poll(
             self.last
                 .as_ref()
                 .filter(|_| focused)
-                .and_then(|p| p.fusion_keys),
-            fusion_press,
+                .and_then(|p| p.key_strip),
+            strip_press,
             &mut input.buttons,
         );
         self.file_click.poll(

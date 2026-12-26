@@ -567,19 +567,26 @@ impl Layout {
     }
     fn fusion_strip(&mut self, keys: [bool; 6], x: f32, y: f32, scale: f32) {
         self.add(true, [0., 218., 320., 22.], x, y, scale);
-        self.fusion_keys = Some(keys);
+        self.key_strip = Some(keys);
+    }
+    // The upper dialogue and the lower NEXT key arrive and leave at
+    // different times. Keep the menu hidden across both edges, but don't
+    // forward a click on a stale NEXT to the first live command.
+    pub(super) fn menu_message(&mut self, g: &Grid<'_>, dialogue: bool) -> bool {
+        let next = g.advancing();
+        if !dialogue && !next {
+            return false;
+        }
+        self.page = "message";
+        if next && dialogue {
+            self.add(true, [266., 218., 54., 22.], 346., 218., 1.);
+            self.key_strip = Some(NEXT_ONLY);
+        }
+        true
     }
     pub(super) fn parents(&mut self, g: &Grid<'_>, hud: Hud) {
         self.add(false, TOP, 0., 0., 1.);
-        // Y with no inherited skills leaves the table on the lower LCD,
-        // but the upper warning and Next now own the page.
-        let next = g.advancing();
-        if hud.dialogue || next {
-            self.page = "message";
-            if next {
-                self.add(true, [266., 218., 54., 22.], 346., 218., 1.);
-                self.fusion_keys = Some([false, false, false, false, false, true]);
-            }
+        if self.menu_message(g, hud.dialogue) {
             return;
         }
         self.page = "fusion-list";
@@ -845,19 +852,55 @@ mod tests {
         }
     }
 
+    fn next_strip(data: &mut Screen) {
+        for dx in [159, 212, 265] {
+            for x in 16..45 {
+                for y in 222..234 {
+                    let white = dx == 212 || (dx == 265 && y >= 225);
+                    pixel(data, dx + x, y, [if white { 255 } else { 0 }; 3]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn notice_owns_the_battle_grid_until_next_retires() {
+        let mut data = lcd();
+        for y in 105..144 {
+            for x in 6..77 {
+                pixel(&mut data, x, y, [255; 3]);
+            }
+        }
+        let show = |screen: &Screen, dialogue| {
+            let mut plan = Layout::new(screen, false, false, Hud::default(), false);
+            plan.parts.clear();
+            plan.battle(&Grid(screen), dialogue);
+            plan
+        };
+        let entering = show(&data, true);
+        assert_eq!(entering.page, "message");
+        assert_eq!(entering.parts.len(), 1);
+        let normal = show(&data, false);
+        assert_eq!(normal.page, "battle");
+        assert_eq!(normal.touch(370., 230.), None);
+        assert!(normal.touch(217., 200.).is_some());
+        next_strip(&mut data);
+        let live = show(&data, true);
+        assert_eq!(live.page, "message");
+        assert_eq!(live.touch(370., 230.), Some((290, 230)));
+        assert_eq!(live.touch(223., 193.), None);
+        let leaving = show(&data, false);
+        assert_eq!(leaving.page, "message");
+        assert_eq!(leaving.touch(370., 230.), None);
+        assert!(leaving.key_strip.is_none());
+    }
+
     #[test]
     fn fusion_warning_covers_the_grid_and_only_next_remains_live() {
         let mut data = lcd();
         let mut hud = Hud::default();
         hud.dialogue = true;
-        for dx in [159, 212, 265] {
-            for x in 16..45 {
-                for y in 222..234 {
-                    let white = dx == 212 || (dx == 265 && y >= 225);
-                    pixel(&mut data, dx + x, y, [if white { 255 } else { 0 }; 3]);
-                }
-            }
-        }
+        next_strip(&mut data);
         let mut plan = Layout::new(&data, false, false, hud, false);
         plan.parts.clear();
         plan.parents(&Grid(&data), hud);
@@ -865,10 +908,7 @@ mod tests {
         assert_eq!(plan.touch(328., 186.), None);
         assert_eq!(plan.touch(381., 198.), None);
         assert_eq!(plan.touch(370., 230.), Some((290, 230)));
-        assert_eq!(
-            plan.fusion_keys,
-            Some([false, false, false, false, false, true])
-        );
+        assert_eq!(plan.key_strip, Some(NEXT_ONLY));
     }
 
     #[test]

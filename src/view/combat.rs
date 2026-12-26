@@ -70,11 +70,14 @@ impl Layout {
         }
         self.painted = Some(layer);
     }
-    pub(super) fn battle(&mut self, g: &Grid<'_>) {
+    pub(super) fn battle(&mut self, g: &Grid<'_>, dialogue: bool) {
         self.add(false, TOP, 0., 0., 1.);
         if g.playback() {
             self.page = "action";
             self.animate(g);
+        } else if self.menu_message(g, dialogue) {
+            // A tutorial can leave a full command grid behind a notice.
+            return;
         } else if g.tag(120) {
             self.page = "target";
             // The active actor stays with the selected move and cost. The
@@ -166,7 +169,8 @@ impl Layout {
                 220.5 - (last - h) * 0.65,
                 0.65,
             );
-            self.add(true, [0., 188., 320., 30.], 192., 220.5, 0.65);
+            // The old NEXT position now lies on read-only help.
+            self.badge([0., 188., 320., 30.], 192., 220.5, 0.65);
         }
     }
     pub(super) fn results(&mut self, g: &Grid<'_>, dialogue: bool) {

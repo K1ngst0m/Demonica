@@ -37,11 +37,12 @@ pub struct Layout {
     pub choices: Option<ChoiceRows>,
     pub commands: Option<CommandGrid>,
     pub file_list: Option<FileList>,
-    pub fusion_keys: Option<[bool; 6]>,
+    pub key_strip: Option<[bool; 6]>,
     pub page: &'static str,
     pub map_back: bool,
     pub parts: Vec<Part>,
 }
+pub const NEXT_ONLY: [bool; 6] = [false, false, false, false, false, true];
 pub const TOP: Rect = [0., 0., 400., 240.];
 pub const LOWER: Rect = [0., 0., 320., 240.];
 
@@ -109,7 +110,7 @@ impl Layout {
             choices: None,
             commands: None,
             file_list: None,
-            fusion_keys: None,
+            key_strip: None,
             parts: Vec::with_capacity(6),
         };
         if peek {
@@ -195,7 +196,7 @@ impl Layout {
         } else if g.tag(167) {
             self.results(&g, hud.dialogue)
         } else if g.battle() {
-            self.battle(&g)
+            self.battle(&g, hud.dialogue)
         } else if g.title() {
             self.start()
         } else if g.rgb(2, 14) == [152, 144, 152] {
@@ -492,7 +493,7 @@ mod tests {
             choices: None,
             commands: None,
             file_list: None,
-            fusion_keys: None,
+            key_strip: None,
             parts: vec![],
         }
     }

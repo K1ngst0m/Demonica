@@ -1,7 +1,7 @@
 //! Not all Redux touchscreen widgets accept a stylus. Paper lists require
 //! directional input. Wait for a visible change after each step; never
 //! confirm after a move, including when a guest skips a disabled entry.
-use crate::view::{ChoiceRows, CommandGrid, FileList};
+use crate::view::{ChoiceRows, CommandGrid, FileList, NEXT_ONLY};
 use zakuro_core::services::hid::PadState as Pad;
 
 // On a dialogue choice the guest can sample every other refresh. Keep a
@@ -106,22 +106,37 @@ impl LessonClick {
 // The lower strip shows gamepad legends. Keep one short press on the
 // same strip, cancelling it if Next or the confirmation takes over.
 #[derive(Default)]
-pub struct FusionClick(Option<([bool; 6], Pad)>);
-impl FusionClick {
+pub struct StripClick {
+    held: Option<([bool; 6], Pad)>,
+    next_delay: u8,
+}
+impl StripClick {
     pub fn poll(&mut self, keys: Option<[bool; 6]>, press: Option<(u16, u16)>, buttons: &mut Pad) {
-        let held = self.0.take();
+        let held = self.held.take();
+        if keys != Some(NEXT_ONLY) {
+            self.next_delay = 0;
+        } else if buttons.contains(Pad::A) {
+            self.next_delay = 6;
+        }
         let Some(keys) = keys.filter(|_| buttons.is_empty()) else {
             return;
         };
-        if let Some((x @ 0..=316, 220..=239)) = press {
+        if let Some((_, key)) = held.filter(|(k, _)| *k == keys) {
+            buttons.insert(key);
+        } else if self.next_delay != 0 {
+            self.next_delay -= 1;
+        } else if let Some((x @ 0..=316, 220..=239)) = press {
             let i = usize::from(x / 53);
             if (2..=51).contains(&(x % 53)) && keys[i] {
                 let key = [Pad::L, Pad::R, Pad::Y, Pad::X, Pad::B, Pad::A][i];
                 buttons.insert(key);
-                self.0 = Some((keys, key));
+                self.held = Some((keys, key));
+                // The first battle command can already consume a second
+                // click six polls before the notice leaves the display.
+                if keys == NEXT_ONLY {
+                    self.next_delay = 6;
+                }
             }
-        } else if let Some((_, key)) = held.filter(|(k, _)| *k == keys) {
-            buttons.insert(key);
         }
     }
 }
@@ -305,10 +320,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rapid_next_click_does_not_open_skill() {
+        let mut strip = StripClick::default();
+        let mut tick = |click: bool, mut buttons| {
+            strip.poll(Some(NEXT_ONLY), click.then_some((290, 230)), &mut buttons);
+            buttons
+        };
+        let off = Pad::empty();
+        assert_eq!(tick(true, off), Pad::A);
+        assert_eq!(tick(false, off), Pad::A);
+        for _ in 0..6 {
+            assert_eq!(tick(true, off), off);
+        }
+        assert_eq!(tick(true, off), Pad::A);
+        assert_eq!(tick(false, Pad::B), Pad::B);
+        assert_eq!(tick(false, Pad::A), Pad::A);
+        assert_eq!(tick(true, off), off);
+    }
+
+    #[test]
     fn fusion_strip_respects_dashes_margins_and_the_warning() {
         let inherit = Some([false, false, true, true, true, true]);
         let next = Some([false, false, false, false, false, true]);
-        let mut click = FusionClick::default();
+        let mut click = StripClick::default();
         let mut poll = |strip, hit, mut buttons| {
             click.poll(strip, hit, &mut buttons);
             buttons
