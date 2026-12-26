@@ -247,6 +247,11 @@ impl Layout {
             self.add(false, TOP, 0., 0., 1.);
             if !hud.dialogue && g.tag(167) {
                 if let Some(layout) = hud.rewards.layout() {
+                    // The stock XP row can still be updating on the last
+                    // swap. An enemy strip alone outlives the RESULT panel.
+                    if !hud.rewards.showing && layout.reserves == 0 {
+                        return;
+                    }
                     let e = layout.enemy;
                     if layout.enemies != 0 {
                         self.badge(
@@ -299,6 +304,35 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enemy_strip_cannot_keep_a_dismissed_result_alive() {
+        let mut pixels = vec![0; 320 * 240 * 4];
+        for x in 12..20 {
+            pixels[(167 * 320 + x) * 4..][..3].copy_from_slice(&[255, 0, 255]);
+        }
+        let screen = (Arc::new(pixels), 320, 240);
+        for (stock, showing, badges) in [(false, true, 1), (false, false, 0), (true, false, 2)] {
+            let mut hud = Hud::default();
+            let mut quad = [Default::default(); 4];
+            hud.rewards
+                .upper(0x1000080, [-8., -8., 408., 171.], &mut quad);
+            quad[0][1][0] = 1.;
+            hud.rewards
+                .upper(0x1000080, [18., 37., 97., 149.], &mut quad);
+            hud.rewards.lower([12., 177., 108., 217.]);
+            if stock {
+                hud.rewards.lower([12., 2., 58., 54.]);
+            }
+            hud.rewards = hud.rewards.next();
+            hud.rewards.showing = showing;
+            let mut plan = Layout::new(&screen, false, false, hud, false);
+            plan.parts.clear();
+            plan.results(&Grid(&screen), hud);
+            assert_eq!(plan.parts.iter().filter(|p| p.lower).count(), badges);
+            assert_eq!(plan.parts[0].dest, TOP);
+        }
+    }
 
     #[test]
     fn commander_has_its_own_row_even_without_white_lettering() {
