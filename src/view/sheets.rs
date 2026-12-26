@@ -434,12 +434,18 @@ impl Layout {
         self.page = "apps";
         self.row_list = Some(list);
         self.key_strip = Some(keys);
-        // Keep the full status column, portrait and all four equipment
-        // slots beside the nine rows, two help lines and active keys.
+        // Clicking a focused sub app toggles its own ON/OFF indicator.
+        // The only other mouse action here is changing tabs. Use one copy
+        // of the opposite tab name beside the current title.
+        let k = 232. / 320.;
+        let header = 240. - 206. * k - 12.;
         self.add(false, [0., 0., 168., 240.], 0., 0., 1.);
-        self.add(false, [231., 0., 126., 84.], 168., 0., 66. / 84.);
-        self.add(false, [234., 84., 133., 66.], 267., 0., 1.);
-        self.add(true, LOWER, 168., 66., 232. / 320.);
+        self.add(false, [246., 0., 106., 84.], 168., 0., header / 84.);
+        self.add(false, [234., 84., 133., header], 267., 0., 1.);
+        self.badge([44., 0., 232., 12.], 168., header, 1.);
+        self.add(true, [69., 224., 35., 12.], 365., header, 1.);
+        self.add(true, [0., 12., 320., 176.], 168., header + 12., k);
+        self.note(168., 240. - 30. * k, k);
     }
     pub(super) fn start(&mut self) {
         self.page = "title";
@@ -1195,7 +1201,7 @@ mod tests {
             let mut pad = Pad::empty();
             cursor.poll(
                 Some(list),
-                page.touch(365., 66. + (y + 9) as f32 * 0.725),
+                page.touch(365., 240. - (218 - y - 9) as f32 * 0.725),
                 &mut pad,
             );
             assert_eq!(pad.contains(Pad::A), column == ListColumn::SubApp);
@@ -1203,6 +1209,9 @@ mod tests {
             assert_eq!(list.row(80, 87), Some(3));
             assert!(list.row(80, 108).is_none());
             assert!(page.touch(301., 48.).is_none());
+            assert_eq!(page.touch(378., 232.), None);
+            assert_eq!(page.touch(182., 231.), None);
+            assert!(matches!(page.touch(382., 84.), Some((86, 228..=231))));
         }
     }
 
