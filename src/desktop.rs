@@ -308,7 +308,7 @@ impl Desktop {
                         strip_press = touch;
                     }
                     self.block_click = true;
-                } else if plan.row_list.is_some() || page == "documents" {
+                } else if plan.row_list.is_some() || matches!(page, "documents" | "mission-log") {
                     if click.is_some() && focused {
                         row_press = touch;
                     }
@@ -392,7 +392,7 @@ impl Desktop {
             &mut input.buttons,
         );
         self.lesson_click.poll(
-            focused && matches!(page, "tutorial" | "disembark" | "documents"),
+            focused && matches!(page, "tutorial" | "disembark" | "documents" | "mission-log"),
             scrollable,
             focused && mouse.left(),
             lesson_press,

@@ -108,7 +108,7 @@ impl Grid<'_> {
             let rows = column.rows();
             let probes = match column {
                 ListColumn::Source => [191, 237],
-                ListColumn::Document => [249, 280],
+                ListColumn::Document => [249, 230],
                 ListColumn::Parent => [174, 257],
                 ListColumn::Destination => [20, 103],
             };
@@ -488,6 +488,10 @@ impl Layout {
             return false;
         }
         self.page = "documents";
+        self.reader(g, keys);
+        true
+    }
+    fn reader(&mut self, g: &Grid<'_>, keys: [bool; 6]) {
         self.console_back();
         self.add(false, TOP, 0., 24., 0.59);
         self.add(true, [0., 0., 320., 188.], 240., 48., 0.5);
@@ -495,10 +499,21 @@ impl Layout {
         self.add(true, [0., 220., 320., 20.], 40., 220., 1.);
         self.row_list = g.row_list(&[ListColumn::Document]);
         self.key_strip = Some(keys);
-        true
     }
-    fn mission(&mut self, g: &Grid<'_>) {
+    fn mission(&mut self, g: &Grid<'_>, hud: Hud) {
         self.page = "mission";
+        // Only the task log has the Main/Extra tabs, a blue divider and a
+        // status column. A new assignment also uses this letter background.
+        let keys = g.strip_keys();
+        if keys == [true, true, false, false, true, true]
+            && g.rgb(5, 10) == [45, 95, 159]
+            && g.rgb(245, 18)[0] >= 80
+        {
+            self.page = "mission-log";
+            self.scroll_hint = hud.scroll_hint;
+            self.reader(g, keys);
+            return;
+        }
         // Keep the full scrolling letter, stamp and scroll thumb on one
         // plane. The right side of the client/offer header is the index.
         self.add(false, TOP, 0., 0., 1.);
@@ -608,7 +623,7 @@ impl Layout {
         } else if g.file() {
             self.files();
         } else if hud.mission && g.rgb(2, 14)[0] > 80 {
-            self.mission(g);
+            self.mission(g, hud);
         } else {
             let end = g.end();
             // A retracting header keeps the previous category's help text.
@@ -998,6 +1013,35 @@ mod tests {
 
     use zakuro_core::services::hid::PadState as Pad;
     #[test]
+    fn mission_log_keeps_the_status_column_out_of_the_row_probe() {
+        let mut s = lcd();
+        pixel(&mut s, 5, 10, [45, 95, 159]);
+        pixel(&mut s, 245, 18, [98, 103, 109]);
+        for x in [0, 53, 212, 265] {
+            pixel(&mut s, x + 15, 222, [255; 3]);
+        }
+        for x in [249, 230] {
+            for y in [21, 42] {
+                pixel(&mut s, x, y, [152, 255, 255]);
+            }
+        }
+        pixel(&mut s, 230, 46, [186, 214, 253]);
+        pixel(&mut s, 280, 46, [133, 163, 202]);
+        let mut hud = Hud::default();
+        hud.mission = true;
+        hud.scroll_hint = true;
+        let mut page = Layout::new(&s, false, false, Hud::default(), false);
+        page.parts.clear();
+        page.mission(&Grid(&s), hud);
+        assert_eq!(page.page, "mission-log");
+        let list = page.row_list.unwrap();
+        assert_eq!(list.row(281, 50), Some(1));
+        assert_eq!(list.row(281, 68), None);
+        assert_eq!(page.article_scroll(232., 74., 0), 1);
+        assert_eq!(page.article_scroll(232., 42., 0), 0);
+        assert_eq!(page.article_scroll(232., 152., 0), -1);
+    }
+    #[test]
     fn document_index_keeps_the_new_badge_and_excludes_the_lab_list() {
         let mut s = lcd();
         pixel(&mut s, 5, 10, [45, 95, 159]);
@@ -1005,13 +1049,13 @@ mod tests {
         for x in [212, 265] {
             pixel(&mut s, x + 15, 222, [255; 3]);
         }
-        for x in [249, 280] {
+        for x in [249, 230] {
             for y in [57, 78] {
                 pixel(&mut s, x, y, [196, 255, 255]);
             }
         }
         for y in [28, 46, 82, 172] {
-            pixel(&mut s, 280, y, [184, 201, 223]);
+            pixel(&mut s, 230, y, [184, 201, 223]);
         }
         let mut hud = Hud::default();
         hud.tutorial = true;

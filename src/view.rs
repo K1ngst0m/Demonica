@@ -242,7 +242,8 @@ impl Layout {
             return wheel.signum();
         }
         match (u as u16, v as u16) {
-            (386.., 25..=35) => 1,
+            (386.., 25..=35) if self.page != "mission-log" => 1,
+            (386.., 79..=89) if self.page == "mission-log" => 1,
             (386.., 212..=222) => -1,
             _ => 0,
         }
