@@ -235,6 +235,10 @@ impl Layout {
             self.notice(&g)
         } else if g.idle() {
             self.add(false, TOP, 0., 0., 1.);
+        } else if let Some(list) = g.camp_list(hud) {
+            // The scrolling password heading also crosses the magenta
+            // battle analysis probe while registering an ally.
+            self.camp(&g, list, hud)
         } else if hud.rewards.showing || g.tag(167) {
             self.results(&g, hud)
         } else if g.battle() {

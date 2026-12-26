@@ -33,6 +33,9 @@ pub enum ListColumn {
     SubApp,
     LabApp,
     Gear,
+    Expendables,
+    Skill,
+    Compendium,
     Battle,
     Condition,
     Document,
@@ -81,10 +84,10 @@ pub struct RowList {
 impl RowList {
     pub fn steps(self, target: u8) -> i8 {
         let delta = target as i8 - self.focus as i8;
-        if self.column != ListColumn::Condition {
+        if !matches!(self.column, ListColumn::Condition | ListColumn::Compendium) {
             return delta;
         }
-        // Enemy, main party and stock headings scroll with the rows.
+        // Condition groups and the password heading scroll with the rows.
         // Count selectable entries before the first input moves the list.
         let range = self.focus.min(target)..=self.focus.max(target);
         delta.signum()
@@ -102,6 +105,9 @@ impl RowList {
             | ListColumn::SubApp
             | ListColumn::Battle
             | ListColumn::Gear
+            | ListColumn::Expendables
+            | ListColumn::Skill
+            | ListColumn::Compendium
             | ListColumn::LabApp => (4, 301, 8, 292),
             ListColumn::Parent => (154, 152, 2, 148),
             ListColumn::Destination => (0, 152, 2, 148),
@@ -153,6 +159,10 @@ impl Grid<'_> {
                 ListColumn::Source => [191, 237],
                 ListColumn::Document => [249, 230],
                 ListColumn::Gear => [136, 143],
+                ListColumn::Expendables | ListColumn::Skill => [191, 232],
+                // The compendium uses a dark row with a light divider
+                // between Analyze and Cost. The password heading has none.
+                ListColumn::Compendium => [191, 235],
                 ListColumn::Condition => [211, 251],
                 ListColumn::Parent => [174, 257],
                 ListColumn::Destination => [20, 103],
@@ -172,9 +182,12 @@ impl Grid<'_> {
                 let mut visible = 0;
                 for i in 0..rows {
                     let y = usize::from(column.raised(i)) + 7;
-                    let [_, g, b] = self.rgb(probes[1], y);
+                    let [r, g, b] = self.rgb(probes[1], y);
                     // No Demon Source scrolls off the list. Confirm stays fixed.
                     if g > 172 && b > 150
+                        // Password slots are violet, including writable
+                        // empty ones. Skip the dark group heading.
+                        || (column == ListColumn::Compendium && r > 135 && b > 185)
                         || (column == ListColumn::Source
                             && i == 0
                             && self.rgb(237, 26) == [255, 255, 0])
@@ -246,6 +259,35 @@ impl Grid<'_> {
             return None;
         }
         self.row_list(&[ListColumn::LabApp])
+    }
+    pub(super) fn camp_list(&self, hud: Hud) -> Option<RowList> {
+        if hud.dialogue
+            || hud.equipment
+            || hud.level_up
+            || hud.rewards.showing
+            || self.rgb(5, 10) != [45, 95, 159]
+            || !self.back_label()
+        {
+            return None;
+        }
+        // NAME starts after the item icon, the caster and skill icons,
+        // or the compendium's portrait, level and race. Check both ends
+        // of the heading so a retained list under a modal stays inert.
+        let label = |x| self.rgb(x, 14)[1] > 170;
+        let name = |x: usize| label(x) && label(x + 26) && !label(x + 2);
+        let column = match self.strip_keys() {
+            [true, true, false, false, true, true] if hud.stats && name(38) && label(263) => {
+                ListColumn::Expendables
+            }
+            [false, false, false, false, true, true] if hud.stats && name(66) && label(267) => {
+                ListColumn::Skill
+            }
+            [true, true, true, true, true, true] if name(120) && label(207) && label(267) => {
+                ListColumn::Compendium
+            }
+            _ => return None,
+        };
+        self.row_list(&[column])
     }
     fn equipment(&self, hud: Hud) -> Option<RowList> {
         // The blue comparison just above NAME brightens slightly when
@@ -815,6 +857,25 @@ impl Layout {
         // buttons. A click on a slot only moves the cursor.
         self.add(true, LOWER, 40., 0., 1.);
     }
+    pub(super) fn camp(&mut self, g: &Grid<'_>, list: RowList, hud: Hud) {
+        self.page = "list";
+        self.row_list = Some(list);
+        self.key_strip = Some(g.strip_keys());
+        self.add(false, TOP, 0., 0., 1.);
+        if hud.stats {
+            self.status_list();
+        } else {
+            // Empty password slots have no upper status sheet.
+            self.add(true, [0., 0., 320., 188.], 40., 11., 1.);
+            self.note(40., 199., 1.);
+        }
+    }
+    fn status_list(&mut self) {
+        let k = 0.68;
+        let x = 400. - 320. * k;
+        self.add(true, [0., 0., 320., 188.], x, 240. - 218. * k, k);
+        self.note(x, 240. - 30. * k, k);
+    }
     fn document(&mut self, g: &Grid<'_>, hud: Hud) {
         self.page = "dossier";
         self.add(false, TOP, 0., 0., 1.);
@@ -869,11 +930,15 @@ impl Layout {
                 if keys == [true, true, false, false, true, false] {
                     self.key_strip = Some(keys);
                 }
-            }
-            let h = if profile { 218. } else { 188. };
-            self.add(true, [0., 0., 320., h], 400. - 320. * k, 240. - 218. * k, k);
-            if !profile {
-                self.note(400. - 320. * k, 240. - 30. * k, k);
+                self.add(
+                    true,
+                    [0., 0., 320., 218.],
+                    400. - 320. * k,
+                    240. - 218. * k,
+                    k,
+                );
+            } else {
+                self.status_list();
             }
         } else if hud.search
             && (g.tag(36)
@@ -1251,6 +1316,13 @@ impl PageFlow {
         // promote the carried skill into a new, interactive menu.
         if plan.page == "analysis" || hud.level_up {
             self.reward = true;
+        } else if plan
+            .row_list
+            .is_some_and(|l| l.column == ListColumn::Compendium)
+        {
+            // A moving password heading can pass the analysis probe before
+            // the compendium cursor arrives. Its live list ends that hold.
+            self.reward = false;
         } else if self.reward && matches!(plan.page, "list" | "dossier") && !hud.search {
             plan.parts.clear();
             plan.add(false, TOP, 0., 0., 1.);
@@ -1392,6 +1464,64 @@ mod tests {
         assert!(Grid(&s).back_label());
         pixel(&mut s, 247, 228, [255; 3]);
         assert!(!Grid(&s).back_label());
+    }
+
+    #[test]
+    fn camp_rows_require_live_labels_and_exclude_group_headings_and_prompts() {
+        let mut hud = Hud::default();
+        hud.stats = true;
+        for (column, name, cost, keys, probe) in [
+            (ListColumn::Expendables, 38, 263, 0b11_0011, 232),
+            (ListColumn::Skill, 66, 267, 0b11_0000, 232),
+            (ListColumn::Compendium, 120, 267, 0b11_1111, 235),
+        ] {
+            let mut s = lcd();
+            pixel(&mut s, 5, 10, [45, 95, 159]);
+            pixel(&mut s, 233, 228, [255; 3]);
+            pixel(&mut s, 251, 230, [232; 3]);
+            for i in 0..6 {
+                if keys & (1 << i) != 0 {
+                    pixel(&mut s, i * 53 + 15, 222, [255; 3]);
+                }
+            }
+            for x in [name, name + 26, cost, 207] {
+                pixel(&mut s, x, 14, [220; 3]);
+            }
+            for x in [191, probe] {
+                for y in [21, 42] {
+                    pixel(&mut s, x, y, [192, 255, 255]);
+                }
+            }
+            pixel(&mut s, 193, 46, [186, 214, 254]);
+            pixel(&mut s, probe, 46, [150, 181, 218]);
+            for x in 17..29 {
+                pixel(&mut s, x, 171, [160, 0, 180]);
+            }
+            let list = Grid(&s).camp_list(hud).unwrap();
+            assert_eq!(list.column, column);
+            assert_eq!(list.row(104, 52), Some(1));
+            assert_eq!(list.row(104, 176), None);
+            if column == ListColumn::Compendium {
+                // A transition can lose the upper stats for a frame as
+                // the cursor wraps from the empty password slots.
+                let mut flow = PageFlow {
+                    reward: true,
+                    ..PageFlow::default()
+                };
+                let mut plan = Layout::new(&s, false, false, hud, false);
+                flow.advance(&mut plan, &s, 1, hud);
+                assert_eq!(plan.page, "list");
+                pixel(&mut s, probe, 82, [150, 125, 228]);
+                let list = Grid(&s).camp_list(Hud::default()).unwrap();
+                assert_eq!(list.steps(3), 2);
+            }
+            let mut cursor = crate::desktop_choice::RowClick::default();
+            let mut keys = Pad::empty();
+            cursor.poll(Some(list), Some((104, 52)), &mut keys);
+            assert_eq!(keys, Pad::DOWN);
+            pixel(&mut s, 5, 10, [23, 48, 80]);
+            assert!(Grid(&s).camp_list(hud).is_none());
+        }
     }
 
     #[test]
