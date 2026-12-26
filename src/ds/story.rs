@@ -152,7 +152,7 @@ fn fornax(old: &[u8], mut file: Vec<u8>) -> Result<Vec<u8>> {
     for b in [old, &file] {
         trigger(b, 1, "EF_0601", [255; 2], 0x4cd, 0x4d0)?;
     }
-    // The ship sets 4DB in both releases. ES_0605 still tests it on 3F.
+    // Both releases set 4DB here. ES_0605 checks it on Fornax B5F (DUN06_03F).
     trigger(&file, 4, "EF_0633_01", [255; 2], 0x4da, 0x4db)?;
     // The DS briefing ends after COMM 55. The Redux scene adds a trip
     // to the deck to raise the limit to 18, or writes 4CC to suppress
