@@ -231,8 +231,8 @@ impl Layout {
             self.notice(&g)
         } else if g.idle() {
             self.add(false, TOP, 0., 0., 1.);
-        } else if g.tag(167) {
-            self.results(&g, hud.dialogue)
+        } else if hud.rewards.showing || g.tag(167) {
+            self.results(&g, hud)
         } else if g.battle() {
             if hud.stats && g.reserve_rows() != 0 {
                 self.reserves(&g, hud.style, true)

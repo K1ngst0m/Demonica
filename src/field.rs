@@ -1,6 +1,7 @@
 //! Redux field presentation. Mido gives us the ephemeral PICA vertices, including
 //! the actual glyphs, UVs, tints, gauges and animated effects. Never change guest
 //! vertex buffers. Coordinates below are in the title's 400 x 240 design space.
+mod rewards;
 use std::{cell::Cell, str::FromStr};
 use zakuro_gpu::{
     registers::*,
@@ -30,6 +31,7 @@ impl FromStr for Style {
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Hud {
     pub style: Style,
+    pub(crate) rewards: rewards::Rewards,
     pub search: bool,
     pub party: bool,
     pub scanning: bool,
@@ -69,6 +71,7 @@ impl Field {
         let docked = style == Style::Navigation && previous.party && !previous.scanning;
         BATCH.set(Hud {
             style,
+            rewards: previous.rewards.next(),
             docked,
             ..Default::default()
         });
@@ -153,6 +156,9 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
         && bottom - y == (dim & 0xffff) as f32;
     match r[REG_FRAMEBUFFER_DIMENSIONS] {
         BOTTOM => {
+            if layer == 155 && dim == 0x1000080 && state.rewards.showing {
+                state.rewards.lower([x, y, right, bottom]);
+            }
             if layer == 255 && tile && state.panorama_texture == dim {
                 state.panorama = true;
                 // The roll stops with the last tile flush against the
@@ -175,6 +181,9 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
             }
         }
         _ => return,
+    }
+    if layer == 155 && state.style == Style::Immersive {
+        state.rewards.upper(dim, [x, y, right, bottom], v);
     }
     if layer == 43 && dim == 0x800040 && x >= 300. && y == 9. && right - x == 12. && bottom == 35. {
         state.search = true

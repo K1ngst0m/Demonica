@@ -239,10 +239,36 @@ impl Layout {
             self.badge([0., 188., 320., 30.], 192., 220.5, 0.65);
         }
     }
-    pub(super) fn results(&mut self, g: &Grid<'_>, dialogue: bool) {
+    pub(super) fn results(&mut self, g: &Grid<'_>, hud: Hud) {
         self.page = "analysis";
-        if dialogue {
+        // The lower analysis strip can outlive the upper results by a
+        // few swaps. Never shrink the returning battle scene to retain it.
+        if hud.dialogue || hud.style == Style::Immersive {
             self.add(false, TOP, 0., 0., 1.);
+            if !hud.dialogue && g.tag(167) {
+                if let Some(layout) = hud.rewards.layout() {
+                    let e = layout.enemy;
+                    if layout.enemies != 0 {
+                        self.badge(
+                            [10., 168., 100. * layout.enemies as f32, 50.],
+                            e.x,
+                            e.y,
+                            e.scale,
+                        );
+                    }
+                    let r = layout.reserve;
+                    for i in 0..layout.reserves {
+                        let x = (i % 6) as f32 * 50.;
+                        let y = (i / 6) as f32 * 56.;
+                        self.badge(
+                            [10. + x, y, 50., 56.],
+                            r.x + (i % layout.columns) as f32 * 50. * r.scale,
+                            r.y + (i / layout.columns) as f32 * 56. * r.scale,
+                            r.scale,
+                        );
+                    }
+                }
+            }
             return;
         }
         self.add(false, TOP, 32., 0., 0.84);
