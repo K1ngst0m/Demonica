@@ -124,11 +124,16 @@ impl Orders {
         // wait for its STANDBY stamp to change before displaying the row.
         if let Some(mut pending) = self.pending.take() {
             let i = pending.actor;
-            if plan.page == "battle"
-                && (focus.is_none() || focus == Some(i))
-                && pending.order.row == g.raised_order()
-                && g.choosing_ally()
-            {
+            // Revival replaces the list with stock. Profile / Skill are
+            // already active during the slide, before the stats panel opens.
+            let stock =
+                plan.reserve_picker || g.strip_keys() == [true, true, false, false, true, true];
+            let targeting = if stock {
+                g.standby(i) && g.same_member(&Grid(&pending.order.source), i * 80)
+            } else {
+                pending.order.row == g.raised_order() && g.choosing_ally()
+            };
+            if plan.page == "battle" && (focus.is_none() || focus == Some(i)) && targeting {
                 pending.targeted = true;
                 self.pending = Some(pending);
                 return;
@@ -336,24 +341,42 @@ mod tests {
             }
         }
         pixel(&mut issued, 86, 14, [255, 255, 0]);
-        for (cancel, gap) in [(false, false), (true, false), (false, true)] {
-            let mut orders = Orders::default();
-            let mut plan = Layout::new(&selected, false, false, hud, false);
-            plan.page = "battle";
-            for (t, s) in [(1, &selected), (2, &recipient), (3, &next)] {
-                orders.advance(&mut plan, &Grid(s), t, hud);
-                assert!(orders.entries[0].is_none());
+        for reserve in [false, true] {
+            // The stock picker replaces the list as the cursor moves
+            // from the party to a fallen reserve, then returns on cancel.
+            let mut party = lcd();
+            pixel(&mut party, 6, 14, [151, 253, 29]);
+            for x in [0, 53, 212, 265] {
+                pixel(&mut party, x + 15, 222, [255; 3]);
             }
-            if cancel {
-                orders.advance(&mut plan, &Grid(&selected), 4, hud);
-            }
-            orders.advance(&mut plan, &Grid(&issued), 4 + u64::from(cancel || gap), hud);
-            if cancel || gap {
-                assert!(orders.entries[0].is_none());
+            let mut stock = lcd();
+            pixel(&mut stock, 6, 14, [255, 255, 0]);
+            let (first, second) = if reserve {
+                (&party, &stock)
             } else {
-                let queued = orders.entries[0].as_ref().unwrap();
-                assert_eq!(queued.row, Some((12, 130)));
-                assert!(Arc::ptr_eq(&queued.source.0, &selected.0));
+                (&recipient, &next)
+            };
+            for (cancel, gap) in [(false, false), (true, false), (false, true)] {
+                let mut orders = Orders::default();
+                let mut plan = Layout::new(&selected, false, false, hud, false);
+                plan.page = "battle";
+                for (t, s) in [(1, &selected), (2, first), (3, second)] {
+                    plan.reserve_picker = reserve && t == 3;
+                    orders.advance(&mut plan, &Grid(s), t, hud);
+                    assert!(orders.entries[0].is_none());
+                }
+                plan.reserve_picker = false;
+                if cancel {
+                    orders.advance(&mut plan, &Grid(&selected), 4, hud);
+                }
+                orders.advance(&mut plan, &Grid(&issued), 4 + u64::from(cancel || gap), hud);
+                if cancel || gap {
+                    assert!(orders.entries[0].is_none());
+                } else {
+                    let queued = orders.entries[0].as_ref().unwrap();
+                    assert_eq!(queued.row, Some((12, 130)));
+                    assert!(Arc::ptr_eq(&queued.source.0, &selected.0));
+                }
             }
         }
     }
