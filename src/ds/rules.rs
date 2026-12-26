@@ -99,6 +99,32 @@ fn battles(ds: &[u8], game: &mut [u8], ds_enc: &[u8], game_enc: &[u8]) -> Result
     translate_enemy(&ds[old..], &mut game[new..], 418)
 }
 
+// These Enemy Search species contribute zero base EXP on DS. The guest
+// sums each defeated enemy separately, so a mixed group still awards the
+// other enemies' EXP. Alciel (#79) lacks a matching DS encounter.
+fn search_exp(ds: &[u8], game: &mut [u8]) -> Result<()> {
+    let old = records(ds, 1, 128, 491 * 128)?;
+    let new = records(game, 1, 136, 600 * 136)?;
+    for id in [
+        20, 72, 73, 128, 129, 131, 132, 134, 179, 180, 240, 293, 355, 356, 357, 358, 359, 362, 363,
+        364, 365,
+    ] {
+        let src = &ds[old + id * 128..][..128];
+        let dst = &mut game[new + id * 136..][..136];
+        if src[..2] != (id as u16).to_le_bytes()
+            || src[..3] != dst[..3]
+            || src[4..22] != dst[4..22]
+            || src[108..128] != dst[112..132]
+            || src[96..100] != dst[96..100]
+            || src[92..96] != [0; 4]
+        {
+            return Err(format!("Mismatched Enemy Search record #{id}").into());
+        }
+        dst[92..96].copy_from_slice(&src[92..96]);
+    }
+    Ok(())
+}
+
 // Antlia 1F uses pools 0, 1 and 2. B1F shares 2. Redux maps 09_06
 // through 09_10 also reference these pools. Keep all formation IDs,
 // including Redux-only group 458, and transfer only the draw weights.
@@ -291,7 +317,9 @@ pub fn mount(ds: &Cartridge, path: &Path, data: &Path) -> Result<Arc<Donor>> {
     )?;
     morax_recipe(ds, &enemies, &mut recipes)?;
     innate_skills(ds, &mut enemies, &skills)?;
-    affinity::translate(ds.file("Data/Enemy/NKMBaseTable.tbb")?, &mut enemies)?;
+    let old_enemies = ds.file("Data/Enemy/NKMBaseTable.tbb")?;
+    affinity::translate(old_enemies, &mut enemies)?;
+    search_exp(old_enemies, &mut enemies)?;
     // Mido maps this file read-only and rejects competing overrides. Drop
     // the temporary name once mapped. No persistent mod or game image edits.
     let mut file = tempfile::NamedTempFile::new_in(data)?;
@@ -535,6 +563,57 @@ mod tests {
             format!("{:x}", Sha256::digest(&enemies)),
             "fa6c4f4f99c36e718928e9cea94427a490d87eaa8a4012d0f0240a2a00806b62"
         );
+        let before = enemies.clone();
+        search_exp(old_enemies, &mut enemies)?;
+        assert_eq!(
+            format!("{:x}", Sha256::digest(&enemies)),
+            "158a77cf7f183ec4fcf4136f051dd322fa779f0705988476c6a6dfc99a1b3068"
+        );
+        let table = records(&before, 1, 136, 600 * 136)?;
+        let mut changes = 0;
+        for id in 0..600 {
+            let pos = table + id * 136;
+            let a = &before[pos..pos + 136];
+            let b = &enemies[pos..pos + 136];
+            if a != b {
+                changes += 1;
+                assert_eq!(a[..92], b[..92]);
+                assert_ne!(word(a, 92)?, 0);
+                assert_eq!(word(b, 92)?, 0);
+                assert_eq!(a[96..], b[96..]);
+            }
+        }
+        assert_eq!(changes, 21);
+        let kin = table + 357 * 136;
+        let balor = table + 295 * 136;
+        assert_eq!(word(&before, kin + 92)?, 9728);
+        assert_eq!(word(&enemies, kin + 92)?, 0);
+        assert_eq!(word(&enemies, kin + 96)?, 495);
+        assert_eq!(word(&enemies, balor + 92)?, 8902);
+        assert_eq!(word(&enemies, table + 79 * 136 + 92)?, 13623);
+        // Use the shipped formations. Kinmamon can appear alone or
+        // alongside Balor. Neither party should lose any Macca.
+        let groups = records(encounters, 2, 24, 772 * 24)?;
+        let payout = |data: &[u8], group: usize| -> Result<(usize, usize)> {
+            let start = groups + group * 24 + 4;
+            let mut rewards = (0, 0);
+            for slot in encounters[start..start + 12].as_chunks::<2>().0 {
+                let id = usize::from(u16::from_le_bytes(*slot));
+                if id != 0 {
+                    let at = table + id * 136;
+                    rewards.0 += word(data, at + 92)?;
+                    rewards.1 += word(data, at + 96)?;
+                }
+            }
+            Ok(rewards)
+        };
+        assert_eq!(payout(&before, 586)?, (9728, 495));
+        assert_eq!(payout(&enemies, 586)?, (0, 495));
+        assert_eq!(payout(&before, 556)?, (18630, 730));
+        assert_eq!(payout(&enemies, 556)?, (8902, 730));
+        let mut wrong = before;
+        wrong[kin + 112] ^= 1;
+        assert!(search_exp(old_enemies, &mut wrong).is_err());
         let scripts = ai::translate(&ds, &game, &skills)?;
         assert_eq!(scripts.len(), 10);
         for (path, bytes) in &scripts {
