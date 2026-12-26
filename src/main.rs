@@ -1,3 +1,4 @@
+mod boost;
 mod campaign;
 mod capture;
 mod ds;
@@ -85,6 +86,7 @@ fn run() -> Result<()> {
             &game.path,
             &game.code,
             o.campaign,
+            o.boost,
             Config {
                 data_dir: Some(data.clone()),
                 clock: Some(clock),

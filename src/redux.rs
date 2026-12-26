@@ -1,6 +1,6 @@
 //! US Redux is the execution base. Visual choices never change the campaign
 //! directory, guest clock, code, or controller state.
-use crate::{campaign::Campaign, ds};
+use crate::{boost::Boost, campaign::Campaign, ds};
 use mido::Result;
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -34,7 +34,13 @@ pub fn verify(path: &Path) -> Result<Vec<u8>> {
     Ok(code)
 }
 
-pub fn boot(path: &Path, code: &[u8], campaign: Campaign, config: Config) -> Result<System> {
+pub fn boot(
+    path: &Path,
+    code: &[u8],
+    campaign: Campaign,
+    boost: Boost,
+    config: Config,
+) -> Result<System> {
     let mut s = loader::load(path, config)?;
     let title = s.title.as_ref().ok_or("Missing title")?;
     if title.program_id() != USA || title.code()? != code {
@@ -50,11 +56,16 @@ pub fn boot(path: &Path, code: &[u8], campaign: Campaign, config: Config) -> Res
             &translated
         }
     };
+    let hooks = boost.hooks();
+    let addresses: Vec<_> = hooks.iter().map(|h| h.0).collect();
+    if !hooks.is_empty() {
+        println!("battle_exp={} battle_macca={}", boost.exp, boost.macca);
+    }
     let image = zakuro_aot::compile_title(
         USA,
         &title.exheader,
         code,
-        &[],
+        &addresses,
         &[],
         Default::default(),
         |_, _| {},
@@ -63,7 +74,12 @@ pub fn boot(path: &Path, code: &[u8], campaign: Campaign, config: Config) -> Res
     if entries == 0 || !image.entries.windows(2).all(|p| p[0].0 < p[1].0) {
         return Err("Invalid AOT entries".into());
     }
-    let mut lib = Library::direct(image.into_loaded_exec()?);
+    let mut lib = Library::direct(
+        image
+            .into_loaded_exec()?
+            .with_overrides(hooks)
+            .with_plugin_state(boost.state()),
+    );
     if lib.check(&mut s.memory) != 0 {
         return Err("Mismatched AOT image".into());
     }

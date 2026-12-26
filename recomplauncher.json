@@ -16,5 +16,41 @@
     "done":["{data}/setup.json"]
   },
   "start": {"program":["demonica","demonica.exe"],"args":["--game","{input:game}"]},
+  "settings": [
+    {
+      "id": "exp",
+      "group": "Battle rewards",
+      "label": "EXP",
+      "help": "Multiply battle EXP for the protagonist, party and eligible reserves.",
+      "in": "args",
+      "choices": [
+        {"label":"1× (default)","args":[]},
+        {"label":"2×","args":["--exp","2"]},
+        {"label":"3×","args":["--exp","3"]},
+        {"label":"4×","args":["--exp","4"]},
+        {"label":"5×","args":["--exp","5"]},
+        {"label":"6×","args":["--exp","6"]},
+        {"label":"7×","args":["--exp","7"]},
+        {"label":"8×","args":["--exp","8"]}
+      ]
+    },
+    {
+      "id": "macca",
+      "group": "Battle rewards",
+      "label": "Macca",
+      "help": "Multiply battle winnings. Shop prices and other transactions stay the same.",
+      "in": "args",
+      "choices": [
+        {"label":"1× (default)","args":[]},
+        {"label":"2×","args":["--macca","2"]},
+        {"label":"3×","args":["--macca","3"]},
+        {"label":"4×","args":["--macca","4"]},
+        {"label":"5×","args":["--macca","5"]},
+        {"label":"6×","args":["--macca","6"]},
+        {"label":"7×","args":["--macca","7"]},
+        {"label":"8×","args":["--macca","8"]}
+      ]
+    }
+  ],
   "saves":["{data}/user"]
 }

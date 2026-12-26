@@ -10,6 +10,8 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --ds PATH          Read-only USA BMTE .nds required for DS features
   --art NAME         redux (default) or ds (selected portraits and icons, Vulkan)
                      F8 / left stick click swaps with --ds during play
+  --exp 1..8         Battle EXP multiplier, including reserves (default 1)
+  --macca 1..8       Battle Macca multiplier (default 1)
   --verify           Verify the game and exit without writing
   --prepare          Set up this profile for RecompLauncher
   --resolution 1..4  Internal rendering scale (default 2)
@@ -32,6 +34,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
 
 #[derive(Debug, Default)]
 pub struct Options {
+    pub boost: crate::boost::Boost,
     pub campaign: Campaign,
     pub art: Art,
     pub ds: Option<PathBuf>,
@@ -78,6 +81,19 @@ impl Options {
                 "--layout" => o.layout = value()?.to_string_lossy().parse()?,
                 "--video-out" => o.video = Some(value()?.into()),
                 "--video-start" => o.video_start = value()?.to_string_lossy().parse()?,
+                "--exp" | "--macca" => {
+                    let factor = value()?
+                        .to_string_lossy()
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|n| (1..=8).contains(n))
+                        .ok_or_else(|| format!("Use {key} with an integer from 1 to 8"))?;
+                    if key == "--exp" {
+                        o.boost.exp = factor;
+                    } else {
+                        o.boost.macca = factor;
+                    }
+                }
                 "--campaign" => o.campaign = value()?.to_string_lossy().parse()?,
                 "--art" => o.art = value()?.to_string_lossy().parse()?,
                 "--ds" => o.ds = Some(value()?.into()),
@@ -184,6 +200,11 @@ mod tests {
             "--headless",
             "--data --game a",
             "--resolution 5",
+            "--exp 0",
+            "--exp 9",
+            "--macca -1",
+            "--macca 2.5",
+            "--exp --macca 2",
             "--dump 2 --frames 1",
             "--record a --raw-replay b",
             "--console --textures abc",
@@ -199,6 +220,24 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn independent_reward_multipliers() {
+        let defaults = Options::parse([]).unwrap().unwrap();
+        assert!(defaults.boost.hooks().is_empty());
+        for exp in 1..=8 {
+            for macca in 1..=8 {
+                let args = [
+                    format!("--exp={exp}").into(),
+                    "--macca".into(),
+                    macca.to_string().into(),
+                ];
+                let options = Options::parse(args).unwrap().unwrap();
+                assert_eq!(options.boost, crate::boost::Boost { exp, macca });
+                assert_eq!(options.boost.hooks().is_empty(), exp == 1 && macca == 1);
+            }
+        }
+    }
+
     #[test]
     fn accepts_launcher_arguments() {
         let v = Options::parse(
