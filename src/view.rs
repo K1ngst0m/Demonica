@@ -27,7 +27,7 @@ impl ChoiceRows {
     }
 }
 mod sheets;
-pub use sheets::{CommandGrid, FileList, PageFlow};
+pub use sheets::{CommandGrid, FileList, PageFlow, SkillList};
 pub type Rect = [f32; 4];
 #[derive(Clone, Copy, Debug)]
 pub struct Part {
@@ -44,6 +44,7 @@ pub struct Layout {
     pub choices: Option<ChoiceRows>,
     pub commands: Option<CommandGrid>,
     pub file_list: Option<FileList>,
+    pub skill_list: Option<SkillList>,
     pub key_strip: Option<[bool; 6]>,
     pub page: &'static str,
     pub map_back: bool,
@@ -117,6 +118,7 @@ impl Layout {
             choices: None,
             commands: None,
             file_list: None,
+            skill_list: None,
             key_strip: None,
             parts: Vec::with_capacity(6),
         };
@@ -513,6 +515,7 @@ mod tests {
             choices: None,
             commands: None,
             file_list: None,
+            skill_list: None,
             key_strip: None,
             parts: vec![],
         }

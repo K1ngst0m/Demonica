@@ -1,7 +1,7 @@
 //! Not all Redux touchscreen widgets accept a stylus. Paper lists require
 //! directional input. Wait for a visible change after each step; never
 //! confirm after a move, including when a guest skips a disabled entry.
-use crate::view::{ChoiceRows, CommandGrid, FileList, NEXT_ONLY};
+use crate::view::{ChoiceRows, CommandGrid, FileList, SkillList, NEXT_ONLY};
 use zakuro_core::services::hid::PadState as Pad;
 
 // On a dialogue choice the guest can sample every other refresh. Keep a
@@ -205,6 +205,75 @@ impl FileClick {
                 self.tap(Pad::A, buttons)
             }
             _ => (),
+        }
+    }
+}
+
+// The parent list scrolls under a stationary cursor. Count the requested
+// steps once, then wait for each move to show up before sending another.
+// Only a separate click on the focused row can transfer a skill.
+#[derive(Default)]
+pub struct SkillClick {
+    repeat: Option<(SkillList, Pad)>,
+    movement: Option<(SkillList, i8, u8)>,
+}
+
+impl SkillClick {
+    pub fn moving(&self) -> bool {
+        self.movement.is_some()
+    }
+
+    pub fn poll(&mut self, list: Option<SkillList>, click: Option<(u16, u16)>, buttons: &mut Pad) {
+        let Some(list) = list.filter(|_| buttons.is_empty()) else {
+            *self = Self::default();
+            return;
+        };
+        if let Some((old, key)) = self.repeat.take() {
+            if old == list {
+                buttons.insert(key);
+            }
+            return;
+        }
+        let steps = if let Some((old, left, wait)) = self.movement.take() {
+            if old.parent != list.parent || wait == 0 {
+                return;
+            }
+            if wait >= 22 || (old.focus == list.focus && old.thumb == list.thumb) {
+                self.movement = Some((old, left, wait - 1));
+                return;
+            }
+            left
+        } else if let Some((x, y)) = click {
+            if list.parent && (307..=316).contains(&x) && list.thumb.is_some() {
+                match y {
+                    80..=85 => -1,
+                    180..=185 => 1,
+                    _ => return,
+                }
+            } else {
+                let Some(row) = list.row(x, y) else {
+                    return;
+                };
+                if list.parent && row == 5 {
+                    self.repeat = Some((list, Pad::Y));
+                    buttons.insert(Pad::Y);
+                    return;
+                }
+                if row == list.focus {
+                    self.repeat = Some((list, Pad::A));
+                    buttons.insert(Pad::A);
+                    return;
+                }
+                row as i8 - list.focus as i8
+            }
+        } else {
+            return;
+        };
+        if steps != 0 {
+            let key = if steps < 0 { Pad::UP } else { Pad::DOWN };
+            buttons.insert(key);
+            self.repeat = Some((list, key));
+            self.movement = Some((list, steps - steps.signum(), 24));
         }
     }
 }

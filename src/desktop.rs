@@ -49,6 +49,7 @@ pub struct Desktop {
     lesson_click: crate::desktop_choice::LessonClick,
     selection: crate::desktop_choice::Selection,
     file_click: crate::desktop_choice::FileClick,
+    skill_click: crate::desktop_choice::SkillClick,
     strip_click: crate::desktop_choice::StripClick,
     command_click: crate::desktop_choice::CommandClick,
     legend_hold: Option<(u16, u16)>,
@@ -120,6 +121,7 @@ impl Desktop {
             lesson_click: Default::default(),
             selection: Default::default(),
             file_click: Default::default(),
+            skill_click: Default::default(),
             strip_click: Default::default(),
             command_click: Default::default(),
             legend_hold: None,
@@ -271,6 +273,7 @@ impl Desktop {
         let focused = self.canvas.window().has_input_focus() && !self.peek;
         let mut lesson_press = false;
         let mut file_press = None;
+        let mut skill_press = None;
         let mut strip_press = None;
         if !mouse.left() && click.is_none() {
             self.block_click = false;
@@ -294,6 +297,11 @@ impl Desktop {
                 } else if plan.key_strip.is_some() && matches!(touch, Some((_, 218..))) {
                     if click.is_some() && focused {
                         strip_press = touch;
+                    }
+                    self.block_click = true;
+                } else if plan.skill_list.is_some() {
+                    if click.is_some() && focused {
+                        skill_press = touch;
                     }
                     self.block_click = true;
                 } else if matches!(page, "tutorial" | "disembark") {
@@ -327,12 +335,23 @@ impl Desktop {
                 }
             }
         }
+        if self.skill_click.moving() && matches!(strip_press, Some((266.., _))) {
+            strip_press = None;
+        }
         self.strip_click.poll(
             self.last
                 .as_ref()
                 .filter(|_| focused)
                 .and_then(|p| p.key_strip),
             strip_press,
+            &mut input.buttons,
+        );
+        self.skill_click.poll(
+            self.last
+                .as_ref()
+                .filter(|_| focused && input.circle_x == 0. && input.circle_y == 0.)
+                .and_then(|p| p.skill_list),
+            skill_press,
             &mut input.buttons,
         );
         self.file_click.poll(

@@ -26,7 +26,77 @@ impl CommandGrid {
     }
 }
 
+// The parent column scrolls under its cursor. Its sixth row is always
+// Confirm. The destination column has six fixed slots instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkillList {
+    pub parent: bool,
+    pub focus: u8,
+    pub thumb: Option<u8>,
+    visible: u8,
+}
+
+impl SkillList {
+    pub fn row(self, x: u16, y: u16) -> Option<u8> {
+        let x = x.checked_sub(if self.parent { 154 } else { 0 })?;
+        let hit = |top: u16, width: u16, height: u16, inset: u16| {
+            let Some(j) = y.checked_sub(top).filter(|&j| j < height) else {
+                return false;
+            };
+            let bevel = 8u16;
+            (inset + bevel.saturating_sub(j)
+                ..inset + width - (j + bevel + 1).saturating_sub(height))
+                .contains(&x)
+        };
+        if hit(75 + 18 * u16::from(self.focus), 152, 22, 0) {
+            return Some(self.focus);
+        }
+        (0..6).find(|&i| self.visible & (1 << i) != 0 && hit(80 + 18 * u16::from(i), 148, 16, 2))
+    }
+}
+
 impl Grid<'_> {
+    fn skill_list(&self) -> Option<SkillList> {
+        // Read the cyan rim and solid black interior at both ends of the
+        // raised row. The unselected Confirm button has a gold rim.
+        for (parent, x) in [(true, 154), (false, 0)] {
+            let focus = (0u8..6).find(|&i| {
+                let y = 75 + usize::from(i) * 18;
+                [x + 20, x + 103].into_iter().all(|u| {
+                    [y, y + 21].into_iter().all(|v| {
+                        let [_, g, b] = self.rgb(u, v);
+                        g > 180 && b > 180
+                    }) && [y + 2, y + 19]
+                        .into_iter()
+                        .all(|v| self.rgb(u, v) == [0; 3])
+                })
+            });
+            if let Some(focus) = focus {
+                let mut visible = 0;
+                for i in 0..6 {
+                    let y = 82 + 18 * i;
+                    let [_, g, b] = self.rgb(x + 103, y);
+                    if g > 172 && b > 150
+                        || (parent && i == 5 && self.rgb(257, 170) == [255, 255, 0])
+                    {
+                        visible |= 1 << i;
+                    }
+                }
+                let thumb = (89u8..177).find(|&y| {
+                    let [r, g, b] = self.rgb(312, usize::from(y));
+                    r < 125 && g > 90 && b > 200
+                });
+                return Some(SkillList {
+                    parent,
+                    focus,
+                    thumb,
+                    visible,
+                });
+            }
+        }
+        None
+    }
+
     pub(super) fn disembark(&self) -> bool {
         // A long destination list also has ink in all three title-menu
         // probes. The FIELD ribbon stays above the list at any length.
@@ -644,6 +714,9 @@ impl Layout {
             .into_iter()
             .all(|i| (90..110).contains(&g.rgb(i, 16)[0]));
         let inherit = keys == [false, false, true, true, true, true];
+        if inherit && !source {
+            self.skill_list = g.skill_list();
+        }
         if source || inherit {
             let h = if source {
                 (g.end() + 5).clamp(46, 188) as f32
@@ -840,6 +913,83 @@ mod tests {
     }
     fn pixel(s: &mut Screen, x: usize, y: usize, rgb: [u8; 3]) {
         Arc::make_mut(&mut s.0)[(320 * y + x) * 4..][..3].copy_from_slice(&rgb);
+    }
+
+    use zakuro_core::services::hid::PadState as Pad;
+    #[test]
+    fn inheritance_distinguishes_raised_rows_from_the_fixed_confirm_button() {
+        for (parent, x, index) in [
+            (true, 154, 0),
+            (true, 154, 4),
+            (true, 154, 5),
+            (false, 0, 5),
+        ] {
+            let mut s = lcd();
+            let y = 75 + 18 * index;
+            for i in [20, 103] {
+                for j in [y, y + 21] {
+                    pixel(&mut s, x + i, j, [114, 250, 255]);
+                }
+            }
+            pixel(&mut s, 312, 113, [72, 152, 255]);
+            if !parent || index != 5 {
+                pixel(&mut s, 257, 170, [255, 255, 0]);
+            }
+            let list = Grid(&s).skill_list().unwrap();
+            assert_eq!(
+                (list.parent, list.focus, list.thumb),
+                (parent, index as u8, Some(113))
+            );
+            let mid = x as u16 + 50;
+            for j in y..=y + 21 {
+                assert_eq!(list.row(mid, j as u16), Some(index as u8));
+            }
+            assert_eq!(list.row(x as u16, y as u16), None);
+            assert_eq!(list.row(153, y as u16 + 8), None);
+            assert_eq!(list.row(mid, 112), None);
+            assert_eq!(list.row(220, 178), parent.then_some(5));
+        }
+    }
+
+    #[test]
+    fn scroll_steps_wait_for_feedback_and_do_not_confirm() {
+        let mut cursor = crate::desktop_choice::SkillClick::default();
+        let mut tick = |focus, thumb, click, mut pad| {
+            cursor.poll(
+                Some(SkillList {
+                    parent: true,
+                    focus,
+                    thumb: Some(thumb),
+                    visible: 63,
+                }),
+                click,
+                &mut pad,
+            );
+            pad
+        };
+        let off = Pad::empty();
+        assert_eq!(tick(1, 122, Some((220, 160)), off), Pad::DOWN);
+        assert_eq!(tick(1, 122, None, off), Pad::DOWN);
+        for _ in 0..5 {
+            assert_eq!(tick(1, 122, None, off), off);
+        }
+        assert_eq!(tick(2, 122, None, off), Pad::DOWN);
+        for _ in 0..4 {
+            tick(2, 122, None, off);
+        }
+        assert_eq!(tick(3, 122, None, off), Pad::DOWN);
+        for _ in 0..4 {
+            tick(3, 122, None, off);
+        }
+        // The clicked skill moved to the fourth row when the list scrolled.
+        assert_eq!(tick(3, 131, Some((220, 141)), off), off);
+        assert_eq!(tick(3, 131, Some((220, 141)), off), Pad::A);
+        assert_eq!(tick(3, 131, None, Pad::B), Pad::B);
+        assert_eq!(tick(3, 131, Some((220, 178)), off), Pad::Y);
+        assert_eq!(tick(3, 131, None, Pad::UP), Pad::UP);
+        assert_eq!(tick(3, 131, Some((312, 82)), off), Pad::UP);
+        assert_eq!(tick(3, 131, None, Pad::B), Pad::B);
+        assert_eq!(tick(3, 131, None, off), off);
     }
 
     #[test]
