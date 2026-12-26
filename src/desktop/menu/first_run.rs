@@ -1,13 +1,14 @@
 //! The system portal can require a desktop mouse. Use the same controller
 //! browser as System Config when the Deck has no usable saved game path.
 use super::*;
+use crate::setup::Choice;
 use draw::{Paint, H, W};
 
 pub(crate) fn pick_game<T>(
     o: &Options,
     ds: bool,
     verify: impl Fn(&Path) -> Result<T>,
-) -> Result<Option<(PathBuf, T)>> {
+) -> Result<Choice<T>> {
     let mut browser = Browser::open(&o.preferences_dir()?, false)?.with_extensions(if ds {
         &["nds"]
     } else {
@@ -29,10 +30,12 @@ pub(crate) fn pick_game<T>(
     };
     let sdl = sdl3::init()?;
     let video = sdl.video()?;
-    let window = video
-        .window("Demonica", W as u32, H as u32)
-        .fullscreen()
-        .build()?;
+    let mut window = video.window("Demonica", W as u32, H as u32);
+    window.position_centered().resizable();
+    if o.fullscreen || (!o.windowed && mido::pacing::steam_deck()) {
+        window.fullscreen();
+    }
+    let window = window.build()?;
     // No ROM or renderer settings are needed to display the picker.
     let mut canvas = sdl3::render::create_renderer(window, None)?;
     let creator = canvas.texture_creator();
@@ -53,15 +56,36 @@ pub(crate) fn pick_game<T>(
     let mut stick = Stick::new(pad.as_ref());
     let mut selected = 0;
     let mut note = lang.text(help);
+    let classic = o.campaign == Campaign::ClassicPreview;
     loop {
-        let rows: Vec<_> = browser
+        let mut rows: Vec<_> = browser
             .rows()
             .iter()
             .map(|(name, v)| Line::Setting(lang.path(name), v.clone(), false))
             .collect();
+        // Only offer switching at the list of locations, just above Back.
+        let fallback =
+            (ds && browser.hint() == mido::i18n::MOD_BROWSE_HINT).then_some(rows.len() - 1);
+        if let Some(row) = fallback {
+            let label = if classic {
+                "Switch to Redux"
+            } else {
+                "Use Redux artwork"
+            };
+            rows.insert(row, Line::Setting(lang.text(label), String::new(), false));
+        }
+        let hint = if fallback == Some(selected) {
+            lang.text(if classic {
+                "Use Redux saves and artwork. Your Classic saves will stay separate."
+            } else {
+                "Keep your current saves and use Redux artwork without the DS file."
+            })
+        } else {
+            note.clone()
+        };
         texture.update(
             None,
-            paint.draw(&lang, title, format, &rows, selected, &note),
+            paint.draw(&lang, title, format, &rows, selected, &hint),
             W * 4,
         )?;
         let (x, y, k) = viewport(canvas.output_size()?);
@@ -82,20 +106,24 @@ pub(crate) fn pick_game<T>(
                 break action;
             }
         };
+        let action = if let Action::Point(x, y) = action {
+            let Some((row, _)) = point_row(canvas.window().size(), x, y, rows.len()) else {
+                continue;
+            };
+            selected = row;
+            Action::Edit(0)
+        } else {
+            action
+        };
         let picked = match action {
             Action::Move(d) => {
                 selected = (selected as i32 + d).rem_euclid(rows.len() as i32) as usize;
                 note = lang.text(help);
                 continue;
             }
-            Action::Quit | Action::Close => return Ok(None),
-            Action::Point(x, y) => {
-                let Some((row, _)) = point_row(canvas.window().size(), x, y, rows.len()) else {
-                    continue;
-                };
-                selected = row;
-                browser.select(row)
-            }
+            Action::Quit | Action::Close => return Ok(Choice::Cancel),
+            Action::Edit(0) if fallback == Some(selected) => return Ok(Choice::UseRedux),
+            Action::Edit(0) if selected + 1 == rows.len() => browser.back(),
             Action::Edit(0) => browser.select(selected),
             Action::Back => browser.back(),
             _ => continue,
@@ -105,11 +133,11 @@ pub(crate) fn pick_game<T>(
                 selected = row;
                 note = lang.text(help);
             }
-            Ok(Pick::Exit) => return Ok(None),
+            Ok(Pick::Exit) => return Ok(Choice::Cancel),
             Ok(Pick::Open(path)) => {
                 let path = std::path::absolute(path)?;
                 match verify(&path) {
-                    Ok(verified) => return Ok(Some((path, verified))),
+                    Ok(verified) => return Ok(Choice::File(path, verified)),
                     Err(e) => {
                         log::warn!("Rejected game image: {e}");
                         note = lang.text("Cannot open this file. Choose another US copy.");

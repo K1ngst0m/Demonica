@@ -16,7 +16,7 @@ pub(crate) fn atomic(data: &Path, name: &str, content: &str) -> Result<()> {
     Ok(())
 }
 
-fn pick(ds: bool) -> Result<Option<PathBuf>> {
+fn pick_redux() -> Result<Option<PathBuf>> {
     use sdl3::dialog::{self, DialogError, DialogFileFilter};
     use std::sync::mpsc::{channel, RecvTimeoutError};
     let sdl = sdl3::init()?;
@@ -32,12 +32,8 @@ fn pick(ds: bool) -> Result<Option<PathBuf>> {
     });
     dialog::show_open_file_dialog(
         &[DialogFileFilter {
-            name: if ds {
-                "Strange Journey (DS, USA)"
-            } else {
-                "Strange Journey Redux (USA)"
-            },
-            pattern: if ds { "nds" } else { "3ds;cci;cia" },
+            name: "Strange Journey Redux (USA)",
+            pattern: "3ds;cci;cia",
         }],
         None::<PathBuf>,
         false,
@@ -55,20 +51,23 @@ fn pick(ds: bool) -> Result<Option<PathBuf>> {
     }
 }
 
-fn choose<T>(
-    o: &Options,
-    ds: bool,
-    verify: impl Fn(&Path) -> Result<T>,
-) -> Result<Option<(PathBuf, T)>> {
-    if mido::pacing::steam_deck() {
+pub(crate) enum Choice<T> {
+    File(PathBuf, T),
+    UseRedux,
+    Cancel,
+}
+
+fn choose<T>(o: &Options, ds: bool, verify: impl Fn(&Path) -> Result<T>) -> Result<Choice<T>> {
+    // A missing DS file needs a way back to Redux even on desktop.
+    if ds || mido::pacing::steam_deck() {
         return crate::desktop::menu::pick_game(o, ds, verify);
     }
-    let Some(path) = pick(ds)? else {
-        return Ok(None);
+    let Some(path) = pick_redux()? else {
+        return Ok(Choice::Cancel);
     };
     let path = std::path::absolute(path)?;
     let game = verify(&path)?;
-    Ok(Some((path, game)))
+    Ok(Choice::File(path, game))
 }
 
 pub struct Game {
@@ -78,7 +77,7 @@ pub struct Game {
     pub ds: Option<Cartridge>,
 }
 
-pub fn game(o: &Options) -> Result<Option<Game>> {
+pub fn game(o: &mut Options) -> Result<Option<Game>> {
     if o.prepare {
         println!("progress 0.1 Checking Strange Journey Redux (USA)");
     }
@@ -105,7 +104,7 @@ pub fn game(o: &Options) -> Result<Option<Game>> {
         {
             game
         } else {
-            let Some((path, code)) = choose(o, false, redux::verify)? else {
+            let Choice::File(path, code) = choose(o, false, redux::verify)? else {
                 return Ok(None);
             };
             picked = true;
@@ -120,16 +119,27 @@ pub fn game(o: &Options) -> Result<Option<Game>> {
         if saved.is_none()
             && (o.campaign != crate::campaign::Campaign::Redux || o.art == crate::ds::art::Art::Ds)
         {
-            let Some((path, ds)) = choose(o, true, |p| Cartridge::open(p))? else {
-                return Ok(None);
-            };
             picked = true;
-            atomic(
-                &o.preferences_dir()?,
-                "ds.path",
-                path.to_str().ok_or("Invalid DS file name")?,
-            )?;
-            Some(ds)
+            match choose(o, true, |p| Cartridge::open(p))? {
+                Choice::Cancel => return Ok(None),
+                Choice::File(path, ds) => {
+                    atomic(
+                        &o.preferences_dir()?,
+                        "ds.path",
+                        path.to_str().ok_or("Invalid DS file name")?,
+                    )?;
+                    Some(ds)
+                }
+                Choice::UseRedux => {
+                    // The user chose a different profile before any save directory
+                    // was selected. Never mount Classic files under Redux rules.
+                    crate::settings::return_to_redux(&o.preferences_dir()?)?;
+                    o.campaign = crate::campaign::Campaign::Redux;
+                    o.art = crate::ds::art::Art::Redux;
+                    o.ds = None;
+                    None
+                }
+            }
         } else {
             saved
         }

@@ -206,14 +206,48 @@ mod tests {
 /// settings, including when the current run has explicit command-line options.
 pub fn set(root: &Path, key: &str, value: toml_edit::Item) -> Result<()> {
     let mut prefs = read(root)?;
-    let mut value = value;
+    replace(&mut prefs, key, value);
+    crate::setup::atomic(root, "settings.toml", &prefs.to_string())
+}
+
+// The two settings depend on the same missing file. Commit both or neither.
+pub fn return_to_redux(root: &Path) -> Result<()> {
+    let mut prefs = read(root)?;
+    for key in ["art", "campaign"] {
+        if prefs.contains_key(key) {
+            replace(&mut prefs, key, toml_edit::value("redux"));
+        }
+    }
+    crate::setup::atomic(root, "settings.toml", &prefs.to_string())
+}
+
+fn replace(prefs: &mut DocumentMut, key: &str, mut value: toml_edit::Item) {
     if let Some(old) = prefs.get(key).and_then(|v| v.as_value()) {
         if let Some(new) = value.as_value_mut() {
             *new.decor_mut() = old.decor().clone();
         }
     }
     prefs[key] = value;
-    crate::setup::atomic(root, "settings.toml", &prefs.to_string())
+}
+
+#[test]
+fn ds_recovery_changes_only_the_dependent_preferences() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let p = d.path().join("settings.toml");
+    fs::write(
+        &p,
+        "campaign = 'classic-preview' # save tree\nart = 'ds'\nexp = 4\n[other]\ncustom = 3\n",
+    )?;
+    return_to_redux(d.path())?;
+    let settings = read(d.path())?;
+    assert_eq!(campaign(&settings)?, Campaign::Redux);
+    assert_eq!(settings["art"].as_str(), Some("redux"));
+    assert_eq!(settings["other"]["custom"].as_integer(), Some(3));
+    assert!(fs::read_to_string(&p)?.contains("# save tree"));
+    fs::write(&p, "art = 'ds'\n")?;
+    return_to_redux(d.path())?;
+    assert!(!read(d.path())?.contains_key("campaign"));
+    Ok(())
 }
 
 #[test]

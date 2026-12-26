@@ -61,7 +61,7 @@ fn run() -> Result<()> {
         if let Some(command) = &o.saves {
             return command.run(&o.data()?, o.campaign);
         }
-        let Some(game) = setup::game(&o)? else {
+        let Some(game) = setup::game(&mut o)? else {
             return Ok(());
         };
         if o.verify || o.prepare {
