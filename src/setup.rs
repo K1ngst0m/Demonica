@@ -57,17 +57,36 @@ pub(crate) enum Choice<T> {
     Cancel,
 }
 
-fn choose<T>(o: &Options, ds: bool, verify: impl Fn(&Path) -> Result<T>) -> Result<Choice<T>> {
-    // A missing DS file needs a way back to Redux even on desktop.
-    if ds || mido::pacing::steam_deck() {
-        return crate::desktop::menu::pick_game(o, ds, verify);
-    }
-    let Some(path) = pick_redux()? else {
-        return Ok(Choice::Cancel);
+pub(crate) enum GamePrompt {
+    Redux,
+    RetryRedux,
+    Ds,
+}
+
+fn choose_redux(o: &Options) -> Result<Choice<Vec<u8>>> {
+    // A fullscreen or handheld launch must be usable without a desktop mouse.
+    let prompt = if o.fullscreen || mido::pacing::steam_deck() {
+        GamePrompt::Redux
+    } else {
+        match pick_redux() {
+            Ok(None) => return Ok(Choice::Cancel),
+            Ok(Some(path)) => {
+                let path = std::path::absolute(path)?;
+                match redux::verify(&path) {
+                    Ok(code) => return Ok(Choice::File(path, code)),
+                    Err(e) => {
+                        log::warn!("Rejected game image: {e}");
+                        GamePrompt::RetryRedux
+                    }
+                }
+            }
+            Err(e) => {
+                log::warn!("Could not open the system file picker: {e}");
+                GamePrompt::Redux
+            }
+        }
     };
-    let path = std::path::absolute(path)?;
-    let game = verify(&path)?;
-    Ok(Choice::File(path, game))
+    crate::desktop::menu::pick_game(o, prompt, redux::verify)
 }
 
 pub struct Game {
@@ -104,7 +123,7 @@ pub fn game(o: &mut Options) -> Result<Option<Game>> {
         {
             game
         } else {
-            let Choice::File(path, code) = choose(o, false, redux::verify)? else {
+            let Choice::File(path, code) = choose_redux(o)? else {
                 return Ok(None);
             };
             picked = true;
@@ -120,7 +139,7 @@ pub fn game(o: &mut Options) -> Result<Option<Game>> {
             && (o.campaign != crate::campaign::Campaign::Redux || o.art == crate::ds::art::Art::Ds)
         {
             picked = true;
-            match choose(o, true, |p| Cartridge::open(p))? {
+            match crate::desktop::menu::pick_game(o, GamePrompt::Ds, |p| Cartridge::open(p))? {
                 Choice::Cancel => return Ok(None),
                 Choice::File(path, ds) => {
                     atomic(

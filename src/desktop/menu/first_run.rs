@@ -1,14 +1,16 @@
-//! The system portal can require a desktop mouse. Use the same controller
-//! browser as System Config when the Deck has no usable saved game path.
+//! Controller-friendly first launch and recovery when a system dialog fails.
 use super::*;
-use crate::setup::Choice;
+use crate::setup::{Choice, GamePrompt};
 use draw::{Paint, H, W};
+
+const REJECTED: &str = "Cannot open this file. Choose another US copy.";
 
 pub(crate) fn pick_game<T>(
     o: &Options,
-    ds: bool,
+    prompt: GamePrompt,
     verify: impl Fn(&Path) -> Result<T>,
 ) -> Result<Choice<T>> {
+    let ds = matches!(prompt, GamePrompt::Ds);
     let mut browser = Browser::open(&o.preferences_dir()?, false)?.with_extensions(if ds {
         &["nds"]
     } else {
@@ -55,7 +57,10 @@ pub(crate) fn pick_game<T>(
     let mut pad = connect();
     let mut stick = Stick::new(pad.as_ref());
     let mut selected = 0;
-    let mut note = lang.text(help);
+    let mut note = lang.text(match prompt {
+        GamePrompt::RetryRedux => REJECTED,
+        _ => help,
+    });
     let classic = o.campaign == Campaign::ClassicPreview;
     loop {
         let mut rows: Vec<_> = browser
@@ -140,7 +145,7 @@ pub(crate) fn pick_game<T>(
                     Ok(verified) => return Ok(Choice::File(path, verified)),
                     Err(e) => {
                         log::warn!("Rejected game image: {e}");
-                        note = lang.text("Cannot open this file. Choose another US copy.");
+                        note = lang.text(REJECTED);
                     }
                 }
             }
