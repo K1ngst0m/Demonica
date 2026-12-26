@@ -25,11 +25,13 @@ Bring your own decrypted US copy of *Strange Journey Redux* (`.3ds`, `.cci` or `
 
 Select your game when prompted. Use the arrow keys to move, **Enter** to confirm and **Esc** to go back. Press **M** or **RT** to expand the map. Hold **Tab** or **LT** to see the touch screen.
 
-Open settings with **F6** or **LT + Start** to adjust volume, display and battle rewards (1× to 8×). For yellow values, save your progress and choose **Restart or quit → Apply and restart**. The settings menu supports English, Japanese and Simplified Chinese. Game text stays in English.
+Open settings with **F6** or **LT + Start** to adjust volume, display and battle rewards (1× to 8×). For yellow values, save your progress and choose **Restart or quit → Apply and restart**. The settings menu supports English, Japanese and Simplified Chinese. This setting only changes the menu.
 
 Use **Control bindings** to remap gameplay keys and buttons. Select an action and press its new key or button. If it’s in use, the two actions swap. Settings navigation stays unchanged.
 
 Use **Save backups** to preview or restore all slots, including the field save. Redux and Classic keep separate histories. Restoring backs up the current files and restarts the game.
+
+Install ZIPs for file mods and translations under **Mod packages** or during RecompLauncher setup. To try one, zip [this mod.toml](examples/load-prompt/mod.toml) and install it to change the load prompt. Save before choosing **Apply and restart**. Use `--safe-mode` to skip file overrides.
 
 In **Texture packs**, choose a Citra or Azahar ZIP or folder. Both campaigns share the library. You can update a pack, turn categories on or off, or remove the installed copy. Press **F7** to compare with the pack off.
 

@@ -1,0 +1,20 @@
+# Zip this file and open it in System Config > Mod packages.
+# Keep this id and change the version when updating your package.
+api = 1
+id = "load-prompt"
+version = "1"
+code_sha256 = "4cee2776c7d9e34e2be486c3156d8c0e559e31c3d2131f7d7c7e28f2852820ce"
+
+# Both prompts use bank 2 of the same file. Bank numbers start at 0.
+# The original text must match once in the specified message.
+[[messages]]
+file = "SaveLoad/SaveLoadMess.mbm#2"
+id = 1
+from = "Select data to load."
+to = "Choose a save to open."
+
+[[messages]]
+file = "SaveLoad/SaveLoadMess.mbm#2"
+id = 2
+from = "Select data to load."
+to = "Choose a save to open."

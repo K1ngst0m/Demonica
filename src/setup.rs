@@ -131,6 +131,13 @@ pub fn game(o: &Options) -> Result<Option<Game>> {
             })?
     };
     if o.prepare {
+        if o.package.is_some()
+            && o.campaign == crate::campaign::Campaign::ClassicPreview
+            && ds.is_none()
+        {
+            println!("wrong-input ds Classic mod checks require the DS game");
+            return Err("Missing DS game".into());
+        }
         let data = o.data()?;
         let _session = o.campaign.session(&data)?;
         let _library = crate::packs::lock(o, &data)?;
@@ -142,6 +149,27 @@ pub fn game(o: &Options) -> Result<Option<Game>> {
                     "wrong-input textures {}",
                     e.to_string().replace(['\r', '\n'], " ")
                 );
+            })?;
+        }
+        if let Some(archive) = &o.package {
+            println!("progress 0.7 Checking mod package");
+            let mut install = || -> Result<()> {
+                let donor = if o.campaign == crate::campaign::Campaign::ClassicPreview {
+                    Some(crate::ds::rules::mount(
+                        ds.as_ref().ok_or("Missing DS game")?,
+                        &path,
+                        &data,
+                    )?)
+                } else {
+                    None
+                };
+                crate::packages::Options::new(o, &path, &data, donor)?.install(archive, &mut batch)
+            };
+            install().inspect_err(|e| {
+                println!(
+                    "wrong-input mod {}",
+                    e.to_string().replace(['\n', '\r'], " ")
+                )
             })?;
         }
         let mut receipt = tempfile::NamedTempFile::new_in(&root)?;

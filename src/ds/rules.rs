@@ -424,7 +424,7 @@ pub fn verify_mount(system: &zakuro_core::System, donor: &Donor) -> Result<()> {
     Ok(())
 }
 
-fn verify_layer(title: &Title, donor: &Donor) -> Result<()> {
+pub(crate) fn verify_layer(title: &Title, donor: &Donor) -> Result<()> {
     let layer = title
         .layered
         .as_ref()

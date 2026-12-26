@@ -10,7 +10,7 @@ const Y: usize = 78;
 pub(super) fn first_row(visible: usize) -> usize {
     Y + (super::VISIBLE - visible) * STEP / 2
 }
-pub const STEP: usize = 37;
+pub const STEP: usize = 35;
 const WHITE: u32 = 0xf0f7ff;
 const BLUE: u32 = 0x64d9ff;
 const CYAN: u32 = 0x7dffed;

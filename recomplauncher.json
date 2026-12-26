@@ -52,6 +52,14 @@
         { "type": "file", "extensions": ["zip"] },
         { "type": "folder" }
       ]
+    },
+    {
+      "id": "mod",
+      "role": "other",
+      "optional": true,
+      "label": "Demonica mod package (optional)",
+      "help": "Select one Mido API 1 ZIP for Strange Journey Redux. Change load order and manage additional packages in System Config.",
+      "formats": [{ "type": "file", "extensions": ["zip"] }]
     }
   ],
   "prepare": {
@@ -64,7 +72,8 @@
       "--game",
       "{input:game}",
       "--ds={input:ds}",
-      "--textures={input:textures}"
+      "--textures={input:textures}",
+      "--mod={input:mod}"
     ],
     "label": "Checking Strange Journey Redux",
     "done": [

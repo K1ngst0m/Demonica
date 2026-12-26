@@ -62,6 +62,10 @@ impl Language {
 // Shared actions, texture categories and file selection come from Mido.
 #[rustfmt::skip]
 pub(super) const LOCAL: &[(&str, &str, &str)] = &[
+    ("Install translation and file mods, change load order or remove packages.", "翻訳やファイル MOD を追加、並べ替え、削除します。", "安装翻译和文件模组、调整加载顺序或卸载。"),
+    ("Launch normally to manage file mods.", "通常起動時に MOD を管理できます。", "请在正常启动时管理模组。"),
+    ("Use a ZIP containing mod.toml. Install textures in Texture packs.", "mod.toml を含む ZIP を選んでください。テクスチャは別メニューです。", "请选择包含 mod.toml 的 ZIP。贴图请从贴图包菜单安装。"),
+    ("Enable one game language at a time.", "有効にできるゲーム言語は 1 つです。", "一次只能启用一种游戏语言。"),
     ("Restart or quit", "再起動・終了", "重启或退出"),
     ("Restart to apply settings or quit the game. Save your progress first.", "設定を適用して再起動するか、ゲームを終了します。先にセーブしてください。", "重启以应用设置，或退出游戏。请先保存进度。"),
     ("Remap gameplay controls. System Config keeps its original controls.", "ゲーム中のキーやボタンを変更します。設定画面の操作は変わりません。", "更改游戏内按键。系统设置菜单仍使用默认按键。"),
@@ -112,7 +116,7 @@ pub(super) const LOCAL: &[(&str, &str, &str)] = &[
     ("Scale battle winnings. Shop prices and treasure stay the same.", "戦闘で得るマッカの倍率です。店の価格や宝箱の中身は変わりません。", "只调整战斗魔货奖励，商店价格与宝箱内容保持不变。"),
     ("Higher values improve 3D detail and increase GPU usage.", "値を上げると 3D 表示が精細になり、GPU の負荷が増えます。", "提高分辨率可以显示更多 3D 细节，也会增加 GPU 负担。"),
     ("Automatic opens fullscreen on Steam Deck and windowed on desktop.", "自動では Steam Deck はフルスクリーン、PC はウィンドウ表示になります。", "自动模式下，Steam Deck 默认全屏，桌面电脑默认窗口显示。"),
-    ("Changes this menu only. Game text stays in English.", "このメニューの言語だけを変更します。ゲーム本編は英語のままです。", "只更改此菜单的语言，游戏正文仍为英文。"),
+    ("Only changes System Config. For game text, use a translation mod.", "システム設定の言語を変更します。ゲームの翻訳には MOD を使用してください。", "仅更改系统设置的语言。游戏正文请使用翻译模组。"),
     ("Adjust game audio. The new volume takes effect when you resume.", "ゲームに戻ると新しい音量が反映されます。", "回到游戏后使用新音量。"),
     ("Install, update or remove packs and choose which textures to use.", "パックの追加、更新、削除や使用するテクスチャの選択ができます。", "安装、更新或卸载贴图包，选择要使用的贴图分类。"),
     ("Select your untrimmed US .nds for Classic preview and DS artwork.", "Classic と DS 版イラスト用に、未トリムの北米版 .nds を選んでください。", "为 Classic 和 DS 版美术选择未裁剪的美版 .nds 文件。"),

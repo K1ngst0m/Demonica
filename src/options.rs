@@ -18,6 +18,9 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --list-backups     Show backup IDs and slot previews
   --restore ID       Restore all slots and keep a backup of the current files
   --resolution 1..4  Internal rendering scale (default 2)
+  --mod PATH         With --prepare, install a Mido API 1 ZIP
+  --with-mods        Use installed packages during a diagnostic run
+  --safe-mode        Ignore packages and loose file overrides
   --textures PATH    Texture folder (F7 toggles). With --prepare, install ZIP or folder
   --fullscreen       Open fullscreen
   --windowed         Open in a window
@@ -63,6 +66,9 @@ pub struct Options {
     pub menu_language: String,
     pub replay: Option<PathBuf>,
     pub record: Option<PathBuf>,
+    pub package: Option<PathBuf>,
+    pub with_mods: bool,
+    pub safe_mode: bool,
     pub textures: Option<PathBuf>,
     pub frames: u64,
     pub dump_lcd: bool,
@@ -110,6 +116,7 @@ impl Options {
                 "--ds" => o.ds = Some(value()?.into()),
                 "--game" => o.game = Some(value()?.into()),
                 "--data" => o.data = Some(value()?.into()),
+                "--mod" => o.package = Some(value()?.into()),
                 "--textures" => o.textures = Some(value()?.into()),
                 "--backup" | "--list-backups" | "--restore" => {
                     use crate::backups::Command;
@@ -138,6 +145,8 @@ impl Options {
                         .collect::<std::result::Result<_, _>>()?
                 }
                 _ if val.is_some() => return Err(format!("Unexpected argument to {key}").into()),
+                "--safe-mode" => o.safe_mode = true,
+                "--with-mods" => o.with_mods = true,
                 "--verify" => o.verify = true,
                 "--prepare" => o.prepare = true,
                 "--headless" => o.headless = true,
@@ -159,6 +168,12 @@ impl Options {
                 }
                 _ => return Err(format!("Unknown option {key}. See --help").into()),
             }
+        }
+        if o.package.is_some() && !o.prepare {
+            return Err("Use --mod with --prepare".into());
+        }
+        if o.safe_mode && (o.with_mods || o.prepare) {
+            return Err("Choose either safe mode or mod loading".into());
         }
         if o.volume > 100 {
             return Err("Use --volume 0..100".into());
@@ -205,6 +220,10 @@ impl Options {
             return Err("Choose --verify or --prepare".into());
         }
         Ok(Some(o))
+    }
+    pub fn use_packages(&self) -> bool {
+        !self.safe_mode
+            && (self.with_mods || (!self.headless && self.replay.is_none() && !self.console))
     }
     pub fn preferences_dir(&self) -> Result<PathBuf> {
         if let Some(data) = &self.data {

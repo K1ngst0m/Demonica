@@ -30,7 +30,9 @@ fn save(path: &Path, (rgba, width, height): &zakuro_core::Screen) -> Result<()> 
 mod desktop;
 mod desktop_choice;
 mod options;
+mod packages;
 mod packs;
+use mido::i18n;
 mod settings;
 mod setup;
 mod view;
@@ -109,6 +111,14 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
             )?)
         }
     };
+    let packages = o
+        .use_packages()
+        .then(|| {
+            let p = packages::Options::new(o, &game.path, data, donor.clone())?;
+            packages::Active::load(p, !o.with_mods && o.record.is_none())
+        })
+        .transpose()?;
+    let clean = o.safe_mode.then(tempfile::tempdir).transpose()?;
     let mut art = ds::art::Artwork::open(o, game, data)?;
     presenter::run_with_software(|renderer, startup| {
         let mut desktop = (!o.headless)
@@ -116,8 +126,16 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
             .transpose()?;
         let mut menu = desktop
             .as_ref()
-            .map(|_| desktop::menu::Menu::new(o, game.ds.is_some()))
+            .map(|_| desktop::menu::Menu::new(o, game.ds.is_some(), packages.as_ref()))
             .transpose()?;
+        if packages
+            .as_ref()
+            .is_some_and(|p| p.selection.failure().is_some())
+        {
+            if let Some(d) = &mut desktop {
+                d.settings = true;
+            }
+        }
         let device = desktop.as_ref().and_then(|d| d.shared.clone());
         startup.opened(device.is_some() && o.record.is_none());
         let mut replay = o.replay.as_deref().map(Replay::open).transpose()?;
@@ -134,8 +152,8 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                 hardware_renderer: renderer != presenter::Renderer::Software,
                 resolution: o.resolution,
                 texture_packs: false,
-                donor: donor.clone(),
-                mod_data_dir: Some(data.to_path_buf()),
+                donor: packages.as_ref().map_or(&donor, |p| &p.donor).clone(),
+                mod_data_dir: Some(clean.as_ref().map_or(data, |t| t.path()).to_path_buf()),
                 ..Default::default()
             },
         )?;

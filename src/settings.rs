@@ -15,9 +15,9 @@ pub fn read(root: &Path) -> Result<DocumentMut> {
 }
 
 pub fn apply(o: &mut Options, args: &[OsString]) -> Result<()> {
-    // Offline recovery must use the same campaign as the menu, without
-    // requiring either cartridge or a working graphics configuration.
-    if o.saves.is_some() {
+    // Offline recovery and package checks must use the campaign selected
+    // in the menu, even if graphics settings cannot be loaded.
+    if o.saves.is_some() || (o.prepare && o.package.is_some()) {
         if o.data.is_none() && !explicit(args, "--campaign") {
             o.campaign = campaign(&read(&o.preferences_dir()?)?)?;
         }

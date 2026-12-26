@@ -26,16 +26,17 @@ enum Item {
     Volume,
     Controls,
     Packs,
+    Mods,
     Card,
     Session,
 }
 use Item::{
-    Art as Portraits, Backups, Campaign as Rules, Card, Controls, Exp, Language, Money, Packs,
-    Resolution, Resume, Session, Volume, Window,
+    Art as Portraits, Backups, Campaign as Rules, Card, Controls, Exp, Language, Mods, Money,
+    Packs, Resolution, Resume, Session, Volume, Window,
 };
-const ROWS: [Item; 14] = [
+const ROWS: [Item; 15] = [
     Resume, Backups, Rules, Portraits, Exp, Money, Resolution, Window, Language, Volume, Controls,
-    Packs, Card, Session,
+    Packs, Mods, Card, Session,
 ];
 const MODES: [&str; 3] = ["auto", "windowed", "fullscreen"];
 const LABELS: [&str; 3] = ["Automatic", "Windowed", "Fullscreen"];
@@ -66,12 +67,16 @@ fn step(v: u32, by: i32, n: u32) -> u32 {
 
 impl Item {
     fn slider(self) -> bool {
-        !matches!(self, Resume | Backups | Controls | Card | Packs | Session)
+        !matches!(
+            self,
+            Resume | Backups | Controls | Card | Packs | Mods | Session
+        )
     }
 }
 mod controls;
 mod history;
 mod language;
+mod packages;
 mod textures;
 const VISIBLE: usize = ROWS.len();
 
@@ -91,6 +96,8 @@ pub struct Menu {
     browser: Option<Browser>,
     note: String,
     manager: Option<textures::Manager>,
+    mods: Option<packages::Manager>,
+    editing_mods: bool,
     history: Option<history::History>,
     controls: Option<controls::Controls>,
     ending: bool,
@@ -102,7 +109,7 @@ enum Line {
     Binding(String, String, &'static str),
 }
 impl Menu {
-    pub fn new(o: &Options, cart: bool) -> Result<Self> {
+    pub fn new(o: &Options, cart: bool, active: Option<&crate::packages::Active>) -> Result<Self> {
         Ok(Self {
             row: 0,
             root: o.preferences_dir()?,
@@ -119,6 +126,8 @@ impl Menu {
             browser: None,
             note: String::new(),
             manager: None,
+            mods: active.map(packages::Manager::new),
+            editing_mods: active.is_some_and(|a| a.selection.failure().is_some()),
             history: None,
             controls: None,
             ending: false,
@@ -126,6 +135,9 @@ impl Menu {
         })
     }
     fn rows(&self, o: &Options, art: &Artwork, pad: Option<&Gamepad>) -> Vec<Line> {
+        if self.editing_mods {
+            return self.mods.as_ref().unwrap().rows(&self.lang);
+        }
         if self.ending {
             let t = |label| Line::Setting(self.lang.text(label), String::new(), false);
             let mut rows = vec![t(mido::i18n::CANCEL)];
@@ -194,6 +206,14 @@ impl Menu {
                     Language => ("Menu language", self.lang.label().to_owned(), false),
                     Volume => ("Volume", format!("{}%", self.volume), false),
                     Controls => (controls::TITLE, String::new(), false),
+                    Mods => (
+                        mido::i18n::IV_MOD_PACKAGES,
+                        self.mods.as_ref().map_or_else(
+                            || mido::i18n::OFF.to_string(),
+                            packages::Manager::summary,
+                        ),
+                        false,
+                    ),
                     Packs => ("Texture packs", art.pack_status().to_owned(), false),
                     Card => (
                         "Original DS game",
@@ -211,6 +231,14 @@ impl Menu {
             .collect()
     }
     fn hint(&self, o: &Options, art: &Artwork) -> String {
+        if self.editing_mods {
+            let packages = self.mods.as_ref().unwrap();
+            return if self.note.is_empty() {
+                packages.hint(self.row, &self.lang)
+            } else {
+                packages.error(&self.note, &self.lang)
+            };
+        }
         if !self.note.is_empty() {
             return self.lang.text(&self.note);
         }
@@ -245,9 +273,10 @@ impl Menu {
             Money => "Scale battle winnings. Shop prices and treasure stay the same.",
             Resolution => "Higher values improve 3D detail and increase GPU usage.",
             Window => "Automatic opens fullscreen on Steam Deck and windowed on desktop.",
-            Language => "Changes this menu only. Game text stays in English.",
+            Language => "Only changes System Config. For game text, use a translation mod.",
             Volume => "Adjust game audio. The new volume takes effect when you resume.",
             Controls => "Remap gameplay controls. System Config keeps its original controls.",
+            Mods => "Install translation and file mods, change load order or remove packages.",
             Packs => "Install, update or remove packs and choose which textures to use.",
             Card if crate::options::launcher().is_some() => {
                 "Choose your original US .nds in RecompLauncher Setup."
@@ -290,6 +319,25 @@ impl Menu {
         self.browser = None;
         Ok(())
     }
+    fn mod_action(&mut self, back: bool, accept: bool) -> Result<bool> {
+        match self
+            .mods
+            .as_mut()
+            .unwrap()
+            .command(&mut self.row, &self.root, back, accept)?
+        {
+            packages::Step::Restart => {
+                self.end = Some(End::Restart);
+                return Ok(true);
+            }
+            packages::Step::Back => {
+                self.editing_mods = false;
+                self.row = ROWS.iter().position(|i| *i == Mods).unwrap();
+            }
+            packages::Step::Stay => (),
+        }
+        Ok(false)
+    }
     fn cancel_end(&mut self) {
         self.ending = false;
         self.row = ROWS.iter().position(|item| *item == Session).unwrap();
@@ -304,6 +352,9 @@ impl Menu {
         audio: Option<&AudioStreamOwner>,
         bindings: &Bindings,
     ) -> Result<bool> {
+        if self.editing_mods {
+            return self.mod_action(false, by == 0);
+        }
         if self.ending {
             if by != 0 {
                 return Ok(false);
@@ -358,7 +409,7 @@ impl Menu {
         let by = if by == 0 { 1 } else { by };
         match item {
             Resume => return Ok(true),
-            Session | Backups if accessing_saves(system) => {
+            Session | Mods | Backups if accessing_saves(system) => {
                 self.note = mido::i18n::RESUME_TO_FINISH_FILE_ACCESS.into();
             }
             Session => {
@@ -433,6 +484,14 @@ impl Menu {
                     mode: controls::Mode::Browse,
                 });
                 self.row = 0;
+            }
+            Mods => {
+                if !can_restart(o) || self.mods.is_none() {
+                    self.note = "Launch normally to manage file mods.".into();
+                } else {
+                    self.row = 0;
+                    self.editing_mods = true;
+                }
             }
             Packs => {
                 if !crate::packs::managed(o) {
@@ -523,6 +582,12 @@ impl Desktop {
         let mut offset = 0usize;
         let mut updated = Instant::now();
         loop {
+            if m.editing_mods {
+                if let Some(result) = m.mods.as_mut().unwrap().poll(&m.root, &mut m.row) {
+                    m.note = result.err().map(|e| e.to_string()).unwrap_or_default();
+                    redraw = true;
+                }
+            }
             if let Some(result) = m.manager.as_mut().and_then(textures::Manager::poll) {
                 m.note = result.err().map(|e| e.to_string()).unwrap_or_default();
                 m.row = 0;
@@ -535,7 +600,9 @@ impl Desktop {
             }
             if redraw {
                 updated = Instant::now();
-                let title = if m.ending {
+                let title = if m.editing_mods {
+                    m.mods.as_ref().unwrap().title()
+                } else if m.ending {
                     session_label(o)
                 } else if m.controls.is_some() {
                     controls::TITLE
@@ -663,7 +730,8 @@ impl Desktop {
                         }
                     }
                     m.row = row;
-                    if m.ending
+                    if m.editing_mods
+                        || m.ending
                         || m.controls.is_some()
                         || m.browser.is_some()
                         || m.manager.is_some()
@@ -685,6 +753,10 @@ impl Desktop {
                     if let Some(c) = m.controls.take() {
                         self.bindings = c.bindings;
                     }
+                    if m.editing_mods {
+                        m.mods.as_mut().unwrap().reset();
+                        m.editing_mods = false;
+                    }
                     m.ending = false;
                     m.manager = None;
                     m.history = None;
@@ -692,6 +764,7 @@ impl Desktop {
                     m.row = 0;
                     return Ok(true);
                 }
+                Back if m.editing_mods => m.mod_action(true, false),
                 Back if m.ending => {
                     m.cancel_end();
                     Ok(false)

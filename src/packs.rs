@@ -16,7 +16,7 @@ pub fn managed(o: &Options) -> bool {
 }
 
 pub fn lock(o: &Options, data: &Path) -> Result<Option<Session>> {
-    if !o.prepare && !managed(o) {
+    if !o.prepare && !managed(o) && !o.use_packages() {
         return Ok(None);
     }
     let root = o.preferences_dir()?;
