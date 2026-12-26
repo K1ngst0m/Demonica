@@ -87,7 +87,7 @@ def main():
         intro, play = readme.split("## Play", 1)
         player = intro.partition("\n|")[0] + "## Play" + play.partition("## Build on Linux")[0]
         (tree / "README.md").write_text(player.rstrip() + "\n", encoding="utf-8")
-        for doc in ("LICENSE", "CLASSIC.md", "engine/vendor/LICENSE-zakuro",
+        for doc in ("LICENSE", "CLASSIC.md", "assets/OFL.txt", "engine/vendor/LICENSE-zakuro",
                     "engine/vendor/LICENSE-uprising"):
             shutil.copyfile(ROOT / doc, tree / Path(doc).name)
         if win:

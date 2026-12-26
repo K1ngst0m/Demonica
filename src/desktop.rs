@@ -1,3 +1,4 @@
+pub mod menu;
 use crate::{view::Layout, Options, Result};
 use mido::{
     pacing::{self, Playback},
@@ -35,6 +36,8 @@ pub struct Desktop {
     pad: Option<Gamepad>,
     pads: Option<sdl3::GamepadSubsystem>,
     deadline: Option<Instant>,
+    pub settings: bool,
+    rearm: bool,
     pub switch_art: bool,
     pub switch_pack: bool,
     pub peek: bool,
@@ -111,6 +114,8 @@ impl Desktop {
             pad: None,
             pads: sdl.gamepad().ok(),
             deadline: None,
+            settings: false,
+            rearm: false,
             switch_art: false,
             switch_pack: false,
             style: o.layout,
@@ -174,6 +179,11 @@ impl Desktop {
                     w.set_fullscreen(w.fullscreen_state() == sdl3::video::FullscreenType::Off)?;
                 }
                 Event::KeyDown {
+                    keycode: Some(Keycode::F6),
+                    repeat: false,
+                    ..
+                } => self.settings = true,
+                Event::KeyDown {
                     keycode: Some(Keycode::M),
                     repeat: false,
                     ..
@@ -230,7 +240,43 @@ impl Desktop {
                 .as_ref()
                 .map_or(0., |p| p.axis(key) as f32 / 32768.)
         };
-        self.peek = held(Key::Tab) || axis(Axis::TriggerLeft) > 0.5;
+        let lt = axis(Axis::TriggerLeft) > 0.5;
+        if self.rearm {
+            let held_button = self.pad.as_ref().is_some_and(|p| {
+                [
+                    Button::South,
+                    Button::East,
+                    Button::Start,
+                    Button::DPadUp,
+                    Button::DPadDown,
+                    Button::DPadLeft,
+                    Button::DPadRight,
+                ]
+                .iter()
+                .any(|&b| p.button(b))
+            });
+            self.rearm = lt
+                || held_button
+                || [
+                    Key::Escape,
+                    Key::Return,
+                    Key::Up,
+                    Key::Down,
+                    Key::Left,
+                    Key::Right,
+                ]
+                .iter()
+                .any(|&k| held(k))
+                || self.events.mouse_state().left();
+            self.peek = false;
+            return Ok(Some(InputState::default()));
+        }
+        self.settings |= lt && buttons.contains(&Button::Start);
+        if self.settings {
+            self.peek = false;
+            return Ok(Some(InputState::default()));
+        }
+        self.peek = held(Key::Tab) || lt;
         let trigger = axis(Axis::TriggerRight) > 0.5;
         toggle |= trigger && !self.trigger;
         self.trigger = trigger;

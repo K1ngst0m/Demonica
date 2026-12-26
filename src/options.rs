@@ -18,6 +18,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --textures PATH    Optional replacement textures (F7 toggles)
   --fullscreen       Open fullscreen
   --windowed         Open in a window
+                     F6 / LT + Start opens settings
   --volume 0..100    Playback volume (default 100)
   --layout NAME      immersive, navigation or visor
                      M / RT expands the map
@@ -214,7 +215,7 @@ impl Options {
     }
 }
 
-fn launcher() -> Option<PathBuf> {
+pub fn launcher() -> Option<PathBuf> {
     env::var_os("RECOMPLAUNCHER_DATA")
         .filter(|p| !p.is_empty())
         .map(PathBuf::from)

@@ -81,6 +81,10 @@ fn run() -> Result<()> {
         let mut desktop = (!o.headless)
             .then(|| Desktop::open(&o, renderer))
             .transpose()?;
+        let mut menu = desktop
+            .as_ref()
+            .map(|_| desktop::menu::Menu::new(&o, game.ds.is_some()))
+            .transpose()?;
         let device = desktop.as_ref().and_then(|d| d.shared.clone());
         startup.opened(device.is_some() && o.record.is_none());
         let mut replay = o.replay.as_deref().map(Replay::open).transpose()?;
@@ -165,6 +169,12 @@ fn run() -> Result<()> {
             }
             let live = if let Some(d) = desktop.as_mut() {
                 let Some(input) = d.poll()? else { break };
+                if std::mem::take(&mut d.settings) && replay.is_none() && !o.console {
+                    startup.interactive();
+                    if !d.pause(menu.as_mut().unwrap(), &o, &mut s, &mut art)? {
+                        break;
+                    }
+                }
                 art.switch(
                     &mut s.gpu,
                     std::mem::take(&mut d.switch_art),

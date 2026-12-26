@@ -646,6 +646,7 @@ dependencies = [
 name = "demonica"
 version = "0.0.2-preview"
 dependencies = [
+ "ab_glyph",
  "env_logger",
  "log",
  "mido",

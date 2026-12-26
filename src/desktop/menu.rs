@@ -1,0 +1,483 @@
+//! Host controls run between guest ticks. A rule change never remounts a save.
+use super::*;
+use crate::{
+    campaign::Campaign,
+    ds::{
+        art::{Art, Artwork},
+        Cartridge,
+    },
+    settings,
+};
+use mido::mods::browser::{Browser, Pick};
+use std::path::PathBuf;
+use toml_edit::value;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Item {
+    Resume,
+    Campaign,
+    Art,
+    Exp,
+    Money,
+    Resolution,
+    Window,
+    Volume,
+    Card,
+}
+use Item::{
+    Art as Portraits, Campaign as Rules, Card, Exp, Money, Resolution, Resume, Volume, Window,
+};
+const ROWS: [Item; 9] = [
+    Resume, Rules, Portraits, Exp, Money, Resolution, Window, Volume, Card,
+];
+const MODES: [&str; 3] = ["auto", "windowed", "fullscreen"];
+const LABELS: [&str; 3] = ["Automatic", "Windowed", "Fullscreen"];
+fn mode(o: &Options) -> usize {
+    if o.fullscreen {
+        2
+    } else {
+        usize::from(o.windowed)
+    }
+}
+fn label(c: Campaign) -> &'static str {
+    if c == Campaign::Redux {
+        "Redux"
+    } else {
+        "Classic preview"
+    }
+}
+fn art_name(a: Art) -> &'static str {
+    if a == Art::Ds {
+        "Nintendo DS"
+    } else {
+        "Redux"
+    }
+}
+fn step(v: u32, by: i32, n: u32) -> u32 {
+    1 + (v as i32 - 1 + by).rem_euclid(n as i32) as u32
+}
+
+pub struct Menu {
+    row: usize,
+    root: PathBuf,
+    game: Campaign,
+    art: Art,
+    volume: u8,
+    scale: u32,
+    exp: u32,
+    money: u32,
+    mode: usize,
+    cart: bool,
+    new_card: bool,
+    browser: Option<Browser>,
+    note: String,
+}
+
+struct Line(String, String, bool);
+impl Menu {
+    pub fn new(o: &Options, cart: bool) -> Result<Self> {
+        Ok(Self {
+            row: 0,
+            root: o.preferences_dir()?,
+            game: o.campaign,
+            art: o.art,
+            volume: o.volume,
+            scale: o.resolution,
+            exp: o.boost.exp,
+            money: o.boost.macca,
+            mode: mode(o),
+            cart,
+            new_card: false,
+            browser: None,
+            note: String::new(),
+        })
+    }
+    fn rows(&self, o: &Options, art: &Artwork) -> Vec<Line> {
+        if let Some(b) = &self.browser {
+            return b
+                .rows()
+                .into_iter()
+                .map(|(k, v)| Line(k, v, false))
+                .collect();
+        }
+        ROWS.iter()
+            .map(|i| {
+                let (name, val, later) = match *i {
+                    Resume => ("Resume", String::new(), false),
+                    Rules => ("Campaign", label(self.game).into(), self.game != o.campaign),
+                    Portraits => (
+                        "Artwork",
+                        art_name(self.art).into(),
+                        self.art != art.current(),
+                    ),
+                    Exp => (
+                        "Battle EXP",
+                        format!("{}×", self.exp),
+                        self.exp != o.boost.exp,
+                    ),
+                    Money => (
+                        "Battle Macca",
+                        format!("{}×", self.money),
+                        self.money != o.boost.macca,
+                    ),
+                    Resolution => (
+                        "Internal resolution",
+                        format!("{}×", self.scale),
+                        self.scale != o.resolution,
+                    ),
+                    Window => (
+                        "Window mode",
+                        LABELS[self.mode].into(),
+                        self.mode != mode(o),
+                    ),
+                    Volume => ("Volume", format!("{}%", self.volume), false),
+                    Card => (
+                        "Original DS game",
+                        if self.cart {
+                            "Verified"
+                        } else {
+                            "Not selected"
+                        }
+                        .into(),
+                        self.new_card,
+                    ),
+                };
+                Line(name.into(), val, later)
+            })
+            .collect()
+    }
+    fn hint(&self, o: &Options) -> &str {
+        if !self.note.is_empty() {
+            return &self.note;
+        }
+        if let Some(b) = &self.browser {
+            return b.hint();
+        }
+        match ROWS[self.row] {
+            Resume => "Return to the game.",
+            Rules if o.data.is_some() => {
+                "This profile is locked to the campaign selected at launch."
+            }
+            Rules => "Classic preview uses selected DS rules. Each campaign has its own saves.",
+            Portraits => "Switch portraits and icons independently of the campaign.",
+            Exp => "Scale battle EXP for the protagonist, party and reserves.",
+            Money => "Scale battle winnings. Shop prices and treasure stay the same.",
+            Resolution => "Higher values improve 3D detail and increase GPU usage.",
+            Window => "Automatic opens fullscreen on Steam Deck and windowed on desktop.",
+            Volume => "Adjust game audio. The new volume takes effect when you resume.",
+            Card if crate::options::launcher().is_some() => {
+                "Choose your original US .nds in RecompLauncher Setup."
+            }
+            Card => "Select your untrimmed US .nds for Classic preview and DS artwork.",
+        }
+    }
+    fn browse(&mut self) -> Result<()> {
+        if crate::options::launcher().is_some() {
+            self.note = "Add the original US .nds file in RecompLauncher Setup.".into();
+        } else {
+            self.browser = Some(Browser::open(&self.root, false)?.with_extensions(&["nds"]));
+            self.row = 0;
+        }
+        Ok(())
+    }
+    fn pick(&mut self, back: bool) -> Result<()> {
+        let b = self.browser.as_mut().unwrap();
+        let pick = if back { b.back()? } else { b.select(self.row)? };
+        match pick {
+            Pick::Stay(n) => {
+                self.row = n;
+                return Ok(());
+            }
+            Pick::Open(path) => {
+                let path = std::path::absolute(path)?;
+                Cartridge::open(&path)?;
+                crate::setup::atomic(
+                    &self.root,
+                    "ds.path",
+                    path.to_str().ok_or("Invalid DS path")?,
+                )?;
+                self.cart = true;
+                self.new_card = true;
+                self.note = "DS file verified. Choose a campaign or artwork, then restart.".into();
+            }
+            Pick::Exit => (),
+        }
+        self.row = ROWS.iter().position(|r| *r == Card).unwrap();
+        self.browser = None;
+        Ok(())
+    }
+    // True returns to the guest. Arrows never activate an action row.
+    fn edit(
+        &mut self,
+        by: i32,
+        o: &Options,
+        art: &mut Artwork,
+        gpu: &mut zakuro_gpu::Gpu,
+        audio: Option<&AudioStreamOwner>,
+    ) -> Result<bool> {
+        if self.browser.is_some() {
+            if by == 0 {
+                self.pick(false)?;
+            }
+            return Ok(false);
+        }
+        let item = ROWS[self.row];
+        if matches!(item, Card | Resume) && by != 0 {
+            return Ok(false);
+        }
+        if item == Rules && o.data.is_some() {
+            return Ok(false);
+        }
+        if item == Card || (!self.cart && matches!(item, Rules | Portraits)) {
+            self.browse()?;
+            return Ok(false);
+        }
+        let by = if by == 0 { 1 } else { by };
+        match item {
+            Resume => return Ok(true),
+            Rules => {
+                let ds = self.game == Campaign::Redux;
+                settings::set(
+                    &self.root,
+                    "campaign",
+                    value(if ds { "classic-preview" } else { "redux" }),
+                )?;
+                self.game = if ds {
+                    Campaign::ClassicPreview
+                } else {
+                    Campaign::Redux
+                };
+            }
+            Portraits => {
+                let ds = self.art == Art::Redux;
+                if ds && !gpu.draws_on_gpu() {
+                    return Err("DS artwork needs Vulkan.".into());
+                }
+                let next = if ds { Art::Ds } else { Art::Redux };
+                settings::set(&self.root, "art", value(if ds { "ds" } else { "redux" }))?;
+                if next != art.current() && art.can_switch() && !self.new_card {
+                    art.switch(gpu, true, false)?;
+                }
+                self.art = next;
+            }
+            Exp | Money | Resolution => {
+                let (field, key, n) = match item {
+                    Exp => (&mut self.exp, "exp", 8),
+                    Money => (&mut self.money, "macca", 8),
+                    _ => (&mut self.scale, "resolution", 4),
+                };
+                let next = step(*field, by, n);
+                settings::set(&self.root, key, value(i64::from(next)))?;
+                *field = next;
+            }
+            Window => {
+                let next = (self.mode as i32 + by).rem_euclid(3) as usize;
+                settings::set(&self.root, "window", value(MODES[next]))?;
+                self.mode = next;
+            }
+            Volume => {
+                let next = (i32::from(self.volume) + 10 * by).clamp(0, 100) as u8;
+                settings::set(&self.root, "volume", value(i64::from(next)))?;
+                if let Some(stream) = audio {
+                    stream.set_gain(f32::from(next) / 100.)?;
+                }
+                self.volume = next;
+            }
+            Card => unreachable!(),
+        }
+        Ok(false)
+    }
+}
+mod draw;
+enum Action {
+    Move(i32),
+    Edit(i32),
+    Point(f32, f32),
+    Back,
+    Close,
+    Quit,
+    Refresh,
+}
+impl Desktop {
+    pub fn pause(
+        &mut self,
+        m: &mut Menu,
+        o: &Options,
+        s: &mut System,
+        art: &mut Artwork,
+    ) -> Result<bool> {
+        if let Some(stream) = &self.audio {
+            stream.pause()?;
+            stream.clear()?;
+        }
+        self.playback.suspend();
+        m.note.clear();
+        if !m.new_card {
+            m.art = art.current();
+        }
+        let result = self.settings_loop(m, o, s, art);
+        self.deadline = None;
+        self.rearm = true;
+        self.block_click = true;
+        self.answer_tap = Default::default();
+        self.map_tap = Default::default();
+        self.lesson_click = Default::default();
+        self.file_click = Default::default();
+        self.row_click = Default::default();
+        self.strip_click = Default::default();
+        self.command_click = Default::default();
+        self.legend_hold = None;
+        result
+    }
+    fn settings_loop(
+        &mut self,
+        m: &mut Menu,
+        o: &Options,
+        s: &mut System,
+        art: &mut Artwork,
+    ) -> Result<bool> {
+        use draw::{H, STEP, W, Y};
+        let mut paint = draw::Paint::new(s.title.as_ref().ok_or("Missing title")?)?;
+        let creator = self.canvas.texture_creator();
+        let mut texture =
+            creator.create_texture_streaming(PixelFormat::RGBA32, W as u32, H as u32)?;
+        texture.set_scale_mode(sdl3::render::ScaleMode::Linear);
+        let mut redraw = true;
+        let mut pad = self.pad.is_some();
+        loop {
+            if redraw {
+                let title = if m.browser.is_some() {
+                    "SELECT DS GAME"
+                } else {
+                    "SYSTEM CONFIG"
+                };
+                let status = format!(
+                    "{}   /   {} art",
+                    label(o.campaign),
+                    art_name(art.current())
+                );
+                let rows = m.rows(o, art);
+                texture.update(
+                    None,
+                    paint.draw(title, &status, &rows, m.row, m.hint(o), pad),
+                    W * 4,
+                )?;
+                let (x, y, k) = viewport(self.canvas.output_size()?);
+                self.canvas.set_draw_color(Color::RGB(0, 0, 0));
+                self.canvas.clear();
+                self.canvas
+                    .copy(&texture, None, FRect::new(x, y, k * 400., k * 240.))?;
+                self.canvas.present();
+                redraw = false;
+            }
+            let Some(ev) = self.events.poll_event() else {
+                std::thread::sleep(std::time::Duration::from_millis(12));
+                continue;
+            };
+            use Action::*;
+            let command = match ev {
+                Event::Quit { .. } => Quit,
+                Event::Window { .. } => Refresh,
+                Event::GamepadAdded { .. } | Event::GamepadRemoved { .. } => {
+                    self.connect();
+                    pad = self.pad.is_some();
+                    Refresh
+                }
+                Event::KeyDown {
+                    keycode: Some(k),
+                    repeat,
+                    ..
+                } => {
+                    pad = false;
+                    match k {
+                        Keycode::Up => Move(-1),
+                        Keycode::Down => Move(1),
+                        Keycode::Left => Edit(-1),
+                        Keycode::Right => Edit(1),
+                        _ if repeat => continue,
+                        Keycode::Return => Edit(0),
+                        Keycode::Escape => Back,
+                        Keycode::F6 => Close,
+                        Keycode::F10 => Quit,
+                        _ => continue,
+                    }
+                }
+                Event::GamepadButtonDown { button, .. } => {
+                    pad = true;
+                    match button {
+                        Button::DPadUp => Move(-1),
+                        Button::DPadDown => Move(1),
+                        Button::DPadLeft => Edit(-1),
+                        Button::DPadRight => Edit(1),
+                        Button::South => Edit(0),
+                        Button::East => Back,
+                        Button::Start => Close,
+                        _ => continue,
+                    }
+                }
+                Event::MouseButtonDown {
+                    mouse_btn: sdl3::mouse::MouseButton::Left,
+                    x,
+                    y,
+                    ..
+                } => {
+                    pad = false;
+                    Point(x, y)
+                }
+                Event::MouseButtonDown {
+                    mouse_btn: sdl3::mouse::MouseButton::Right,
+                    ..
+                } => Back,
+                Event::MouseWheel { integer_y, .. } if integer_y != 0 => Move(-integer_y.signum()),
+                _ => continue,
+            };
+            redraw = true;
+            if matches!(command, Refresh) {
+                continue;
+            }
+            m.note.clear();
+            let action = match command {
+                Point(x, y) => {
+                    let (left, top, k) = viewport(self.canvas.window().size());
+                    let (x, y) = ((x - left) * 3. / k, (y - top) * 3. / k);
+                    let n = m.rows(o, art).len();
+                    if !(61.0..1139.).contains(&x)
+                        || !(Y as f32..(Y + n * STEP) as f32).contains(&y)
+                    {
+                        continue;
+                    }
+                    m.row = (y as usize - Y) / STEP;
+                    if m.browser.is_some() || matches!(ROWS[m.row], Resume | Card) {
+                        Edit(0)
+                    } else if x >= 805. {
+                        Edit(if x < 962. { -1 } else { 1 })
+                    } else {
+                        continue;
+                    }
+                }
+                other => other,
+            };
+            let changed = match action {
+                Quit => return Ok(false),
+                Close => {
+                    m.browser = None;
+                    m.row = 0;
+                    return Ok(true);
+                }
+                Back if m.browser.is_some() => m.pick(true).map(|_| false),
+                Back => return Ok(true),
+                Move(by) => {
+                    m.row = (m.row as i32 + by).rem_euclid(m.rows(o, art).len() as i32) as usize;
+                    continue;
+                }
+                Edit(by) => m.edit(by, o, art, &mut s.gpu, self.audio.as_ref()),
+                _ => continue,
+            };
+            match changed {
+                Ok(true) => return Ok(true),
+                Ok(false) => (),
+                Err(e) => m.note = e.to_string(),
+            }
+        }
+    }
+}

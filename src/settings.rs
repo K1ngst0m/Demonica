@@ -20,7 +20,7 @@ pub fn apply(o: &mut Options, args: &[OsString]) -> Result<()> {
     }
     let prefs = read(&o.preferences_dir()?)?;
     configure(o, args, &prefs)?;
-    if o.ds.is_none() && args.is_empty() {
+    if o.ds.is_none() && crate::options::launcher().is_none() {
         o.ds = fs::read_to_string(o.preferences_dir()?.join("ds.path"))
             .ok()
             .map(std::path::PathBuf::from)
@@ -163,4 +163,34 @@ mod tests {
         assert_eq!(o.boost.exp, 1);
         Ok(())
     }
+}
+
+/// Change just the chosen field. Keep launcher edits, comments and unrelated
+/// settings, including when the current run has explicit command-line options.
+pub fn set(root: &Path, key: &str, value: toml_edit::Item) -> Result<()> {
+    let mut prefs = read(root)?;
+    let mut value = value;
+    if let Some(old) = prefs.get(key).and_then(|v| v.as_value()) {
+        if let Some(new) = value.as_value_mut() {
+            *new.decor_mut() = old.decor().clone();
+        }
+    }
+    prefs[key] = value;
+    crate::setup::atomic(root, "settings.toml", &prefs.to_string())
+}
+
+#[test]
+fn editing_a_single_setting_preserves_other_values() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    fs::write(
+        d.path().join("settings.toml"),
+        "exp = 4 # keep\nmacca = 3\n[custom]\nx = 9\n",
+    )?;
+    set(d.path(), "exp", toml_edit::value(7))?;
+    let prefs = read(d.path())?;
+    assert_eq!(prefs["exp"].as_integer(), Some(7));
+    assert!(prefs.to_string().contains("# keep"));
+    assert_eq!(prefs["custom"]["x"].as_integer(), Some(9));
+    assert_eq!(prefs["macca"].as_integer(), Some(3));
+    Ok(())
 }

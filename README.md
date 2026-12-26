@@ -25,9 +25,9 @@ Bring your own decrypted US copy of *Strange Journey Redux* (`.3ds`, `.cci` or `
 
 Select your game when prompted. Use the arrow keys to move, **Enter** to confirm and **Esc** to go back. Press **M** or **RT** to expand the map. Hold **Tab** or **LT** to see the touch screen.
 
-**Battle rewards** default to 1×. In RecompLauncher, choose separate EXP and Macca multipliers up to 8× under **Battle rewards**. For standalone play, try `demonica --game "game.3ds" --exp 4 --macca 8`. Switching back to 1× keeps rewards already earned.
+Open settings with **F6** or **LT + Start** to adjust volume, display and battle rewards (1× to 8×). Yellow values take effect on restart.
 
-In **RecompLauncher**, add your untrimmed US `.nds` in Setup to [try Classic or use DS artwork](CLASSIC.md). Choose each separately under **Game**. Switching campaigns keeps separate saves.
+To [try Classic or switch artwork](CLASSIC.md), choose your untrimmed US `.nds` under **Original DS game** or in **RecompLauncher Setup**. Each campaign keeps its own saves.
 
 ## Build on Linux
 

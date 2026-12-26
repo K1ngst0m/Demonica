@@ -168,6 +168,12 @@ pub struct Artwork {
 }
 
 impl Artwork {
+    pub fn current(&self) -> Art {
+        self.art
+    }
+    pub fn can_switch(&self) -> bool {
+        self.portraits.is_some()
+    }
     pub fn open(o: &Options, game: &crate::setup::Game, data: &Path) -> Result<Self> {
         let user_pack = || {
             o.textures
