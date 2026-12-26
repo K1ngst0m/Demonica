@@ -525,6 +525,67 @@ fn accessing_saves(system: &System) -> bool {
     system.services.fs.files.values().any(|f|matches!(&f.backing,FileBacking::Host(path) if path.extension().is_some_and(|s|s=="sav")))
 }
 mod draw;
+mod first_run;
+pub(crate) use first_run::pick_game;
+fn navigation(ev: Event, mut reconnect: impl FnMut()) -> Option<Action> {
+    use Action::*;
+    Some(match ev {
+        Event::Quit { .. } => Quit,
+        Event::Window { .. } => Refresh,
+        Event::GamepadAdded { .. } | Event::GamepadRemoved { .. } => {
+            reconnect();
+            Refresh
+        }
+        Event::KeyDown {
+            keycode: Some(k),
+            repeat,
+            ..
+        } => match k {
+            Keycode::Up => Move(-1),
+            Keycode::Down => Move(1),
+            Keycode::Left => Edit(-1),
+            Keycode::Right => Edit(1),
+            _ if repeat => return None,
+            Keycode::Return => Edit(0),
+            Keycode::Escape => Back,
+            Keycode::F6 => Close,
+            Keycode::F10 => Quit,
+            _ => return None,
+        },
+        Event::GamepadButtonDown { button, .. } => match button {
+            Button::DPadUp => Move(-1),
+            Button::DPadDown => Move(1),
+            Button::DPadLeft => Edit(-1),
+            Button::DPadRight => Edit(1),
+            Button::South => Edit(0),
+            Button::East => Back,
+            Button::Start => Close,
+            _ => return None,
+        },
+        Event::MouseButtonDown {
+            mouse_btn: sdl3::mouse::MouseButton::Left,
+            x,
+            y,
+            ..
+        } => Point(x, y),
+        Event::MouseButtonDown {
+            mouse_btn: sdl3::mouse::MouseButton::Right,
+            ..
+        } => Back,
+        Event::MouseWheel { integer_y, .. } if integer_y != 0 => Move(-integer_y.signum()),
+        _ => return None,
+    })
+}
+
+fn point_row(size: (u32, u32), x: f32, y: f32, n: usize) -> Option<(usize, f32)> {
+    let (left, top, k) = viewport(size);
+    let (x, y) = ((x - left) * 3. / k, (y - top) * 3. / k);
+    let top = draw::first_row(n);
+    if !(61.0..1139.).contains(&x) || !(top as f32..(top + n * draw::STEP) as f32).contains(&y) {
+        return None;
+    }
+    Some(((y as usize - top) / draw::STEP, x))
+}
 enum Action {
     Move(i32),
     Edit(i32),
@@ -572,8 +633,8 @@ impl Desktop {
         s: &mut System,
         art: &mut Artwork,
     ) -> Result<bool> {
-        use draw::{H, STEP, W};
-        let mut paint = draw::Paint::new(s.title.as_ref().ok_or("Missing title")?)?;
+        use draw::{H, W};
+        let mut paint = draw::Paint::new(s.title.as_ref())?;
         let creator = self.canvas.texture_creator();
         let mut texture =
             creator.create_texture_streaming(PixelFormat::RGBA32, W as u32, H as u32)?;
@@ -661,51 +722,8 @@ impl Desktop {
                     }
                 }
             }
-            let command = match ev {
-                Event::Quit { .. } => Quit,
-                Event::Window { .. } => Refresh,
-                Event::GamepadAdded { .. } | Event::GamepadRemoved { .. } => {
-                    self.connect();
-                    Refresh
-                }
-                Event::KeyDown {
-                    keycode: Some(k),
-                    repeat,
-                    ..
-                } => match k {
-                    Keycode::Up => Move(-1),
-                    Keycode::Down => Move(1),
-                    Keycode::Left => Edit(-1),
-                    Keycode::Right => Edit(1),
-                    _ if repeat => continue,
-                    Keycode::Return => Edit(0),
-                    Keycode::Escape => Back,
-                    Keycode::F6 => Close,
-                    Keycode::F10 => Quit,
-                    _ => continue,
-                },
-                Event::GamepadButtonDown { button, .. } => match button {
-                    Button::DPadUp => Move(-1),
-                    Button::DPadDown => Move(1),
-                    Button::DPadLeft => Edit(-1),
-                    Button::DPadRight => Edit(1),
-                    Button::South => Edit(0),
-                    Button::East => Back,
-                    Button::Start => Close,
-                    _ => continue,
-                },
-                Event::MouseButtonDown {
-                    mouse_btn: sdl3::mouse::MouseButton::Left,
-                    x,
-                    y,
-                    ..
-                } => Point(x, y),
-                Event::MouseButtonDown {
-                    mouse_btn: sdl3::mouse::MouseButton::Right,
-                    ..
-                } => Back,
-                Event::MouseWheel { integer_y, .. } if integer_y != 0 => Move(-integer_y.signum()),
-                _ => continue,
+            let Some(command) = navigation(ev, || self.connect()) else {
+                continue;
             };
             redraw = true;
             if matches!(command, Refresh) {
@@ -714,16 +732,11 @@ impl Desktop {
             m.note.clear();
             let action = match command {
                 Point(x, y) => {
-                    let (left, top, k) = viewport(self.canvas.window().size());
-                    let (x, y) = ((x - left) * 3. / k, (y - top) * 3. / k);
                     let n = (m.rows(o, art, self.pad.as_ref()).len() - offset).min(VISIBLE);
-                    let top = draw::first_row(n);
-                    if !(61.0..1139.).contains(&x)
-                        || !(top as f32..(top + n * STEP) as f32).contains(&y)
-                    {
+                    let Some((index, x)) = point_row(self.canvas.window().size(), x, y, n) else {
                         continue;
-                    }
-                    let row = offset + (y as usize - top) / STEP;
+                    };
+                    let row = offset + index;
                     if row != m.row {
                         if let Some(c) = &mut m.controls {
                             c.mode = controls::Mode::Browse;

@@ -122,7 +122,7 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
     let mut art = ds::art::Artwork::open(o, game, data)?;
     presenter::run_with_software(|renderer, startup| {
         let mut desktop = (!o.headless)
-            .then(|| Desktop::open(o, renderer, restarting))
+            .then(|| Desktop::open(o, renderer, restarting || game.picked))
             .transpose()?;
         let mut menu = desktop
             .as_ref()

@@ -55,7 +55,24 @@ fn pick(ds: bool) -> Result<Option<PathBuf>> {
     }
 }
 
+fn choose<T>(
+    o: &Options,
+    ds: bool,
+    verify: impl Fn(&Path) -> Result<T>,
+) -> Result<Option<(PathBuf, T)>> {
+    if mido::pacing::steam_deck() {
+        return crate::desktop::menu::pick_game(o, ds, verify);
+    }
+    let Some(path) = pick(ds)? else {
+        return Ok(None);
+    };
+    let path = std::path::absolute(path)?;
+    let game = verify(&path)?;
+    Ok(Some((path, game)))
+}
+
 pub struct Game {
+    pub picked: bool,
     pub path: PathBuf,
     pub code: Vec<u8>,
     pub ds: Option<Cartridge>,
@@ -67,6 +84,7 @@ pub fn game(o: &Options) -> Result<Option<Game>> {
     }
     let standalone = std::env::args_os().len() == 1;
     let mut remember = None;
+    let mut picked = false;
     let (path, code) = if let Some(path) = &o.game {
         let code = redux::verify(path).inspect_err(|e| {
             if o.prepare {
@@ -87,11 +105,10 @@ pub fn game(o: &Options) -> Result<Option<Game>> {
         {
             game
         } else {
-            let Some(path) = pick(false)? else {
+            let Some((path, code)) = choose(o, false, redux::verify)? else {
                 return Ok(None);
             };
-            let path = std::path::absolute(path)?;
-            let code = redux::verify(&path)?;
+            picked = true;
             remember = Some(dir);
             (path, code)
         }
@@ -103,11 +120,10 @@ pub fn game(o: &Options) -> Result<Option<Game>> {
         if saved.is_none()
             && (o.campaign != crate::campaign::Campaign::Redux || o.art == crate::ds::art::Art::Ds)
         {
-            let Some(path) = pick(true)? else {
+            let Some((path, ds)) = choose(o, true, |p| Cartridge::open(p))? else {
                 return Ok(None);
             };
-            let path = std::path::absolute(path)?;
-            let ds = Cartridge::open(&path)?;
+            picked = true;
             atomic(
                 &o.preferences_dir()?,
                 "ds.path",
@@ -190,5 +206,10 @@ pub fn game(o: &Options) -> Result<Option<Game>> {
             path.to_str().ok_or("Invalid file name")?,
         )?;
     }
-    Ok(Some(Game { path, code, ds }))
+    Ok(Some(Game {
+        path,
+        code,
+        ds,
+        picked,
+    }))
 }

@@ -89,16 +89,21 @@ pub(super) struct Paint {
     window: Option<Vec<u8>>,
 }
 impl Paint {
-    pub fn new(game: &Title) -> Result<Self> {
+    pub fn new(game: Option<&Title>) -> Result<Self> {
         let mut p = Self {
             fonts: Fonts::new()?,
             base: vec![],
             parent: vec![],
             pixels: vec![0; W * H * 4],
-            window: sheet(game, "Tex/stex/M_window/m_window001.cmp", true),
+            window: game.and_then(|game| sheet(game, "Tex/stex/M_window/m_window001.cmp", true)),
         };
         p.rect(0, 0, W, H, 0x0b1f3b);
-        if let Some(bg) = sheet(game, "Tex/stex/System/Bg/ig_dlc_bg01.stex", false) {
+        if game.is_none() {
+            p.parent.clone_from(&p.pixels);
+        }
+        if let Some(bg) =
+            game.and_then(|game| sheet(game, "Tex/stex/System/Bg/ig_dlc_bg01.stex", false))
+        {
             p.blit(&bg, 0, 0, 400, 240, 0, 0);
         }
         p.rect(0, 0, W, 59, 0x122e50);
@@ -249,7 +254,14 @@ impl Paint {
                     continue;
                 }
             };
-            self.text(111, y + 29, 685, k, 33., color);
+            self.text(
+                111,
+                y + 29,
+                if v.is_empty() { 990 } else { 685 },
+                k,
+                33.,
+                color,
+            );
             if slider {
                 self.pointer(823, y + 10, false, if active { CYAN } else { 0x548ac1 });
                 self.pointer(1086, y + 10, true, if active { CYAN } else { 0x548ac1 });

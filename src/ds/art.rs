@@ -354,6 +354,7 @@ mod tests {
     fn software_fallback_is_local_to_interactive_artwork() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let game = crate::setup::Game {
+            picked: false,
             path: std::env::var_os("DEMONICA_TEST_REDUX")
                 .ok_or("Missing Redux image")?
                 .into(),
