@@ -116,6 +116,25 @@ fn skill_parameters(ds: &[u8], game: &mut [u8]) -> Result<()> {
         }
         dst[40..43].copy_from_slice(&src[40..43]);
     }
+    // Five gun skills share the same ailment ID at +43 and use +44
+    // for its base rate. Preserve Redux gun flags at +36. Heat Shot
+    // became Terror Shot, still the Blaster's second skill (fearshot).
+    for (id, ailment) in [(234u16, 3), (235, 5), (237, 7), (238, 2), (239, 8)] {
+        let i = usize::from(id - 1);
+        let src = &ds[old + i * 64..][..64];
+        let dst = &mut game[new + i * 76..][..76];
+        if src[32..34] != id.to_le_bytes()
+            || src[..36] != dst[..36]
+            || src[36] != 8
+            || dst[36] != 9
+            || src[37..44] != dst[37..44]
+            || src[43] != ailment
+            || src[45..] != dst[45..64]
+        {
+            return Err(format!("Mismatched gun skill #{id}").into());
+        }
+        dst[44] = src[44];
+    }
     Ok(())
 }
 
@@ -344,8 +363,22 @@ mod tests {
         skill_parameters(old_skills, &mut skills)?;
         assert_eq!(
             format!("{:x}", Sha256::digest(&skills)),
-            "fbd62913e2c7b4550681254592f1f13b1b62de32a7875c72cf8bb5e318a50994"
+            "bacf4744a94aff2312b632bfb5f8bcdcaa92e754affbb9f6b36f726f5a3042e3"
         );
+        let start = records(&skills, 0, 76, 650 * 76)?;
+        let original = super::super::romfs(&game, SKILLS)?;
+        for id in 234..=239 {
+            let pos = start + (id - 1) * 76;
+            let before = &original[pos..pos + 76];
+            let after = &skills[pos..pos + 76];
+            assert_eq!(&before[..44], &after[..44]);
+            assert_eq!(before[44], 60);
+            assert_eq!(after[44], if id == 236 { 60 } else { 75 });
+            assert_eq!(&before[45..], &after[45..]);
+        }
+        let mut wrong_ailment = original.to_vec();
+        wrong_ailment[start + (239 - 1) * 76 + 43] ^= 1;
+        assert!(skill_parameters(old_skills, &mut wrong_ailment).is_err());
         let mut recipes = super::super::romfs(&game, FUSION)?.to_vec();
         morax_recipe(&ds, &enemies, &mut recipes)?;
         innate_skills(&ds, &mut enemies, &skills)?;
@@ -360,7 +393,7 @@ mod tests {
         affinity::translate(old_enemies, &mut enemies)?;
         assert_eq!(
             format!("{:x}", Sha256::digest(&enemies)),
-            "71d7ae0e9443ea797233ebc2b1059d2be9718ce886a94be6e5204230c36e464d"
+            "67e428cb68e230b09604f985062a01f5d515804600b0917e641220afdb0d757a"
         );
         let mut changed = skills.clone();
         let i = records(&changed, 1, 44, 150 * 44)? + (396 - 351) * 44 + 32;
