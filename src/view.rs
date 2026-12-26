@@ -220,7 +220,7 @@ impl Layout {
             self.results(&g, hud.dialogue)
         } else if g.battle() {
             if hud.stats && g.reserve_rows() != 0 {
-                self.battle_reserves(&g, hud.style)
+                self.reserves(&g, hud.style, true)
             } else {
                 self.battle(&g, hud.dialogue)
             }

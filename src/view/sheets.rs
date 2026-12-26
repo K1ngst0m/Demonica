@@ -297,6 +297,18 @@ impl Grid<'_> {
             })
         }) && (0..4).any(|n| self.count(10 + n * 80..73 + n * 80, 26..90) > 100)
     }
+    fn team_stock(&self) -> bool {
+        // Choosing the second member dims the entire first card. At the
+        // last scroll position even the stock may be empty. Use the stock
+        // counter and both arrows instead of a portrait or the upper HUD.
+        self.occupied(0)
+            && self.rgb(312, 105) == [255; 3]
+            && self.rgb(312, 182) == [255; 3]
+            && (291..316).any(|x| {
+                let [r, g, b] = self.rgb(x, 5);
+                r < 40 && g > 208 && b > 208
+            })
+    }
     pub(super) fn reserve_rows(&self) -> usize {
         // A summoned member also appears as a dimmed duplicate in stock.
         // The two-row stock grid uses 100-pixel cells. Keep the whole grid
@@ -472,6 +484,75 @@ impl Layout {
         self.add(true, [0., 0., 320., 12.], 0., 50., 1.25);
         self.members(g, 0., 65., 400., 60. / 84.);
     }
+    pub(super) fn reserves(&mut self, g: &Grid<'_>, style: Style, battle: bool) {
+        self.page = if battle { "battle" } else { "deck" };
+        self.console_back();
+        let keys = g.strip_keys();
+        self.key_strip = Some(keys);
+        // Team allows an empty destination. Battle shows a command stamp
+        // above each fighter, in place of the single Member / Stock heading.
+        let party = (0..4).filter(|&i| !battle || g.occupied(i));
+        let top = if battle { 0. } else { 12. };
+        let card = |i: usize| [80. * i as f32, top, 80., 96. - top];
+        let count = party.clone().count();
+        if style == Style::Immersive {
+            // The stock grid fits below skill six and to the right of Luck,
+            // Analyze and Source (or the commander's equipment ratings).
+            self.add(false, TOP, 0., 2., 0.875);
+            if !battle {
+                self.badge([0., 0., 64., 12.], 350., 3., 50. / 64.);
+                self.badge([236., 0., 84., 12.], 150., 129.25, 0.875);
+            }
+            let mut y = (240. - count as f32 * (96. - top) * 0.625) / 2.;
+            for i in party {
+                self.add(true, card(i), 350., y, 0.625);
+                y += (96. - top) * 0.625;
+            }
+            self.add(true, [0., 96., 320., 92.], 150., 139.75, 0.625);
+            self.badge([0., 188., 320., 30.], 150., 197.25, 0.625);
+        } else {
+            // Navigation and Visor retain the tall skill list. Move the
+            // entire grid below it and put the party in two columns.
+            self.add(false, TOP, 0., 0., 2. / 3.);
+            if !battle {
+                self.badge([0., 0., 64., 12.], 800. / 3., 0., 5. / 6.);
+                self.badge([236., 0., 84., 12.], 330., 0., 5. / 6.);
+            }
+            for (slot, i) in party.enumerate() {
+                let mut x = 800. / 3. + (slot % 2) as f32 * 200. / 3.;
+                if count % 2 == 1 && slot + 1 == count {
+                    x = 300.;
+                }
+                self.add(
+                    true,
+                    card(i),
+                    x,
+                    (slot / 2) as f32 * 80. + top * 5. / 6.,
+                    5. / 6.,
+                );
+            }
+            self.add(true, [0., 96., 320., 92.], 0., 160., 80. / 122.);
+            self.badge(
+                [0., 188., 320., 30.],
+                0.,
+                240. - 30. * 80. / 122.,
+                80. / 122.,
+            );
+        }
+        for (i, &enabled) in keys.iter().enumerate() {
+            if enabled {
+                let u = i as f32 * 53.;
+                let w = if i == 5 { 55. } else { 53. };
+                let (x, y) = if style == Style::Immersive {
+                    (u * 350. / 320., 216.)
+                } else {
+                    (217. + (i % 3) as f32 * 60., 172. + (i / 3) as f32 * 31.)
+                };
+                self.add(true, [u, 218., w, 22.], x, y, 24. / 22.);
+            }
+        }
+    }
+
     fn deck(&mut self, g: &Grid<'_>, hud: Hud) {
         self.page = "deck";
         self.commands = g.commands();
@@ -678,6 +759,8 @@ impl Layout {
         {
             self.page = "message";
             self.add(false, TOP, 0., 0., 1.);
+        } else if !hud.search && g.seam() && g.team_stock() {
+            self.reserves(g, hud.style, false);
         } else if g.seam()
             && !hud.search
             && g.rgb(19, 18)[0] < 110
@@ -1462,6 +1545,28 @@ mod tests {
     }
 
     #[test]
+    fn dimmed_member_and_empty_stock_keep_the_same_target_grid() {
+        let mut s = lcd();
+        pixel(&mut s, 0, 10, [45, 95, 159]);
+        for y in [105, 182] {
+            pixel(&mut s, 312, y, [255; 3]);
+        }
+        assert!(!Grid(&s).team_stock());
+        pixel(&mut s, 308, 5, [0, 255, 255]);
+        for stats in [true, false] {
+            let mut plan = Layout::new(&s, false, false, Hud::default(), false);
+            plan.parts.clear();
+            let mut hud = Hud::default();
+            hud.stats = stats;
+            plan.sheet(&Grid(&s), hud);
+            assert_eq!(plan.page, "deck");
+            assert_eq!(plan.touch(375., 155.), Some((200, 68)));
+            assert_eq!(plan.touch(241., 185.), Some((145, 168)));
+            assert_eq!(plan.touch(181., 137.), None);
+        }
+    }
+
+    #[test]
     fn battle_stock_leaves_the_target_stats_and_last_skill_clear() {
         let mut s = lcd();
         for x in 160..240 {
@@ -1473,7 +1578,7 @@ mod tests {
         for style in [Style::Immersive, Style::Navigation, Style::Visor] {
             let mut plan = Layout::new(&s, false, false, Hud::default(), false);
             plan.parts.clear();
-            plan.battle_reserves(&Grid(&s), style);
+            plan.reserves(&Grid(&s), style, true);
             if style != Style::Immersive {
                 assert_eq!(plan.touch(92., 145.), None);
                 assert_eq!(plan.touch(244., 135.), None);

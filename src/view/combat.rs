@@ -70,63 +70,6 @@ impl Layout {
         }
         self.painted = Some(layer);
     }
-    pub(super) fn battle_reserves(&mut self, g: &Grid<'_>, style: Style) {
-        self.page = "battle";
-        self.console_back();
-        let keys = g.strip_keys();
-        self.key_strip = Some(keys);
-        let party = (0..4).filter(|&i| g.occupied(i));
-        let count = party.clone().count();
-        if style == Style::Immersive {
-            // The stock grid fits below skill six and to the right of Luck,
-            // Analyze and Source (or the commander's equipment ratings).
-            self.add(false, TOP, 0., 2., 0.875);
-            let mut y = (4 - count) as f32 * 30.;
-            for i in party {
-                self.add(true, [80. * i as f32, 0., 80., 96.], 350., y, 0.625);
-                y += 60.;
-            }
-            self.add(true, [0., 96., 320., 92.], 150., 139.75, 0.625);
-            self.badge([0., 188., 320., 30.], 150., 197.25, 0.625);
-        } else {
-            // Navigation and Visor retain the tall skill list. Move the
-            // entire grid below it and put the party in two columns.
-            self.add(false, TOP, 0., 0., 2. / 3.);
-            for (slot, i) in party.enumerate() {
-                let mut x = 800. / 3. + (slot % 2) as f32 * 200. / 3.;
-                if count % 2 == 1 && slot + 1 == count {
-                    x = 300.;
-                }
-                self.add(
-                    true,
-                    [80. * i as f32, 0., 80., 96.],
-                    x,
-                    (slot / 2) as f32 * 80.,
-                    5. / 6.,
-                );
-            }
-            self.add(true, [0., 96., 320., 92.], 0., 160., 80. / 122.);
-            self.badge(
-                [0., 188., 320., 30.],
-                0.,
-                240. - 30. * 80. / 122.,
-                80. / 122.,
-            );
-        }
-        for (i, &enabled) in keys.iter().enumerate() {
-            if enabled {
-                let u = i as f32 * 53.;
-                let w = if i == 5 { 55. } else { 53. };
-                let (x, y) = if style == Style::Immersive {
-                    (u * 350. / 320., 216.)
-                } else {
-                    (217. + (i % 3) as f32 * 60., 172. + (i / 3) as f32 * 31.)
-                };
-                self.add(true, [u, 218., w, 22.], x, y, 24. / 22.);
-            }
-        }
-    }
-
     pub(super) fn battle(&mut self, g: &Grid<'_>, dialogue: bool) {
         self.add(false, TOP, 0., 0., 1.);
         if g.playback() {
