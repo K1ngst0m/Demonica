@@ -310,7 +310,11 @@ impl Layout {
         } else if hud.rewards.showing || g.tag(167) {
             self.results(&g, hud)
         } else if g.battle() {
-            if hud.stats && g.reserve_rows() != 0 {
+            // An empty position clears the upper stat bars and disables
+            // Profile/Skill. The lower cursor and stock arrows remain live.
+            if (hud.stats && g.reserve_rows() != 0)
+                || (g.stock_track() && g.reserve_grid(true).is_some())
+            {
                 self.reserves(&g, hud.style, true)
             } else {
                 self.battle(&g, hud.dialogue)

@@ -30,6 +30,24 @@ impl ReserveGrid {
 }
 
 impl Grid<'_> {
+    pub(super) fn stock_track(&self) -> bool {
+        self.rgb(312, 105) == [255; 3] && self.rgb(312, 182) == [255; 3]
+    }
+
+    pub(super) fn reserve_party(&self, battle: bool) -> u8 {
+        // In Change, the commander's gold frame stays lit but the card
+        // inside it is dimmed blue. A vacant position is a summon target.
+        // Revival items keep the commander's HP strip black instead.
+        let change =
+            self.stock_track() && self.rgb(2, 93) == [255, 255, 0] && self.rgb(5, 80)[2] > 32;
+        if !battle || change {
+            return 0b1111;
+        }
+        (0..4)
+            .filter(|&i| self.occupied(i))
+            .fold(0, |mask, i| mask | (1 << i))
+    }
+
     pub(super) fn reserve_grid(&self, battle: bool) -> Option<ReserveGrid> {
         // The gold rim marks the caster or first selection. Look for green
         // on the leading edge only. Row one's glow reaches y=145, just
@@ -65,9 +83,7 @@ impl Grid<'_> {
             focus: focus as u8,
             thumb,
             battle,
-            party: (0..4)
-                .filter(|&i| !battle || self.occupied(i))
-                .fold(0, |mask, i| mask | (1 << i)),
+            party: self.reserve_party(battle),
         })
     }
 }

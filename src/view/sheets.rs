@@ -442,8 +442,7 @@ impl Grid<'_> {
         // last scroll position even the stock may be empty. Use the stock
         // counter and both arrows instead of a portrait or the upper HUD.
         self.occupied(0)
-            && self.rgb(312, 105) == [255; 3]
-            && self.rgb(312, 182) == [255; 3]
+            && self.stock_track()
             && (291..316).any(|x| {
                 let [r, g, b] = self.rgb(x, 5);
                 r < 40 && g > 208 && b > 208
@@ -679,9 +678,9 @@ impl Layout {
         self.console_back();
         self.reserve_picker = true;
         self.key_strip = Some(g.strip_keys());
-        // Team allows an empty destination. Battle shows a command stamp
-        // above each fighter, in place of the single Member / Stock heading.
-        let party = (0..4).filter(|&i| !battle || g.occupied(i));
+        // The party rail and mouse targets must use the same slot indices.
+        let mask = g.reserve_party(battle);
+        let party = (0..4).filter(|&i| mask & (1 << i) != 0);
         let top = if battle { 0. } else { 12. };
         let card = |i: usize| [80. * i as f32, top, 80., 96. - top];
         let count = party.clone().count();
@@ -734,8 +733,10 @@ impl Layout {
         let left = 400. - 80. * k;
         let zoom = left / 400.;
         let edge = if pair { 400. } else { left };
-        let note_scale = (edge / 320.).min((240. - 240. * zoom) / 30.);
-        let note_y = (240. + 240. * zoom - 30. * note_scale) / 2.;
+        // Leave room for the grid's lower bevel and both edges of the
+        // description. With four slots its rim would clip the last MP row.
+        let note_scale = (edge / 320.).min((240. - 240. * zoom - 9.) / 30.);
+        let note_y = (243. + 240. * zoom - 30. * note_scale) / 2.;
         self.add(false, TOP, 0., 0., zoom);
         let grid_x = if pair {
             edge - (240. * zoom - rail) * 320. / 92.
@@ -2320,6 +2321,47 @@ mod tests {
             assert!(matches!(plan.touch(171., 183.), Some((48..=50, 158..=160))));
             assert_eq!(plan.key_strip, Some([true, true, false, false, true, true]));
         }
+    }
+
+    #[test]
+    fn change_keeps_empty_positions_clickable_without_an_upper_status_sheet() {
+        let mut s = lcd();
+        for x in 240..320 {
+            pixel(&mut s, x, 17, [40, 74, 140]);
+        }
+        for y in [105, 182] {
+            pixel(&mut s, 312, y, [255; 3]);
+        }
+        for y in [14, 93] {
+            pixel(&mut s, 2, y, [255, 255, 0]);
+        }
+        pixel(&mut s, 2, 2, [32, 74, 160]);
+        for x in 12..70 {
+            for y in 26..50 {
+                pixel(&mut s, x, y, [190; 3]);
+            }
+        }
+        pixel(&mut s, 5, 80, [24, 39, 60]);
+        let mut sheet = None;
+        for (focus, x, y) in [(2, 160, 14), (3, 240, 14), (8, 102, 144)] {
+            let mut cursor = s.clone();
+            for u in x + 8..x + 72 {
+                pixel(&mut cursor, u, y, [151, 253, 29]);
+            }
+            let mut hud = Hud::default();
+            hud.stats = focus == 2;
+            let plan = Layout::new(&cursor, false, false, hud, false);
+            assert!(plan.reserve_picker, "focus {focus}: {}", plan.page);
+            let grid = plan.reserve_grid.unwrap();
+            assert_eq!(grid.focus, focus);
+            let (u, v) = plan.touch(370., 210.).unwrap();
+            assert_eq!(grid.cell(u, v), Some(3));
+            let dest = plan.parts.iter().find(|p| !p.lower).unwrap().dest;
+            assert_eq!(*sheet.get_or_insert(dest), dest);
+        }
+        // A revival item cannot summon a demon into a vacant position.
+        pixel(&mut s, 5, 80, [0; 3]);
+        assert_eq!(Grid(&s).reserve_party(true), 0b0111);
     }
 
     #[test]
