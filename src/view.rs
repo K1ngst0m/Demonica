@@ -8,7 +8,9 @@ mod choices;
 mod combat;
 mod orders;
 mod reserve;
+mod targets;
 pub use reserve::ReserveGrid;
+pub use targets::Targets;
 #[derive(Debug, Copy, Clone)]
 pub struct ChoiceRows {
     pub first: i32,
@@ -45,6 +47,7 @@ pub struct Layout {
     painted: Option<Screen>,
     pub choices: Option<ChoiceRows>,
     pub commands: Option<CommandGrid>,
+    pub targets: Option<Targets>,
     pub file_list: Option<FileList>,
     pub row_list: Option<RowList>,
     pub key_strip: Option<[bool; 6]>,
@@ -123,6 +126,7 @@ impl Layout {
             orders: None,
             choices: None,
             commands: None,
+            targets: None,
             file_list: None,
             row_list: None,
             key_strip: None,
@@ -167,6 +171,8 @@ impl Layout {
                 plan.arrange(g, hud);
                 if plan.reserve_picker {
                     plan.reserve_grid = Grid(bottom).reserve_grid(plan.page == "battle");
+                } else if matches!(plan.page, "battle" | "target") {
+                    plan.battle_input(&Grid(bottom));
                 }
             }
             if hud.tutorial_exit && plan.page == "dossier" {
@@ -584,6 +590,7 @@ mod tests {
             orders: None,
             choices: None,
             commands: None,
+            targets: None,
             file_list: None,
             row_list: None,
             key_strip: None,

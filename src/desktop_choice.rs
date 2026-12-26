@@ -5,7 +5,9 @@ use crate::view::{ChoiceRows, CommandGrid, FileList, ListColumn, RowList, NEXT_O
 use zakuro_core::services::hid::PadState as Pad;
 
 mod reserve;
+mod targets;
 pub use reserve::ReserveClick;
+pub use targets::TargetClick;
 
 // On a dialogue choice the guest can sample every other refresh. Keep a
 // short keyboard or gamepad tap through the next poll only while the
