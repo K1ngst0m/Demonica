@@ -47,10 +47,14 @@ def checksum(path):
 
 
 def manifest(tree, program):
-    data = json.loads((ROOT / "recomplauncher.json").read_text())
+    # The catalog may read only one asset. Every copy must also launch the
+    # other platforms, including the unpacked AppImage and the tar fallback.
+    source = ROOT / "recomplauncher.json"
+    data = json.loads(source.read_bytes())
     for step in ("start", "prepare"):
-        data[step]["program"] = [program]
-    (tree / "recomplauncher.json").write_text(json.dumps(data, indent=2) + "\n")
+        if program not in data[step]["program"]:
+            raise ValueError(f"{step}.program must include {program}")
+    shutil.copyfile(source, tree / source.name)
 
 
 def archive_member(info):
