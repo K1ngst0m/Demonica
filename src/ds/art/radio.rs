@@ -1,4 +1,4 @@
-//! The communicator uses a separate set of portraits. Each Redux sheet
+//! The communicator shows both portraits and mission illustrations. Each Redux sheet
 //! contains the frame, including its transparent corners and padded edges.
 use super::{palette, romfs, texture_id, word, BTreeMap, Cartridge, Path, Result, Title};
 use zakuro_gpu::texture::{sample_texel, TextureFormat};
@@ -57,6 +57,20 @@ pub(super) fn mount(
     dir: &Path,
     files: &mut BTreeMap<u64, String>,
 ) -> Result<()> {
+    let mut add = |id: u16, source: u16, path: String, first: bool| -> Result<()> {
+        let name = format!("radio{id}.png");
+        let raw =
+            sheet(romfs(game, &path)?).ok_or_else(|| format!("Unsupported radio sheet {path}"))?;
+        if first {
+            let g = ds.packed(&format!("Data/Tex/Event/CUT/{source}.cmp"))?;
+            let image = picture(&g, raw).ok_or_else(|| format!("Invalid DS CUT {source}"))?;
+            crate::save(&dir.join(&name), &image)?;
+        }
+        if files.insert(texture_id(raw), name).is_some() {
+            return Err(format!("Ambiguous radio sheet {path}").into());
+        }
+        Ok(())
+    };
     // DS CUT reverses Jimenez and Zelenin's helmet variants relative to
     // BUST. Leave signal interference, wounds and ETC1A4 variants alone.
     for (id, source, folder, count) in [
@@ -70,24 +84,25 @@ pub(super) fn mount(
         (613, 613, "zelenin", 3),
         (683, 603, "zelenin", 10),
         (604, 604, "common", 1),
+        (667, 667, "common", 1),
     ] {
-        let name = format!("radio{id}.png");
         for n in 1..=count {
             if id == 611 && n == 2 {
                 continue;
             }
             let path = format!("Tex/stex/ConnectChar2D/{folder}/cutin_{id}_{n:02}.stex");
-            let raw = sheet(romfs(game, &path)?)
-                .ok_or_else(|| format!("Unsupported radio portrait {path}"))?;
-            if n == 1 {
-                let g = ds.packed(&format!("Data/Tex/Event/CUT/{source}.cmp"))?;
-                let image = picture(&g, raw).ok_or_else(|| format!("Invalid DS CUT {source}"))?;
-                crate::save(&dir.join(&name), &image)?;
-            }
-            if files.insert(texture_id(raw), name.clone()).is_some() {
-                return Err(format!("Ambiguous radio portrait {path}").into());
-            }
+            add(id, source, path, n == 1)?;
         }
+    }
+    // Unnumbered sheets. The two helmets are the squads, distinct from
+    // Captain Jack and Ryan. Items 752, 761 and 771 reuse the 751 texture.
+    for id in [
+        617, 685, 701, 702, 703, 711, 712, 721, 722, 724, 731, 732, 733, 742, 751, 772, 773, 774,
+        775, 783, 801, 802, 803, 804, 805, 806, 808, 809,
+    ] {
+        let folder = if id < 700 { "common" } else { "item" };
+        let path = format!("Tex/stex/ConnectChar2D/{folder}/cutin_{id}.stex");
+        add(id, id, path, true)?;
     }
     Ok(())
 }
@@ -132,7 +147,29 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let mut files = BTreeMap::new();
         mount(&ds, &game, dir.path(), &mut files)?;
-        assert_eq!(files.len(), 53);
+        assert_eq!(files.len(), 82);
+        for id in [617, 685, 722, 733, 772, 775, 809] {
+            let folder = if id < 700 { "common" } else { "item" };
+            let path = format!("Tex/stex/ConnectChar2D/{folder}/cutin_{id}.stex");
+            let key = texture_id(sheet(romfs(&game, &path)?).unwrap());
+            assert_eq!(files[&key], format!("radio{id}.png"));
+        }
+        let alias = ds.packed("Data/Tex/Event/CUT/751.cmp")?;
+        for id in [752, 761, 771] {
+            let path = format!("Tex/stex/ConnectChar2D/item/cutin_{id}.stex");
+            let key = texture_id(sheet(romfs(&game, &path)?).unwrap());
+            assert_eq!(files[&key], "radio751.png");
+            assert_eq!(ds.packed(&format!("Data/Tex/Event/CUT/{id}.cmp"))?, alias);
+        }
+        for key in [
+            "common/cutin_667_02",
+            "common/cutin_668",
+            "jackforce/cutin_605_01",
+        ] {
+            let path = format!("Tex/stex/ConnectChar2D/{key}.stex");
+            let raw = sheet(romfs(&game, &path)?).unwrap();
+            assert!(!files.contains_key(&texture_id(raw)));
+        }
         assert_eq!(files[&0x7912_f964_aa51_4ac3], "radio683.png");
         assert_eq!(files[&0x598f_bd92_78c5_b67f], "radio604.png");
         for key in [
