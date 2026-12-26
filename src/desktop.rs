@@ -78,6 +78,7 @@ pub struct Desktop {
     fast: FastForward,
     focus: focus::Focus,
     pub settings: bool,
+    dropped: Option<std::path::PathBuf>,
     rearm: bool,
     center_stick: bool,
     bindings: Bindings,
@@ -160,6 +161,7 @@ impl Desktop {
             fast: FastForward::default(),
             focus: focus::Focus::default(),
             settings: false,
+            dropped: None,
             rearm: restarting,
             center_stick: restarting,
             bindings: if o.console || o.replay.is_some() {
@@ -240,6 +242,18 @@ impl Desktop {
         let mut buttons = Vec::new();
         let page = self.last.as_ref().map_or("", |p| p.page);
         for event in self.events.poll_iter() {
+            // The file manager can still own keyboard focus during a drop.
+            if let Event::DropFile {
+                window_id,
+                filename,
+                ..
+            } = event
+            {
+                if live && window_id == self.canvas.window().id() {
+                    self.dropped.get_or_insert_with(|| filename.into());
+                }
+                continue;
+            }
             if !self.focus.accepts(self.canvas.window(), &event) {
                 continue;
             }
@@ -330,7 +344,8 @@ impl Desktop {
                 .map_or(0., |p| p.axis(key) as f32 / 32768.)
         };
         let lt = axis(Axis::TriggerLeft) > 0.5;
-        self.settings |= !self.rearm && lt && buttons.contains(&Button::Start);
+        self.settings |=
+            self.dropped.is_some() || (!self.rearm && lt && buttons.contains(&Button::Start));
         if self.fast.update(
             live && !self.settings
                 && !self.rearm

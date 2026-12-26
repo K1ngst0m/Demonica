@@ -64,7 +64,8 @@ impl Language {
 pub(super) const LOCAL: &[(&str, &str, &str)] = &[
     ("Install translation and file mods, change load order or remove packages.", "翻訳やファイル MOD を追加、並べ替え、削除します。", "安装翻译和文件模组、调整加载顺序或卸载。"),
     ("Launch normally to manage file mods.", "通常起動時に MOD を管理できます。", "请在正常启动时管理模组。"),
-    ("Use a ZIP containing mod.toml. Install textures in Texture packs.", "mod.toml を含む ZIP を選んでください。テクスチャは別メニューです。", "请选择包含 mod.toml 的 ZIP。贴图请从贴图包菜单安装。"),
+    ("Apply or discard pending mod edits before importing textures.", "テクスチャの読み込み前に MOD の変更を適用または破棄してください。", "请先应用或放弃待处理的模组修改，再导入贴图。"),
+    ("Choose a mod ZIP, texture ZIP or texture folder.", "MOD の ZIP、テクスチャの ZIP またはフォルダーを選んでください。", "请选择模组 ZIP、贴图 ZIP 或贴图文件夹。"),
     ("Enable one game language at a time.", "有効にできるゲーム言語は 1 つです。", "一次只能启用一种游戏语言。"),
     ("Restart or quit", "再起動・終了", "重启或退出"),
     ("Restart to apply settings or quit the game. Save your progress first.", "設定を適用して再起動するか、ゲームを終了します。先にセーブしてください。", "重启以应用设置，或退出游戏。请先保存进度。"),

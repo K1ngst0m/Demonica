@@ -18,6 +18,7 @@ pub(super) struct Manager {
 pub(super) enum Step {
     Stay,
     Back,
+    Textures(PathBuf),
     Restart,
 }
 impl Manager {
@@ -99,7 +100,22 @@ impl Manager {
         self.picker = Some(rx);
         Ok(())
     }
-    pub fn poll(&mut self, root: &Path, row: &mut usize) -> Option<Result<()>> {
+    pub fn accepts_drop(&self) -> bool {
+        !self.confirm
+            && self.picker.is_none()
+            && (self.list.in_list()
+                || matches!(self.list.title(), i18n::MOD_MANAGE | i18n::MOD_BROWSE))
+    }
+    pub fn import(&mut self, root: &Path, path: PathBuf) -> Result<()> {
+        self.list.import_file(root, path).map(drop)
+    }
+    fn textures(&self, path: PathBuf) -> Result<Step> {
+        if self.list.changed() {
+            return Err("Apply or discard pending mod edits before importing textures.".into());
+        }
+        Ok(Step::Textures(path))
+    }
+    pub fn poll(&mut self, root: &Path, row: &mut usize) -> Option<Result<Step>> {
         if let Some(rx) = &self.picker {
             let result = match rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => return None,
@@ -110,9 +126,9 @@ impl Manager {
             return Some(match result {
                 Ok(Some(path)) => {
                     *row = 0;
-                    self.list.import_file(root, path).map(drop)
+                    self.import(root, path).map(|()| Step::Stay)
                 }
-                Ok(None) => Ok(()),
+                Ok(None) => Ok(Step::Stay),
                 Err(e) => Err(e.into()),
             });
         }
@@ -121,9 +137,10 @@ impl Manager {
         Some(result.and_then(|action| match action {
             PackageAction::Focus(i) => {
                 *row = i;
-                Ok(())
+                Ok(Step::Stay)
             }
-            _ => Err("Use a ZIP containing mod.toml. Install textures in Texture packs.".into()),
+            PackageAction::Other(path) => self.textures(path),
+            _ => Err("Unsupported add-on".into()),
         }))
     }
     pub fn command(
@@ -159,9 +176,7 @@ impl Manager {
                 self.reset();
                 return Ok(Step::Back);
             }
-            PackageAction::Other(path) => {
-                return Err(format!("Not an API 1 mod ZIP: {}", path.display()).into())
-            }
+            PackageAction::Other(path) => return self.textures(path),
             PackageAction::Extra(()) => return Err("Unsupported add-on".into()),
         }
         Ok(Step::Stay)
@@ -170,5 +185,62 @@ impl Manager {
         self.list.reset();
         self.picker = None;
         self.confirm = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs::File,
+        io::Write,
+        time::{Duration, Instant},
+    };
+
+    fn inspect(manager: &mut Manager, root: &Path, path: &Path) -> Result<Step> {
+        manager.import(root, path.into())?;
+        assert!(!manager.accepts_drop());
+        let start = Instant::now();
+        loop {
+            if let Some(step) = manager.poll(root, &mut 0) {
+                if manager.title() != i18n::READING {
+                    return step;
+                }
+            }
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn texture_handoff_preserves_pending_mod_edits_and_confirmation() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let options = crate::Options {
+            data: Some(root.into()),
+            ..Default::default()
+        };
+        let active = Active::load(Options::new(&options, root, root, None)?, false)?;
+        let mut manager = Manager::new(&active);
+        let path = root.join("example.ZIP");
+        let mut zip = zip::ZipWriter::new(File::create(&path)?);
+        zip.start_file("mod.toml", zip::write::SimpleFileOptions::default())?;
+        zip.write_all(include_bytes!("../../../examples/load-prompt/mod.toml"))?;
+        zip.finish()?;
+        assert!(matches!(inspect(&mut manager, root, &path)?, Step::Stay));
+        assert_eq!(manager.title(), i18n::MOD_REVIEW);
+        assert!(!manager.accepts_drop());
+        manager.command(&mut 1, root, false, true)?;
+        assert!(manager.accepts_drop());
+        assert!(inspect(&mut manager, root, root).is_err());
+        assert!(manager.list.changed());
+        manager.command(&mut 0, root, true, false)?;
+        manager.command(&mut 0, root, false, true)?;
+        assert!(!manager.accepts_drop());
+        assert_eq!(manager.title(), i18n::APPLY_AND_RESTART);
+        manager.reset();
+        assert!(matches!(inspect(&mut manager, root, root)?, Step::Textures(p) if p == root));
+        assert!(!root.join("mods/installed.toml").exists());
+        Ok(())
     }
 }

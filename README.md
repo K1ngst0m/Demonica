@@ -38,9 +38,12 @@ Use **Control bindings** to remap gameplay keys and buttons. Select an action an
 
 Use **Save backups** to preview or restore all slots, including the field save. Redux and Classic keep separate histories. Restoring backs up the current files and restarts the game.
 
-Install ZIPs for file mods and translations under **Mod packages** or during RecompLauncher setup. Try `examples/load-prompt.zip` in the extracted game folder or zip [this mod.toml](examples/load-prompt/mod.toml) yourself. Save before choosing **Apply and restart**. Run with `--safe-mode` to skip installed mods and texture packs without removing them.
+Drop one ZIP or texture folder onto the game window to review it. You can also browse with a controller or install through RecompLauncher.
 
-In **Texture packs**, choose a Citra or Azahar ZIP or folder. Both campaigns share the library. You can update a pack, turn categories on or off, or remove the installed copy. Press **F7** to compare with the pack off.
+- **Mod packages** manages file mods and translations. Try `examples/load-prompt.zip` or zip [this mod.toml](examples/load-prompt/mod.toml). Save before choosing **Apply and restart**.
+- **Texture packs** manages Citra and Azahar packs across both campaigns. Toggle categories, update or remove packs here. Press **F7** to compare.
+
+Launch with `--safe-mode` to skip installed mods and textures without removing them.
 
 To [try Classic or switch artwork](CLASSIC.md), choose your untrimmed US `.nds` under **Original DS game** or in **RecompLauncher Setup**. If the DS file moves, select it again at startup or switch to Redux. Your Classic saves stay separate.
 

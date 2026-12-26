@@ -176,7 +176,11 @@ impl Manager {
         })
     }
 
-    fn read(&mut self, root: PathBuf, source: PathBuf) -> Result<()> {
+    pub fn accepts_drop(&self) -> bool {
+        matches!(self.page, Page::Library | Page::Browse(_))
+    }
+
+    pub fn read(&mut self, root: PathBuf, source: PathBuf) -> Result<()> {
         let (tx, rx) = mpsc::channel();
         let count = Arc::new(AtomicUsize::new(0));
         let progress = Arc::downgrade(&count);
@@ -243,7 +247,7 @@ impl Manager {
         root: &Path,
         art: &mut Artwork,
         gpu: &mut Gpu,
-    ) -> Result<()> {
+    ) -> Result<Option<PathBuf>> {
         let mut next = self.library.clone();
         let mut staged = None;
         match &mut self.page {
@@ -254,25 +258,25 @@ impl Manager {
                     Page::Edit(*row - 1)
                 };
                 *row = 0;
-                return Ok(());
+                return Ok(None);
             }
             Page::Browse(b) => {
                 match b.select(*row)? {
                     Pick::Stay(n) => {
                         *row = n;
-                        return Ok(());
+                        return Ok(None);
                     }
                     Pick::Exit => self.page = Page::Library,
-                    Pick::Open(path) => self.read(root.to_owned(), path)?,
+                    Pick::Open(path) => return Ok(Some(path)),
                 }
                 *row = 0;
-                return Ok(());
+                return Ok(None);
             }
             Page::Reading(..) | Page::Confirm(_) | Page::Remove(_) if *row == 0 => {
                 self.back(row)?;
-                return Ok(());
+                return Ok(None);
             }
-            Page::Reading(..) => return Ok(()),
+            Page::Reading(..) => return Ok(None),
             Page::Confirm(_) => {
                 let Page::Confirm(s) = std::mem::replace(&mut self.page, Page::Library) else {
                     unreachable!()
@@ -302,7 +306,7 @@ impl Manager {
                 } else {
                     self.page = Page::Remove(*i);
                     *row = 0;
-                    return Ok(());
+                    return Ok(None);
                 }
             }
         }
@@ -319,6 +323,6 @@ impl Manager {
             return Err(err);
         }
         self.library = next;
-        Ok(())
+        Ok(None)
     }
 }

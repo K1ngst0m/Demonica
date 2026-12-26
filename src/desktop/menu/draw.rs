@@ -98,14 +98,14 @@ impl Paint {
             window: game.and_then(|game| sheet(game, "Tex/stex/M_window/m_window001.cmp", true)),
         };
         p.rect(0, 0, W, H, 0x0b1f3b);
-        if game.is_none() {
-            p.parent.clone_from(&p.pixels);
-        }
         if let Some(bg) =
             game.and_then(|game| sheet(game, "Tex/stex/System/Bg/ig_dlc_bg01.stex", false))
         {
             p.blit(&bg, 0, 0, 400, 240, 0, 0);
         }
+        // A file drop or a load failure can open a dialog before System
+        // Config has ever drawn. Use the same centered rows as hit testing.
+        p.parent.clone_from(&p.pixels);
         p.rect(0, 0, W, 59, 0x122e50);
         p.rect(0, 59, W, 4, 0x398ff0);
         p.rect(0, 63, W, 1, BLUE);
@@ -301,7 +301,7 @@ impl Paint {
                     *c /= 4;
                 }
             }
-        } else if dy > 0 && !self.parent.is_empty() {
+        } else if dy > 0 {
             let end = note + 116;
             self.rect(0, end - 3, W, 3, 0x398ff0);
             let stride = 4 * W;

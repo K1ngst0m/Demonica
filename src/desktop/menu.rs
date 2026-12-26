@@ -348,13 +348,66 @@ impl Menu {
         self.browser = None;
         Ok(resume)
     }
-    fn mod_action(&mut self, back: bool, accept: bool) -> Result<bool> {
-        match self
+    // Only replace a browser or idle list. Never steal a confirmation,
+    // an in-flight import, a binding capture or a save restore.
+    fn import_package(&mut self, o: &Options, system: &System, path: PathBuf) -> Result<()> {
+        if self.ending
+            || self.history.is_some()
+            || self.controls.is_some()
+            || self.browser.is_some()
+            || self.manager.as_ref().is_some_and(|m| !m.accepts_drop())
+            || self.mods.as_ref().is_some_and(|m| !m.accepts_drop())
+        {
+            return Ok(());
+        }
+        if o.safe_mode {
+            return Err("Restart without --safe-mode to use installed mods.".into());
+        }
+        if accessing_saves(system) {
+            return Err(mido::i18n::RESUME_TO_FINISH_FILE_ACCESS.into());
+        }
+        let Some(mods) = self.mods.as_mut().filter(|_| can_restart(o)) else {
+            return Err("Launch normally to manage file mods.".into());
+        };
+        if !(path.is_dir()
+            || (path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("zip"))
+                && path.is_file()))
+        {
+            return Err("Choose a mod ZIP, texture ZIP or texture folder.".into());
+        }
+        mods.import(&self.root, path)?;
+        self.editing_mods = true;
+        self.manager = None;
+        self.note.clear();
+        self.row = 0;
+        Ok(())
+    }
+    fn mod_action(&mut self, o: &Options, back: bool, accept: bool) -> Result<bool> {
+        let step = self
             .mods
             .as_mut()
             .unwrap()
-            .command(&mut self.row, &self.root, back, accept)?
-        {
+            .command(&mut self.row, &self.root, back, accept)?;
+        self.mod_step(o, step)
+    }
+    fn mod_step(&mut self, o: &Options, step: packages::Step) -> Result<bool> {
+        match step {
+            packages::Step::Textures(path) => {
+                if !crate::packs::managed(o) {
+                    return Err(
+                        "Use a normal launch without --textures or a recording to manage packs."
+                            .into(),
+                    );
+                }
+                let mut textures = textures::Manager::open(&self.root)?;
+                textures.read(self.root.clone(), path)?;
+                self.mods.as_mut().unwrap().reset();
+                self.editing_mods = false;
+                self.manager = Some(textures);
+                self.row = 0;
+            }
             packages::Step::Restart => {
                 self.end = Some(End::Restart);
                 return Ok(true);
@@ -382,7 +435,7 @@ impl Menu {
         bindings: &Bindings,
     ) -> Result<bool> {
         if self.editing_mods {
-            return self.mod_action(false, by == 0);
+            return self.mod_action(o, false, by == 0);
         }
         if self.ending {
             if by != 0 {
@@ -413,7 +466,9 @@ impl Menu {
         }
         if let Some(m) = &mut self.manager {
             if by == 0 {
-                m.choose(&mut self.row, &self.root, art, &mut system.gpu)?;
+                if let Some(path) = m.choose(&mut self.row, &self.root, art, &mut system.gpu)? {
+                    self.import_package(o, system, path)?;
+                }
             }
             return Ok(false);
         }
@@ -644,6 +699,11 @@ impl Desktop {
         }
         self.playback.suspend();
         m.note.clear();
+        if let Some(path) = self.dropped.take() {
+            if let Err(e) = m.import_package(o, s, path) {
+                m.note = e.to_string();
+            }
+        }
         if !m.new_card {
             m.art = art.current();
         }
@@ -672,7 +732,11 @@ impl Desktop {
         loop {
             if m.editing_mods {
                 if let Some(result) = m.mods.as_mut().unwrap().poll(&m.root, &mut m.row) {
-                    m.note = result.err().map(|e| e.to_string()).unwrap_or_default();
+                    m.note = result
+                        .and_then(|step| m.mod_step(o, step))
+                        .err()
+                        .map(|e| e.to_string())
+                        .unwrap_or_default();
                     redraw = true;
                 }
             }
@@ -739,6 +803,20 @@ impl Desktop {
                 std::thread::sleep(std::time::Duration::from_millis(12));
                 continue;
             };
+            if let Event::DropFile {
+                window_id,
+                filename,
+                ..
+            } = ev
+            {
+                if window_id == self.canvas.window().id() {
+                    if let Err(e) = m.import_package(o, s, filename.into()) {
+                        m.note = e.to_string();
+                    }
+                    redraw = true;
+                }
+                continue;
+            }
             if !self.focus.accepts(self.canvas.window(), &ev) {
                 continue;
             }
@@ -820,7 +898,7 @@ impl Desktop {
                     m.row = 0;
                     return Ok(true);
                 }
-                Back if m.editing_mods => m.mod_action(true, false),
+                Back if m.editing_mods => m.mod_action(o, true, false),
                 Back if m.ending => {
                     m.cancel_end();
                     Ok(false)
