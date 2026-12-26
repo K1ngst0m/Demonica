@@ -31,6 +31,39 @@ pub struct Layers<'a> {
     composed: Option<presenter::FrameTexture<'a>>,
 }
 
+// The guest always advances one tick per poll. At double speed, keep
+// both ticks of audio and page history, but submit one picture per pair.
+#[derive(Default)]
+struct FastForward {
+    active: bool,
+    stick: bool,
+    blocked: bool,
+    second: bool,
+}
+
+impl FastForward {
+    fn update(&mut self, live: bool, key: bool, up: f32) -> bool {
+        self.stick = up > if self.stick { 0.5 } else { 0.8 };
+        let held = key || self.stick;
+        // Returning from settings, a replay or another window requires a
+        // fresh press. A stick near the threshold must not toggle the rate.
+        self.blocked = held && (!live || self.blocked);
+        let active = held && !self.blocked;
+        let changed = active != self.active;
+        self.active = active;
+        if changed {
+            self.second = false;
+        }
+        changed
+    }
+
+    fn present(&mut self, required: bool) -> bool {
+        let draw = !self.second || required;
+        self.second = self.active && !self.second;
+        draw
+    }
+}
+
 pub struct Desktop {
     pub canvas: WindowCanvas,
     pub shared: Option<Arc<zakuro_gpu::SharedDevice>>,
@@ -40,6 +73,7 @@ pub struct Desktop {
     pad: Option<Gamepad>,
     pads: Option<sdl3::GamepadSubsystem>,
     deadline: Option<Instant>,
+    fast: FastForward,
     pub settings: bool,
     rearm: bool,
     center_stick: bool,
@@ -119,6 +153,7 @@ impl Desktop {
             pad: None,
             pads: sdl.gamepad().ok(),
             deadline: None,
+            fast: FastForward::default(),
             settings: false,
             rearm: restarting,
             center_stick: restarting,
@@ -168,7 +203,7 @@ impl Desktop {
                 .find_map(|id| pads.open(id).ok())
         });
     }
-    pub fn poll(&mut self) -> Result<Option<InputState>> {
+    pub fn poll(&mut self, live: bool) -> Result<Option<InputState>> {
         let mut reconnect = false;
         let mut click = None;
         let mut lost_focus = false;
@@ -260,6 +295,23 @@ impl Desktop {
                 .map_or(0., |p| p.axis(key) as f32 / 32768.)
         };
         let lt = axis(Axis::TriggerLeft) > 0.5;
+        self.settings |= !self.rearm && lt && buttons.contains(&Button::Start);
+        if self.fast.update(
+            live && !self.settings
+                && !self.rearm
+                && !lost_focus
+                && self.canvas.window().has_input_focus(),
+            keys.is_scancode_pressed(self.bindings.keys[bindings::FAST]),
+            -axis(Axis::RightY),
+        ) {
+            // Keep queued audio through a rate change. Clearing it here
+            // would drop the end of the last spoken line on every press.
+            self.deadline = None;
+            self.playback.reset_clock();
+            if let Some(stream) = &self.audio {
+                pacing::set_frequency(stream, if self.fast.active { 2. } else { 1. })?;
+            }
+        }
         if self.rearm {
             self.center_stick = true;
             self.rearm = lt
@@ -268,7 +320,10 @@ impl Desktop {
                     .pad
                     .as_ref()
                     .is_some_and(|p| self.bindings.buttons.iter().any(|&b| p.button(b)))
-                || self.bindings.keys.iter().copied().any(held)
+                || self.bindings.keys[..bindings::FAST]
+                    .iter()
+                    .copied()
+                    .any(held)
                 || [
                     Key::Return,
                     Key::Escape,
@@ -283,7 +338,6 @@ impl Desktop {
             self.peek = false;
             return Ok(Some(InputState::default()));
         }
-        self.settings |= lt && buttons.contains(&Button::Start);
         if self.settings {
             self.map_return = Default::default();
             self.partner_click = Default::default();
@@ -633,7 +687,8 @@ impl Desktop {
     }
     pub fn audio(&mut self, samples: &[[i16; 2]]) -> Result<()> {
         if let Some(stream) = &self.audio {
-            self.playback.push_audio(stream, samples, 1., 0, false)?;
+            let speed = if self.fast.active { 2. } else { 1. };
+            self.playback.push_audio(stream, samples, speed, 0, false)?;
         }
         Ok(())
     }
@@ -646,6 +701,10 @@ impl Desktop {
         mut plan: Layout,
         path: Option<&Path>,
     ) -> Result<()> {
+        // Keep input hit regions paired with the last displayed picture.
+        if !self.fast.present(path.is_some()) {
+            return Ok(());
+        }
         let top_size = (400 * s.gpu.scale(), 240 * s.gpu.scale());
         // Reuse the prior textures without a GPU readback. Only the
         // drawing rectangles survive the swap, with all hits disabled.
@@ -847,4 +906,39 @@ fn upload<'a>(
         .unwrap()
         .update(None, rgba, *w as usize * 4)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FastForward;
+
+    #[test]
+    fn fast_forward_keeps_capture_ticks_and_releases_at_normal_speed() {
+        let mut f = FastForward::default();
+        assert!(f.update(true, true, 0.));
+        assert!(f.present(false));
+        assert!(!f.present(false));
+        assert!(f.present(false));
+        assert!(f.present(true));
+        assert!(f.present(false));
+        assert!(f.update(true, false, 0.));
+        assert!(f.present(false));
+        assert!(f.present(false));
+    }
+
+    #[test]
+    fn held_speed_controls_must_rearm_after_a_break() {
+        let mut f = FastForward::default();
+        assert!(!f.update(true, false, 0.7));
+        assert!(f.update(true, false, 0.85));
+        assert!(!f.update(true, false, 0.65));
+        assert!(f.update(false, false, 0.95));
+        assert!(!f.update(true, true, 0.95));
+        assert!(!f.update(true, true, 0.));
+        assert!(!f.active);
+        assert!(!f.update(true, false, 0.));
+        assert!(f.update(true, true, 0.));
+        assert!(f.update(true, false, 0.6));
+        assert!(!f.active);
+    }
 }

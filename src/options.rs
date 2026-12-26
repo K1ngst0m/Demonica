@@ -27,6 +27,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
                      F6 / LT + Start opens settings
   --volume 0..100    Playback volume (default 100)
   --layout NAME      immersive, navigation or visor
+                     Left Shift / right stick up holds 2x speed
                      M / RT expands the map
                      Tab / LT peeks at touch, F10 quits
   --console          Reference view of both unmodified screens

@@ -220,7 +220,9 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                 println!("live_input={frame}");
             }
             let live = if let Some(d) = desktop.as_mut() {
-                let Some(input) = d.poll()? else { break };
+                let Some(input) = d.poll(replay.is_none() && !o.console)? else {
+                    break;
+                };
                 if std::mem::take(&mut d.settings) && replay.is_none() && !o.console {
                     startup.interactive();
                     if !d.pause(menu.as_mut().unwrap(), o, &mut s, &mut art)? {

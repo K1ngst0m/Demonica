@@ -27,6 +27,8 @@ Select your game when prompted. Use the arrow keys, **Enter** and **Esc**. On St
 
 Open settings with **F6** or **LT + Start** to adjust volume, display and battle rewards (1× to 8×). For yellow values, save your progress and choose **Restart or quit → Apply and restart**. The settings menu supports English, Japanese and Simplified Chinese. This setting only changes the menu.
 
+Hold **Left Shift** or push the **right stick up** for 2× speed. Release to return to normal speed.
+
 Use **Control bindings** to remap gameplay keys and buttons. Select an action and press its new key or button. If it’s in use, the two actions swap. Settings navigation stays unchanged.
 
 Use **Save backups** to preview or restore all slots, including the field save. Redux and Classic keep separate histories. Restoring backs up the current files and restarts the game.

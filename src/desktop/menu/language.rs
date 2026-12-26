@@ -72,6 +72,7 @@ pub(super) const LOCAL: &[(&str, &str, &str)] = &[
     ("Confirm again to reset keyboard and controller. Back cancels.", "もう一度決定でキーボードとコントローラーを初期化します。戻ると取り消します。", "再次确认将重置键盘和手柄。返回可取消。"),
     ("Press a key. Esc or R3 cancels. Stick and trigger controls stay fixed.", "キーを押してください。Esc または R3 で取消。スティックとトリガーは固定です。", "请按下键盘按键，按 Esc 或 R3 取消。摇杆和扳机功能固定。"),
     ("Press a key or a controller button. Esc or R3 cancels.", "キーかボタンを押してください。Esc または R3 で取り消します。", "请按下键盘或手柄按键，按 Esc 或 R3 取消。"),
+    ("Hold the key or push the right stick up for 2× speed. Release to resume.", "キーを押している間、または右スティックを上に入れている間は 2 倍速になります。", "按住按键或向上推右摇杆以 2 倍速运行，松开后恢复。"),
     ("Restore the default controls for both devices.", "キーボードとコントローラーの割り当てを初期化します。", "恢复键盘和手柄的默认按键。"),
     ("Change the keyboard shortcut. Stick and trigger controls stay fixed.", "キーを変更します。スティックとトリガーは固定です。", "更改键盘快捷键。摇杆和扳机功能固定。"),
     ("Select an action, then press a key or button. Assigned controls swap places.", "項目を選んでキーかボタンを押します。使用中の場合は割り当てを交換します。", "选中操作后按下键盘或手柄按键。若该键已被使用，两项按键会互换。"),

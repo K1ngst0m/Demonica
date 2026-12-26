@@ -18,17 +18,19 @@ const BUTTONS: [(&str, Pad, Key, Button); 12] = [
     ("Left", Pad::LEFT, Key::Left, Button::DPadLeft),
     ("Right", Pad::RIGHT, Key::Right, Button::DPadRight),
 ];
-const KEYS: [(&str, Key); 6] = [
+const KEYS: [(&str, Key); 7] = [
     ("Move forward", Key::W),
     ("Move back", Key::S),
     ("Move left", Key::A),
     ("Move right", Key::D),
     ("Map", Key::M),
     ("Touch screen", Key::Tab),
+    ("Fast-forward", Key::LShift),
 ];
 pub(super) const COUNT: usize = BUTTONS.len() + KEYS.len();
 pub(super) const MAP: usize = BUTTONS.len() + 4;
 pub(super) const PEEK: usize = MAP + 1;
+pub(super) const FAST: usize = PEEK + 1;
 
 pub(super) fn label(i: usize) -> &'static str {
     if i < BUTTONS.len() {
@@ -181,6 +183,21 @@ mod tests {
         assert_eq!(loaded.movement(|k| k == Key::W), [false; 4]);
         Bindings::default().save(&loaded, p)?;
         assert_eq!(Bindings::load(&settings::read(p)?), Bindings::default());
+        Ok(())
+    }
+
+    #[test]
+    fn fast_forward_does_not_steal_a_previously_assigned_shift_key() -> Result<()> {
+        let old: DocumentMut = "[keyboard]\nConfirm='Left Shift'".parse()?;
+        let loaded = Bindings::load(&old);
+        assert_eq!(loaded.keys[0], Key::LShift);
+        assert_eq!(loaded.keys[FAST], Key::Return);
+        let mut b = Bindings::default();
+        assert!(b.key(FAST, Key::M));
+        assert_eq!(b.keys[MAP], Key::LShift);
+        let root = tempfile::tempdir()?;
+        b.save(&Bindings::default(), root.path())?;
+        assert_eq!(Bindings::load(&settings::read(root.path())?), b);
         Ok(())
     }
 

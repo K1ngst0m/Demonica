@@ -75,6 +75,7 @@ impl Controls {
             let controller = match i {
                 bindings::MAP => "RT / R2",
                 bindings::PEEK => "LT / L2",
+                bindings::FAST => "RS ↑",
                 i if i < self.bindings.buttons.len() => button_name(pad, self.bindings.buttons[i]),
                 i => ["LS ↑", "LS ↓", "LS ←", "LS →"][i - self.bindings.buttons.len()],
             };
@@ -96,6 +97,9 @@ impl Controls {
             Mode::Capture => "Press a key or a controller button. Esc or R3 cancels.",
             Mode::Browse if row == bindings::COUNT => {
                 "Restore the default controls for both devices."
+            }
+            Mode::Browse if row == bindings::FAST => {
+                "Hold the key or push the right stick up for 2× speed. Release to resume."
             }
             Mode::Browse if row >= self.bindings.buttons.len() => {
                 "Change the keyboard shortcut. Stick and trigger controls stay fixed."
