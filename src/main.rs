@@ -325,7 +325,7 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                             save(&cap.join(format!("screen-{frame}.png")), &picture)?;
                         }
                         if filming {
-                            video.as_mut().unwrap().frame(&picture.0)?;
+                            video.as_mut().unwrap().frame(&picture.0, &samples)?;
                         }
                     }
                 }

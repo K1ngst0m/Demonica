@@ -37,7 +37,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --record PATH      Record raw HID input to a new file
   --dump N,N,...     Save selected frames as PNG in data/captures
   --dump-lcd         Also keep source LCDs with headless snapshots
-  --video-out FILE   Export a silent lossless MKV via ffmpeg (headless replay)
+  --video-out FILE   Export a lossless MKV with stereo audio via ffmpeg (headless replay)
   --video-start N    First frame to export (inclusive)
   --trace            Write trace.tsv and hash the audio stream";
 
