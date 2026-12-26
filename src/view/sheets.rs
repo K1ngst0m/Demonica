@@ -484,6 +484,12 @@ impl Grid<'_> {
             && self.rgb(233, 228)[1] > 180
             && self.rgb(251, 230)[1] > 180
     }
+    fn mission_menu(&self) -> bool {
+        // The last stroke of the Mission heading and the gap beyond it
+        // distinguish the one-row System and Fusion menus on the same LCD.
+        (52..57).any(|x| (2..9).filter(|&y| self.rgb(x, y)[1] > 104).count() >= 4)
+            && (58..86).all(|x| self.rgb(x, 5)[1] < 100)
+    }
     fn mission_index(&self) -> bool {
         // The grey Objective / State header remains on the touch LCD
         // through the swap that retires the upper mission letter.
@@ -745,6 +751,20 @@ impl Layout {
         if self.commands.is_some() && g.back_label() {
             self.key_strip = Some(g.strip_keys());
         }
+        if hud.mission && !hud.stats && g.mission_menu() {
+            if let Some(c) = self.commands.filter(|c| matches!(c.enabled, 7 | 15)) {
+                self.page = "mission-menu";
+                self.scroll_hint = hud.scroll_hint;
+                // Keep the current objective and its scrollable letter at
+                // native size. The sender is already in the letter itself.
+                self.add(false, [0., 30., 400., 21.], 0., 0., 1.);
+                self.add(false, Self::BRIEFING, 0., 21., 1.);
+                let w = 78. * c.enabled.count_ones() as f32;
+                self.fill([0., 184., 400., 56.]);
+                self.add(true, [4., 100., w, 45.], 200. - w * 0.62, 184., 1.24);
+                return;
+            }
+        }
         self.add(false, TOP, 0., 0., 1.);
         if !hud.stats {
             // Keep the ship readout and current mission. Command positions
@@ -867,18 +887,13 @@ impl Layout {
         }
         self.key_strip = Some(keys);
     }
+    pub(super) const BRIEFING: Rect = [0., 77., 400., 163.];
     pub(super) const MISSION_BODY: Rect = [13., 80., 387., 142.];
 
     // Keep the selected title, client and reward at native size across
     // both panes. The index and the letter never share a hit region.
-    fn journal(&mut self, g: &Grid<'_>, hud: Hud, index: bool) {
+    fn journal(&mut self, g: &Grid<'_>, hud: Hud) {
         self.page = "mission-transition";
-        if !index {
-            // While the letter slides, the upper LCD is one continuous
-            // scene. Wait for the index before separating header and body.
-            self.add(false, TOP, 0., 0., 1.);
-            return;
-        }
         self.console_back();
         self.add(false, [0., 0., 400., 72.], 0., 0., 1.);
         self.add(
@@ -1089,7 +1104,7 @@ impl Layout {
             self.add(false, TOP, 0., 0., 1.);
         } else if hud.mission && !hud.dialogue && g.mission_index() {
             // The fading index can look like the first party portrait.
-            self.journal(g, hud, true);
+            self.journal(g, hud);
         } else if let Some(list) = g.lab_apps(hud) {
             self.page = "list";
             self.key_strip = Some(g.strip_keys());
@@ -1470,10 +1485,11 @@ impl PageFlow {
                 p.active = false;
             }
         }
-        // The displays leave the journal on different swaps. During
-        // the eight-update slide the outgoing index can still look like
-        // a dossier or equipment list. Never carry its input forward.
-        if plan.page == "mission-log" || plan.page == "deck" && hud.mission && !hud.stats {
+        // The letter slides across the upper LCD while the lower LCD
+        // independently clears its index. Keep the last *composed* page
+        // until both are ready, never its controls. Bound the hold when
+        // leaving for a different menu or sampling sparse replay frames.
+        if matches!(plan.page, "mission-log" | "mission-menu") {
             self.journal = Some(frame);
         } else if self.journal.is_some_and(|last| frame <= last + 16)
             && !hud.dialogue
@@ -1482,18 +1498,11 @@ impl PageFlow {
             && !hud.stats
             && matches!(
                 plan.page,
-                "scene" | "mission-transition" | "list" | "dossier" | "deck"
+                "scene" | "mission-transition" | "list" | "dossier" | "deck" | "deck-transition"
             )
+            && !(plan.page == "deck" && plan.commands.is_some() && !grid.mission_index())
         {
-            let index = grid.mission_index();
-            if plan.page != "mission-transition" && (plan.page == "scene" || index || hud.mission) {
-                plan.parts.clear();
-                plan.commands = None;
-                plan.row_list = None;
-                plan.key_strip = None;
-                plan.scroll_hint = false;
-                plan.journal(&grid, hud, index);
-            }
+            *plan = Layout::empty("mission-transition");
         } else {
             self.journal = None;
         }
@@ -1838,6 +1847,44 @@ mod tests {
     }
 
     #[test]
+    fn briefing_keeps_the_scrollbar_separate_from_the_live_command_row() {
+        for n in [3, 4] {
+            let mut s = lcd();
+            for y in 2..9 {
+                pixel(&mut s, 54, y, [72, 152, 255]);
+            }
+            for i in 0..n {
+                for y in 110..136 {
+                    for x in 11..76 {
+                        pixel(
+                            &mut s,
+                            78 * i + x,
+                            y,
+                            if i == 0 { [0, 220, 255] } else { [0, 80, 255] },
+                        );
+                    }
+                }
+            }
+            let mut hud = Hud::default();
+            hud.mission = true;
+            hud.scroll_hint = true;
+            let mut plan = Layout::empty("scene");
+            plan.deck(&Grid(&s), hud);
+            assert_eq!(plan.page, "mission-menu");
+            assert_eq!(plan.article_scroll(395., 28., 0), 1);
+            assert_eq!(plan.article_scroll(395., 160., 0), -1);
+            assert_eq!(plan.article_scroll(200., 210., 1), 0);
+            assert!(plan.touch(200., 130.).is_none());
+            let commands = plan.commands.unwrap();
+            for i in 0..n {
+                let x = 200. + (i as f32 + 0.5 - n as f32 * 0.5) * 78. * 1.24;
+                let (u, v) = plan.touch(x, 211.).unwrap();
+                assert_eq!(commands.at(u, v), Some(i as u8));
+            }
+        }
+    }
+
+    #[test]
     fn mission_log_keeps_the_status_column_out_of_the_row_probe() {
         let mut s = lcd();
         pixel(&mut s, 2, 14, [98, 103, 109]);
@@ -1892,7 +1939,7 @@ mod tests {
         flow.advance(&mut outgoing, &s, 2, Hud::default());
         assert_eq!(outgoing.page, "mission-transition");
         assert!(outgoing.parts.iter().all(|p| !p.active));
-        assert_eq!(outgoing.parts[2].dest, page.parts[2].dest);
+        assert!(outgoing.hold_journal());
         outgoing.page = "deck";
         outgoing.commands = Some(CommandGrid::default());
         flow.advance(&mut outgoing, &s, 3, Hud::default());
@@ -1901,9 +1948,8 @@ mod tests {
         let blank = lcd();
         outgoing.page = "scene";
         flow.advance(&mut outgoing, &blank, 4, Hud::default());
-        assert_eq!(outgoing.parts.len(), 1);
-        assert_eq!(outgoing.parts[0].source, TOP);
-        assert_eq!(outgoing.parts[0].dest, TOP);
+        assert!(outgoing.hold_journal());
+        assert!(outgoing.parts.is_empty());
         assert!(outgoing.touch(80., 101.).is_none());
         outgoing.page = "scene";
         flow.advance(&mut outgoing, &s, 20, Hud::default());

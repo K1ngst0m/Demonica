@@ -141,9 +141,9 @@ impl Grid<'_> {
 }
 
 impl Layout {
-    pub fn new(bottom: &Screen, dual: bool, peek: bool, hud: Hud, expand: bool) -> Self {
-        let mut plan = Self {
-            page: "scene",
+    fn empty(page: &'static str) -> Self {
+        Self {
+            page,
             map_back: false,
             scroll_hint: false,
             painted: None,
@@ -158,7 +158,13 @@ impl Layout {
             reserve_picker: false,
             reserve_grid: None,
             parts: Vec::with_capacity(6),
-        };
+        }
+    }
+    pub fn hold_journal(&self) -> bool {
+        self.page == "mission-transition" && self.parts.is_empty()
+    }
+    pub fn new(bottom: &Screen, dual: bool, peek: bool, hud: Hud, expand: bool) -> Self {
+        let mut plan = Self::empty("scene");
         if peek {
             plan.page = "touch";
             plan.add(true, LOWER, 40., 0., 1.);
@@ -310,11 +316,10 @@ impl Layout {
         if !self.scroll_hint {
             return 0;
         }
-        let Some(part) = self
-            .parts
-            .iter()
-            .find(|p| !p.lower && (p.source == TOP || p.source == Self::MISSION_BODY))
-        else {
+        let Some(part) = self.parts.iter().find(|p| {
+            !p.lower
+                && (p.source == TOP || p.source == Self::MISSION_BODY || p.source == Self::BRIEFING)
+        }) else {
             return 0;
         };
         let [dx, dy, w, h] = part.dest;
@@ -327,8 +332,8 @@ impl Layout {
             return wheel.signum();
         }
         match (u as u16, v as u16) {
-            (386.., 25..=35) if self.page != "mission-log" => 1,
-            (386.., 79..=89) if self.page == "mission-log" => 1,
+            (386.., 25..=35) if part.source == TOP => 1,
+            (386.., 79..=89) if part.source != TOP => 1,
             (386.., 212..=222) => -1,
             _ => 0,
         }

@@ -23,6 +23,7 @@ use zakuro_core::{
 
 #[derive(Default)]
 pub struct Layers<'a> {
+    native: bool,
     top: Option<Texture<'a>>,
     bottom: Option<Texture<'a>>,
     orders: Option<Texture<'a>>,
@@ -450,7 +451,7 @@ impl Desktop {
         {
             if back
                 && (plan.reserve_picker
-                    || matches!(page, "target" | "battle" | "deck")
+                    || matches!(page, "target" | "battle" | "deck" | "mission-menu")
                         && !lost_focus
                         && plan.key_strip.is_some_and(|k| k[4])
                     || page == "dossier"
@@ -522,7 +523,11 @@ impl Desktop {
             &mut input.buttons,
         );
         self.lesson_click.poll(
-            focused && matches!(page, "tutorial" | "disembark" | "documents" | "mission-log"),
+            focused
+                && matches!(
+                    page,
+                    "tutorial" | "disembark" | "documents" | "mission-log" | "mission-menu"
+                ),
             scrollable,
             focused && mouse.left(),
             lesson_press,
@@ -630,12 +635,23 @@ impl Desktop {
         creator: &'a TextureCreator<WindowContext>,
         layers: &mut Layers<'a>,
         bottom: &Screen,
-        plan: Layout,
+        mut plan: Layout,
         path: Option<&Path>,
     ) -> Result<()> {
         let top_size = (400 * s.gpu.scale(), 240 * s.gpu.scale());
-        let mut native = false;
-        if self.shared.is_some() {
+        // Reuse the prior textures without a GPU readback. Only the
+        // drawing rectangles survive the swap, with all hits disabled.
+        let hold = plan.hold_journal();
+        if hold {
+            if let Some(previous) = &mut self.last {
+                std::mem::swap(&mut plan.parts, &mut previous.parts);
+                for part in &mut plan.parts {
+                    part.active = false;
+                }
+            }
+        }
+        let mut native = hold && layers.native;
+        if !hold && self.shared.is_some() {
             let target = presenter::target(
                 &mut self.canvas,
                 &self.shared,
@@ -670,14 +686,15 @@ impl Desktop {
                 native = true;
             }
         }
-        if !native {
+        layers.native = native;
+        if !hold && !native {
             let src = zakuro_common::Screen::Top;
             let top = s
                 .upright_screen(src, false)
                 .unwrap_or_else(|| s.read_screen_scaled(src));
             upload(creator, &mut layers.top, &top)?;
         }
-        if plan.parts.iter().any(|p| p.lower) {
+        if !hold && plan.parts.iter().any(|p| p.lower) {
             upload(creator, &mut layers.bottom, plan.surface(bottom))?;
         }
         if let Some(orders) = plan.orders.as_ref() {

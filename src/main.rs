@@ -203,6 +203,7 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
         let mut completed = scene.start;
         let mut video_page = "";
         let mut pages = view::PageFlow::default();
+        let mut journal = None;
         let mut field = field::Field::default();
         let mut video = o.video.as_deref().map(capture::Capture::open).transpose()?;
         let hash_audio = o.trace || o.headless;
@@ -309,7 +310,16 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                         save(&cap.join(format!("bottom-{frame}.png")), &bottom)?;
                     }
                     if filming || !o.console {
-                        let picture = plan.snapshot(&top, &bottom);
+                        let picture = if plan.hold_journal() {
+                            journal
+                                .clone()
+                                .unwrap_or_else(|| plan.snapshot(&top, &bottom))
+                        } else {
+                            let picture = plan.snapshot(&top, &bottom);
+                            journal = matches!(plan.page, "mission-log" | "mission-menu")
+                                .then(|| picture.clone());
+                            picture
+                        };
                         if dump && !o.console {
                             save(&cap.join(format!("screen-{frame}.png")), &picture)?;
                         }
