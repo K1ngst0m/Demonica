@@ -2,6 +2,7 @@
 //! in a larger roster. Preserve that layout and its monotone upgrades.
 mod mutation;
 mod reserve;
+mod source;
 
 use mido::Result;
 use zakuro_core::memory::Memory;
@@ -58,6 +59,7 @@ fn edits() -> impl Iterator<Item = Change> {
     changes()
         .chain(mutation::changes())
         .chain(reserve::changes())
+        .chain(source::changes())
 }
 
 fn check(source: &[u8], base: u32, read: impl Fn(u32) -> Option<u32>) -> Result<()> {
@@ -91,8 +93,15 @@ fn check_context(source: &[u8], base: u32, memory: &Memory) -> Result<()> {
         0x1e9280..0x1e9430,
         0x1e964c..0x1e9658,
         0x1e1c78..0x1e1cc8,
-        0x1cf6a8..0x1cf708,
-        0x1cf864..0x1cf8c4,
+        // First Source and repeat gifts share the level-up roll.
+        // Verify the two callers, roster scan and Compendium readers.
+        0x20446c..0x2044a4,
+        0x249d40..0x249d78,
+        0x249dd0..0x249e08,
+        0x2af058..0x2af10c,
+        0x2f70a8..0x2f71ac,
+        0x1cf6a8..0x1cf740,
+        0x1cf864..0x1cf8fc,
         0x2bba14..0x2bbe38,
         0x22a17c..0x22a188,
     ] {
