@@ -53,20 +53,25 @@ fn render_catalog() {
         hud.dialogue = notes.contains("dialogue: true");
         hud.legend = notes.contains("legend: true");
         hud.scanning = notes.contains("scanning: true");
-        let plan = Layout::new(&lower, false, false, hud, false);
+        let mut plan = Layout::new(&lower, false, false, hud, false);
+        crate::view::PageFlow::default().advance(&mut plan, &lower, 1, hud);
         if matches!(plan.page, "field-choice" | "choice" | "difficulty") {
             assert!(plan.choices.is_some(), "no cursor in {key}");
         }
         for part in &plan.parts {
-            for ([x, y, w, h], width) in [
-                (part.dest, 400.),
-                (part.source, if part.lower { 320. } else { 400. }),
-            ] {
+            let (sw, sh) = if let Some(i) = part.rim {
+                let (_, w, h) = &plan.rims[i];
+                assert!(!part.active);
+                (*w as f32, *h as f32)
+            } else {
+                (if part.lower { 320. } else { 400. }, 240.)
+            };
+            for ([x, y, w, h], width, height) in [(part.dest, 400., 240.), (part.source, sw, sh)] {
                 assert!(
                     x >= -0.01
                         && y >= -0.01
                         && x + w <= width + 0.01
-                        && y + h <= 240.01
+                        && y + h <= height + 0.01
                         && w > 0.
                         && h > 0.,
                     "{key} {part:?}"

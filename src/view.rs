@@ -8,6 +8,8 @@ mod choices;
 mod combat;
 mod fusion;
 mod orders;
+mod panel;
+use panel::Tone;
 mod partners;
 mod reserve;
 mod targets;
@@ -38,6 +40,7 @@ pub use sheets::{CommandGrid, FileList, ListColumn, PageFlow, RowList};
 pub type Rect = [f32; 4];
 #[derive(Clone, Copy, Debug)]
 pub struct Part {
+    pub rim: Option<usize>,
     pub lower: bool,
     pub order: bool,
     pub source: Rect,
@@ -46,6 +49,8 @@ pub struct Part {
     pub active: bool,
 }
 pub struct Layout {
+    pub rims: Vec<Screen>,
+    groups: Vec<panel::Group>,
     pub orders: Option<Screen>,
     painted: Option<Screen>,
     pub choices: Option<ChoiceRows>,
@@ -146,6 +151,8 @@ impl Layout {
             page,
             map_back: false,
             scroll_hint: false,
+            rims: Vec::new(),
+            groups: Vec::new(),
             painted: None,
             orders: None,
             choices: None,
@@ -222,6 +229,7 @@ impl Layout {
     }
     fn add(&mut self, lower: bool, source: Rect, x: f32, y: f32, scale: f32) {
         self.parts.push(Part {
+            rim: None,
             lower,
             order: false,
             source,
@@ -392,13 +400,17 @@ impl Layout {
         self.painted.as_ref().unwrap_or(bottom)
     }
     pub fn translucent(&self, p: &Part) -> bool {
-        self.painted.is_some() && p.lower || self.page == "action" && p.order
+        p.rim.is_some() || self.painted.is_some() && p.lower || self.page == "action" && p.order
     }
     pub fn inset(&self, x: f32, y: f32) -> bool {
         self.page == "field"
             && self.parts.iter().any(|p| {
                 let [l, t, w, h] = p.dest;
-                p.lower && w <= 116. && (l..l + w).contains(&x) && (t..t + h).contains(&y)
+                p.lower
+                    && p.rim.is_none()
+                    && w <= 116.
+                    && (l..l + w).contains(&x)
+                    && (t..t + h).contains(&y)
             })
     }
     pub fn snapshot(&self, top: &Screen, bottom: &Screen) -> Screen {
@@ -409,14 +421,18 @@ impl Layout {
             p[3] = 255;
         }
         for part in &self.parts {
-            let (source, width, height) = if part.order {
+            let (source, width, height) = if let Some(i) = part.rim {
+                &self.rims[i]
+            } else if part.order {
                 self.orders.as_ref().unwrap()
             } else if part.lower {
                 bottom
             } else {
                 top
             };
-            let k = if part.order {
+            let k = if part.rim.is_some() {
+                1.
+            } else if part.order {
                 *width as f32 / 320.
             } else {
                 *height as f32 / 240.
@@ -676,6 +692,8 @@ mod tests {
             page: "field",
             map_back: false,
             scroll_hint: false,
+            rims: Vec::new(),
+            groups: Vec::new(),
             painted: None,
             orders: None,
             choices: None,

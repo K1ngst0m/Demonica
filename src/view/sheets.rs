@@ -1437,6 +1437,7 @@ impl Layout {
 // transition must never inherit a previous page's viewport or touch map.
 #[derive(Default)]
 pub struct PageFlow {
+    frames: super::panel::Cache,
     deck: bool,
     journal: Option<u64>,
     orders: super::orders::Orders,
@@ -1557,6 +1558,7 @@ impl PageFlow {
         {
             self.file = None;
         }
+        self.frames.apply(plan, &grid, hud.style, frame);
     }
 }
 

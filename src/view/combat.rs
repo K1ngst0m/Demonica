@@ -130,35 +130,196 @@ impl Layout {
             return false;
         }
         self.commands = Some(grid);
-        let (width, k) = if fourth {
-            (312., 2. / 3.)
-        } else {
-            (234., 8. / 9.)
-        };
-        let bottom = if fourth { 212. } else { 220.5 };
-        self.add(true, [4., 103., width, 42.], 192., bottom - 42. * k, k);
-        let x = if commander {
-            self.add(true, [4., 145., 78., 42.], 192., bottom, k);
-            244.
-        } else {
-            192.
-        };
-        // Use the rest of the row for the action's description. Defend
-        // and Change need more room than the short Skill and Item hints.
-        let width = 400. - x;
-        let height = 240. - bottom;
-        let end = (160..316)
-            .rev()
-            .find(|&u| (189..217).any(|v| g.bright(u, v)));
-        let scale = (height / 30.).min(width / end.map_or(168., |u| (u + 5) as f32));
-        self.fill([x, bottom, width, height]);
-        self.badge(
-            [0., 188., width / scale, 30.],
-            x,
-            bottom + (height - 30. * scale) * 0.5,
-            scale,
+        let width = if fourth { 312. } else { 234. };
+        let k = Self::PANEL_W / width;
+        let y = Self::BASE
+            - if commander {
+                84. * k
+            } else {
+                42. * k + if fourth { 23. } else { 18.6 }
+            };
+        let x = Self::PANEL_X;
+        let line = y + 42. * k;
+        self.surround(
+            self.parts.len(),
+            [x - 3.3, y - 3., Self::PANEL_W + 7.5, Self::BASE - y + 6.3],
+            Tone::Grid,
         );
+        self.add(true, [4., 103., width, 42.], x, y, k);
+        let left = if commander {
+            self.add(true, [4., 145., 78., 42.], x, line, k);
+            x + 78. * k
+        } else {
+            x
+        };
+        self.battle_help(g, left, line, Self::BASE - line);
         true
+    }
+
+    const PANEL_X: f32 = 192.6;
+    const PANEL_W: f32 = 198.4;
+    const BASE: f32 = 231.7;
+
+    fn battle_help(&mut self, g: &Grid<'_>, left: f32, y: f32, h: f32) {
+        let w = Self::PANEL_X + Self::PANEL_W - left;
+        let end = (120..317)
+            .rev()
+            .find(|&x| (189..217).any(|y| g.bright(x, y)))
+            .unwrap_or(144);
+        let k = (h / 30.).min(w / (end + 3) as f32);
+        let strip = (w / k).min(320.);
+        // Exclude the two saturated vertical rails of the old LCD caption.
+        self.fill([left, y, w, h]);
+        self.badge(
+            [5., 188., strip.min(315.) - 5., 30.],
+            left + 5. * k,
+            y + (h - 30. * k) * 0.5,
+            k,
+        );
+    }
+
+    fn narrow_card(&mut self, slot: usize, x: f32, y: f32, k: f32, active: bool) {
+        for (v, h, dy) in [
+            (0., 15., 0.),
+            (35., 23., 15.),
+            (15., 12., 38.),
+            (70., 13., 50.),
+        ] {
+            self.add(true, [slot as f32 * 80., v, 80., h], x, y + dy * k, k);
+            self.parts.last_mut().unwrap().active = active;
+        }
+    }
+
+    pub(super) fn party_cards(&mut self, g: &Grid<'_>, live: bool) {
+        let slots = (0..4).filter(|&i| g.occupied(i));
+        let n = slots.clone().count();
+        if n == 0 {
+            return;
+        }
+        let k = if n == 4 { 0.53 } else { 0.613 };
+        let y = 232.3 - 63. * k;
+        self.surround(
+            self.parts.len(),
+            [3.4, y - 2.8, 80. * k * n as f32 + 5.6, 63. * k + 5.8],
+            Tone::Team,
+        );
+        for (j, i) in slots.enumerate() {
+            self.narrow_card(i, 6. + 80. * k * j as f32, y, k, live)
+        }
+    }
+
+    fn focus_panel(&mut self, g: &Grid<'_>) {
+        let slot = g.actor();
+        let name = (154..222)
+            .rev()
+            .find(|&x| (105..119).any(|y| g.bright(x, y)))
+            .map_or(154., |x| (x + 4).min(222) as f32);
+        let end = (148..316)
+            .rev()
+            .find(|&u| (190..216).any(|v| g.bright(u, v)))
+            .map_or(148., |u| (u + 5).min(315) as f32);
+        let width = if slot.is_some() { 90.7 } else { 138. };
+        let left = 145. - width;
+        let y = 57.7;
+        let k = width / (name - 51. + 46.);
+        let desc = (width / (end - 5.)).min(0.604);
+        let margin = (0..134).find(|&x| {
+            (138..179).any(|y| {
+                [x, 319 - x].into_iter().any(|i| {
+                    let [r, b, _] = g.rgb(i, y);
+                    r > 85 || b > 119
+                })
+            })
+        });
+        let mut h = 36.;
+        let first = self.parts.len();
+        if let Some(n) = slot {
+            self.narrow_card(n, 6.7, y, 0.57, false);
+        }
+        self.badge([51., 102., name - 51., 20.], left, y, k);
+        self.badge([222., 102., 46., 20.], left + (name - 51.) * k, y, k);
+        self.badge(
+            [5., 188., end - 5., 30.],
+            left,
+            y + 20. * k + (36. - 20. * k - 30. * desc).max(0.) * 0.5,
+            desc,
+        );
+        if let Some(i) = margin {
+            let m = i.saturating_sub(5) as f32;
+            let w = 320. - 2. * m;
+            let scale = (138. / w).min(0.55);
+            self.add(
+                true,
+                [m, 132., w, 55.],
+                76. - w * scale * 0.5,
+                y + 37.,
+                scale,
+            );
+            h = 37. + 55. * scale;
+        }
+        self.surround(first, [3.3, y - 3., 144.7, h + 6.], Tone::Dark);
+    }
+
+    fn battle_list(&mut self, g: &Grid<'_>) {
+        let recipient = g.choosing_ally();
+        if g.actor().is_some() && !recipient {
+            self.row_list = g.row_list(&[ListColumn::Battle]);
+        }
+        let raised = (14..300)
+            .filter(|&x| {
+                let [_, green, b] = g.rgb(x, 93);
+                green > 165 && b > 160
+            })
+            .count()
+            > 254;
+        let n = (0..5)
+            .rev()
+            .find(|i| {
+                let y = 103 + 18 * i;
+                self.row_list.is_some_and(|l| usize::from(l.focus) == *i)
+                    || g.count(18..300, y..y + 6) > 30
+                    || g.count(30..290, y + 5..y + 10) > 30
+            })
+            .map_or(0, |i| i + 1);
+        if n == 0 {
+            return;
+        }
+        let end = if n == 5 {
+            188.
+        } else {
+            98. + n.max(2) as f32 * 18.
+        };
+        let k = Self::PANEL_W / 320.;
+        let left = Self::PANEL_X;
+        let top = Self::BASE - (30. + end - 93.) * k;
+        self.surround(
+            self.parts.len(),
+            [
+                left - 3.3,
+                top - 3.,
+                Self::PANEL_W + 7.5,
+                Self::BASE - top + 6.3,
+            ],
+            Tone::Caption,
+        );
+        if raised {
+            // The first three pixels extend into the actor row. Keep the
+            // highlight and its angled tip, never the old thumbnail corners.
+            for dy in 0..3 {
+                let u = 12. - dy as f32;
+                self.add(
+                    true,
+                    [u, 93. + dy as f32, 304. - u, 1.],
+                    left + u * k,
+                    top + dy as f32 * k,
+                    k,
+                );
+                self.parts.last_mut().unwrap().active = !recipient;
+            }
+        }
+        self.add(true, [0., 96., 320., end - 96.], left, top + 3. * k, k);
+        self.parts.last_mut().unwrap().active = !recipient;
+        self.battle_help(g, left, Self::BASE - 30. * k, 30. * k);
     }
     pub(super) fn battle(&mut self, g: &Grid<'_>, dialogue: bool) {
         self.add(false, TOP, 0., 0., 1.);
@@ -176,117 +337,19 @@ impl Layout {
             return;
         } else if g.tag(120) {
             self.page = "target";
-            // The active actor stays with the selected move and cost. The
-            // right side is reserved for queued orders; there is no EMPTY.
-            if let Some(n) = g.actor() {
-                self.add(true, [80. * n as f32, 0., 80., 96.], 3., 41., 0.57);
-            }
-            // Keep the centre free all the way up to the moon. A rider or
-            // a flying enemy can occupy the full height of the arena.
-            let name = (154..222)
-                .rev()
-                .find(|&x| (105..119).any(|y| g.bright(x, y)))
-                .map_or(154., |x| (x + 4).min(222) as f32);
-            let scale = (88. / (name - 51. + 46.)).min(0.60);
-            self.badge([51., 102., name - 51., 20.], 49., 41., scale);
-            self.badge(
-                [222., 102., 46., 20.],
-                49. + (name - 51.) * scale,
-                41.,
-                scale,
-            );
-            let end = (148..316)
-                .rev()
-                .find(|&u| (190..216).any(|v| g.bright(u, v)))
-                .map_or(148., |u| (u + 5) as f32);
-            let desc = 41. + 20. * scale;
-            if end > 196. {
-                self.badge([0., 188., end, 30.], 3., 96., (134. / end).min(0.59));
-            } else {
-                self.badge([0., 188., end, 30.], 49., desc, (88. / end).min(0.59));
-            }
-            let multi = (0..134).chain(186..319).any(|x| {
-                (138..179).any(|y| {
-                    let [r, g, _] = g.rgb(x, y);
-                    r > 85 || g > 119
-                })
-            });
-            if multi {
-                // Select a symmetrical crop including the full outer glow.
-                let margin = (0..133)
-                    .find(|&x| {
-                        (138..179).any(|y| {
-                            [x, 319 - x].into_iter().any(|i| {
-                                let [r, g, _] = g.rgb(i, y);
-                                r > 85 || g > 119
-                            })
-                        })
-                    })
-                    .unwrap_or(0)
-                    .saturating_sub(5) as f32;
-                let width = 320. - margin * 2.;
-                let k = (88. / width).min(0.55);
-                let y = if end > 196. { desc } else { desc + 18. };
-                self.add(true, [margin, 132., width, 55.], 49., y, k);
+            self.focus_panel(g);
+        } else if g.count(2..318, 98..187) == 0 {
+            // There is no live target between command screens. Keep only
+            // actual cards, and never resurrect the last help message.
+            if !dialogue && g.actor().is_some() {
+                self.party_cards(g, false);
             }
         } else {
-            // The roster can remain for several refreshes after a command
-            // closes. Its help text is stale until the next table arrives.
-            if g.count(2..318, 98..187) == 0 {
-                // The command grid fades between steps while Redux still
-                // draws the same portraits. Keep them visible and inert.
-                if !dialogue && g.actor().is_some() {
-                    for i in 0..4 {
-                        if g.occupied(i) {
-                            self.badge([80. * i as f32, 0., 80., 96.], 48. * i as f32, 182.4, 0.6);
-                        }
-                    }
-                }
-                return;
-            }
             self.page = "battle";
-            // A raised first skill can extend to row 92. The last four
-            // portrait rows then contain live skill pixels, not a card edge.
-            let raised = (14..300)
-                .filter(|&x| {
-                    let [_, g, b] = g.rgb(x, 93);
-                    g > 165 && b > 160
-                })
-                .count()
-                > 254;
-            let h = if raised { 91. } else { 96. };
-            let card = if raised { 82. } else { 96. };
-            for i in 0..4 {
-                if g.occupied(i) {
-                    let x = 80. * i as f32;
-                    self.add(true, [x, 0., 80., card], x * 0.6, 182.4, 0.6);
-                }
+            self.party_cards(g, true);
+            if !self.battle_commands(g) {
+                self.battle_list(g)
             }
-            if !raised && self.battle_commands(g) {
-                return;
-            }
-            let recipient = g.choosing_ally();
-            if g.actor().is_some() && !recipient {
-                self.row_list = g.row_list(&[ListColumn::Battle]);
-            }
-            let last = if g.count(0..320, 155..186) > 10 || (6..90).any(|x| g.rgb(x, 163)[1] > 165)
-            {
-                188.
-            } else {
-                151.
-            };
-            self.add(
-                true,
-                [0., h, 320., last - h],
-                192.,
-                220.5 - (last - h) * 0.65,
-                0.65,
-            );
-            if recipient {
-                self.parts.last_mut().unwrap().active = false;
-            }
-            // The old NEXT position now lies on read-only help.
-            self.badge([0., 188., 320., 30.], 192., 220.5, 0.65);
         }
     }
     pub(super) fn results(&mut self, g: &Grid<'_>, hud: Hud) {
@@ -431,10 +494,13 @@ mod tests {
         let grid = plan.commands.unwrap();
         assert_eq!(grid.focus, 4);
         let pick = |x, y| plan.touch(x, y).and_then(|(u, v)| grid.at(u, v));
-        assert_eq!(pick(218., 184.), None);
-        assert_eq!(pick(218., 211.), Some(0));
-        assert_eq!(pick(218., 212.), Some(4));
-        assert_eq!(pick(218., 239.5), Some(4));
+        // The frame is inert. The fifth tile shares only a visual
+        // edge with the first and never owns a click on the description.
+        assert_eq!(pick(218., 177.), None);
+        assert_eq!(pick(218., 199.), Some(0));
+        assert_eq!(pick(218., 206.), Some(4));
+        assert_eq!(pick(218., 231.), Some(4));
+        assert_eq!(pick(218., 233.), None);
         assert_eq!(pick(270., 198.), Some(1));
         assert_eq!(pick(270., 230.), None);
         assert_eq!(pick(374., 198.), Some(3));

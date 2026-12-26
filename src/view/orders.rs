@@ -20,7 +20,8 @@ struct Pending {
 pub(super) struct Orders {
     entries: [Option<Order>; 4],
     pending: Option<Pending>,
-    roster: Option<Screen>,
+    targeting: bool,
+    menu: Option<Screen>,
     last: u64,
 }
 
@@ -98,14 +99,46 @@ impl Orders {
         {
             self.entries.fill(None);
             self.pending = None;
-            self.roster = None;
+            self.targeting = false;
+            self.menu = None;
         }
         self.last = frame;
         if !hud.search {
             return;
         }
-        if plan.page == "battle" {
-            self.complete_cards(plan, g);
+        // The guest erases one command sheet before sliding in the next.
+        // Only bridge this while the same nameplates are on the battlefield.
+        // Copy the visual layers alone, so old actions cannot receive a click.
+        if plan.page == "battle"
+            && !plan.reserve_picker
+            && (plan.commands.is_some() || plan.row_list.is_some() || plan.targets.is_some())
+        {
+            self.menu = Some(g.0.clone());
+        } else if let Some(previous) = self.menu.take() {
+            let old = Grid(&previous);
+            if plan.page == "scene"
+                && !hud.dialogue
+                && !hud.stats
+                && !hud.party
+                && !hud.tutorial
+                && !g.talking()
+                && g.0 .1 == previous.1
+                && g.roster()
+                && (0..4).all(|i| {
+                    g.occupied(i) == old.occupied(i)
+                        && (!g.occupied(i) || g.same_member(&old, i * 80))
+                })
+            {
+                let mut outgoing = Layout::empty("scene");
+                outgoing.battle(&old, false);
+                for part in &mut outgoing.parts {
+                    part.active = false;
+                }
+                plan.parts = outgoing.parts;
+                plan.groups = outgoing.groups;
+                plan.painted = Some(previous.clone());
+                self.menu = Some(previous);
+            }
         }
         let decision = plan.page == "choice"
             && plan.choices.is_some()
@@ -115,6 +148,28 @@ impl Orders {
             && !g.talking()
             && g.rgb(5, 14)[1] > 65
             && !g.standby(0);
+        // The target list disappears before the last STANDBY stamp changes.
+        // Keep earlier orders while the combat nameplates are still present.
+        // A choice returning to commands and an executed turn both end this
+        // handoff. Never extend it to a dialogue, empty battlefield or gap.
+        let handoff = self.targeting
+            && matches!(plan.page, "scene" | "message" | "choice")
+            && (7..=20).contains(&g.rgb(19, 18)[2])
+            && g.rgb(5, 14)[1] > 65
+            && !g.talking();
+        self.targeting = plan.page == "target" || (handoff && !decision);
+        if handoff && !decision {
+            plan.parts.truncate(1);
+            plan.groups.clear();
+            if !hud.dialogue
+                && g.actor()
+                    .is_some_and(|i| ((i + 1)..4).any(|j| g.occupied(j) && g.standby(j)))
+            {
+                plan.party_cards(g, false);
+            }
+            self.draw(plan, g, true);
+            return;
+        }
         if !decision && !matches!(plan.page, "battle" | "target") {
             return;
         }
@@ -163,6 +218,13 @@ impl Orders {
                 }
             }
         }
+        if plan.page != "battle" {
+            self.draw(plan, g, decision);
+        }
+    }
+    fn draw(&mut self, plan: &mut Layout, g: &Grid<'_>, decision: bool) {
+        let focus = g.actor();
+        let first = plan.parts.len();
         // Leave a tall opponent's head clear. Keep the queue in one
         // position from targeting through the final Yes/No, above speech.
         let mut row = 0;
@@ -175,61 +237,22 @@ impl Orders {
                 continue;
             }
             if g.standby(i) {
-                *entry = None;
                 continue;
             }
-            if plan.page == "battle" {
-                continue;
-            }
-            if let Some(src) = entry.as_ref().filter(|s| s.source.1 == g.0 .1) {
-                plan.order(src, i, row);
-                row += 1;
-            } else {
-                // On a mid-turn resume there is no historical label. Keep
-                // the live action icon and name instead of guessing a skill.
-                let x = 80. * i as f32;
-                let y = 106. + row as f32 * 16.;
-                if !decision {
-                    plan.badge([x + 18., 36., 44., 22.], 310., y, 0.68);
-                }
-                plan.badge([x, 0., 80., 26.], 340., y, 0.58);
-                row += 1;
-            }
+            // The confirmation sheet whitens the live portraits. Its own
+            // roster is already locked until the decision is undone.
+            let recorded = entry.as_ref().filter(|s| {
+                s.source.1 == g.0 .1 && (decision || g.same_member(&Grid(&s.source), i * 80))
+            });
+            plan.order(recorded, g.0, i, row);
+            row += 1;
         }
-    }
-    // The guest draws the selected Medicine row on top of the race and
-    // level baseline. Retain that band from the same member's clean card.
-    // HP, MP, focus and the command stamp always use the current frame.
-    fn complete_cards(&mut self, plan: &mut Layout, g: &Grid<'_>) {
-        if !plan.parts.iter().any(|p| p.lower && p.source[3] == 82.) {
-            self.roster = Some(g.0.clone());
-            return;
-        }
-        let old = self
-            .roster
-            .as_ref()
-            .filter(|s| s.1 == g.0 .1 && s.2 == g.0 .2);
-        let mut matched = Vec::new();
-        for p in plan
-            .parts
-            .iter_mut()
-            .filter(|p| p.lower && p.source[3] == 82.)
-        {
-            let x = p.source[0] as usize;
-            if let Some(before) = old.map(Grid) {
-                if before.same_member(g, x) {
-                    matched.push(p.source[0]);
-                    continue;
-                }
-            }
-            p.dest[1] = 240. - p.dest[3];
-        }
-        if let Some(src) = old.filter(|_| !matched.is_empty()) {
-            plan.orders = Some(src.clone());
-            for x in matched {
-                plan.badge([x, 82., 80., 14.], x * 0.6, 231.6, 0.6);
-                plan.parts.last_mut().unwrap().order = true;
-            }
+        if row > 0 {
+            plan.surround(
+                first,
+                [253.7, 103., 144.3, 16. * row as f32 + 4.],
+                Tone::Dark,
+            );
         }
     }
 }
@@ -238,8 +261,8 @@ impl Layout {
         self.add(true, source, x, y, k);
         self.parts.last_mut().unwrap().active = false;
     }
-    fn order(&mut self, order: &Order, actor: usize, row: usize) {
-        let src = &order.source;
+    fn order(&mut self, order: Option<&Order>, live: &Screen, actor: usize, row: usize) {
+        let src = order.map_or(live, |o| &o.source);
         // Use one small read-only texture for all four strips. Keep original
         // resolution through both draws, including the native element icons.
         let k = (src.2 / 240) as usize;
@@ -259,33 +282,39 @@ impl Layout {
         copy(x + 17, 36, 0, 0, 46, 24);
         copy(x + 1, 14, 46, 0, 78, 12);
         copy(x + 1, 69, 46, 12, 78, 12);
-        if let Some((x, y)) = order.row {
+        let label = order.and_then(|o| o.row);
+        if order.is_none() {
+            // A mid-turn resume can lack the original spell name. Keep
+            // the same columns and show the guest's actual command stamp.
+            copy(x + 1, 0, 124, 5, 78, 13);
+        } else if let Some((x, y)) = label {
             copy(x, y, 124, 2, 164, 20);
         } else {
             copy(55, 100, 124, 0, 164, 24);
         }
-        let len = if self.page == "target" {
-            let g = Grid(src);
-            let (u, v) = order.row.unwrap_or((55, 102));
-            let last = (u + 107..u + 164)
+        // Only the move column scales to fit. The first two cells never
+        // change width as more allies commit or the prompt opens.
+        let g = Grid(src);
+        let (u, v) = label.unwrap_or((55, 102));
+        let len = if order.is_none() {
+            78.
+        } else {
+            (u + 94..u + 164)
                 .rev()
-                .find(|&x| (v + 1..v + 18).any(|y| g.bright(x, y)));
-            last.map_or(234., |x| (x + 130 - u).min(288) as f32)
-        } else {
-            288.
+                .find(|&x| (v + 1..v + 18).any(|y| g.bright(x, y)))
+                .map_or(119., |x| (x + 6 - u).clamp(119, 164) as f32)
         };
-        let scale = if self.page == "target" {
-            (138. / len).min(0.60)
-        } else {
-            0.6
-        };
-        self.badge(
-            [0., (24 * row) as f32, len, 24.],
-            395. - len * scale,
-            106. + row as f32 * 16.,
-            scale,
-        );
-        self.parts.last_mut().unwrap().order = true;
+        let y = 106. + row as f32 * 16.;
+        for (sx, w, x, dw) in [
+            (4., 38., 257., 22.3),
+            (46., 78., 279.3, 45.7),
+            (124., len, 325., if order.is_none() { 45.7 } else { 70. }),
+        ] {
+            self.badge([sx, 24. * row as f32, w, 24.], x, y, 1.);
+            let p = self.parts.last_mut().unwrap();
+            p.dest = [x, y, dw, 14.];
+            p.order = true;
+        }
     }
 }
 

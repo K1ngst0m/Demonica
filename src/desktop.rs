@@ -27,6 +27,7 @@ pub struct Layers<'a> {
     top: Option<Texture<'a>>,
     bottom: Option<Texture<'a>>,
     orders: Option<Texture<'a>>,
+    rims: Vec<(Arc<Vec<u8>>, Option<Texture<'a>>)>,
     composed: Option<presenter::FrameTexture<'a>>,
 }
 
@@ -652,6 +653,7 @@ impl Desktop {
         if hold {
             if let Some(previous) = &mut self.last {
                 std::mem::swap(&mut plan.parts, &mut previous.parts);
+                std::mem::swap(&mut plan.rims, &mut previous.rims);
                 for part in &mut plan.parts {
                     part.active = false;
                 }
@@ -710,8 +712,20 @@ impl Desktop {
         let (x, y, k) = viewport(self.canvas.output_size()?);
         self.canvas.set_draw_color(Color::RGB(0, 0, 0));
         self.canvas.clear();
+        for (i, screen) in plan.rims.iter().enumerate() {
+            if i == layers.rims.len() {
+                layers.rims.push((Arc::default(), None));
+            }
+            let (last, texture) = &mut layers.rims[i];
+            if !Arc::ptr_eq(last, &screen.0) {
+                upload(creator, texture, screen)?;
+                *last = screen.0.clone();
+            }
+        }
         for part in &plan.parts {
-            let t = if part.order {
+            let t = if let Some(i) = part.rim {
+                layers.rims[i].1.as_mut().unwrap()
+            } else if part.order {
                 layers.orders.as_mut().unwrap()
             } else if part.lower {
                 layers.bottom.as_mut().unwrap()
@@ -727,7 +741,9 @@ impl Desktop {
             } else {
                 sdl3::render::BlendMode::None
             });
-            let sc = if part.order {
+            let sc = if part.rim.is_some() {
+                1.
+            } else if part.order {
                 t.query().width as f32 / 320.
             } else {
                 t.query().height as f32 / 240.
