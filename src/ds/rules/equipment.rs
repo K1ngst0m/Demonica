@@ -1,9 +1,31 @@
-//! Reuse Redux item IDs, animations, recipes and prices. Each equipment
+//! Reuse Redux item IDs, animations and recipes. Each equipment
 //! class has room for 50 items on DS and 64 in Redux, with a new 32-byte
 //! animation name before the original 80-byte record.
 use super::{events::verify, records, Result};
 
 pub(super) const TABLE: &str = "Item/ItemTable.tbb";
+
+// The shared sub-apps retain their slot in table 3 even though their
+// item IDs moved by 20. The category and description index can differ.
+fn sub_app_prices(ds: &[u8], game: &mut [u8]) -> Result<()> {
+    let old = records(ds, 3, 16, 100 * 16)?;
+    let new = records(game, 3, 16, 128 * 16)?;
+    for slot in [41usize, 46, 52, 60, 61, 78, 79, 80, 81, 82, 89] {
+        let src = &ds[old + 16 * slot..][..16];
+        let dst = &mut game[new + 16 * slot..][..16];
+        if src[..2] != (111 + slot as u16).to_le_bytes()
+            || dst[..2] != (131 + slot as u16).to_le_bytes()
+            || src[2..4] != [2, 13]
+            || dst[2] != 2
+            || src[4..6] != dst[4..6]
+            || src[12..] != dst[12..]
+        {
+            return Err("Incompatible sub-app record".into());
+        }
+        dst[8..12].copy_from_slice(&src[8..12]);
+    }
+    Ok(())
+}
 
 pub(super) fn translate(ds: &[u8], mut game: Vec<u8>) -> Result<Vec<u8>> {
     verify(
@@ -50,13 +72,14 @@ pub(super) fn translate(ds: &[u8], mut game: Vec<u8>) -> Result<Vec<u8>> {
             }
         }
     }
+    sub_app_prices(ds, &mut game)?;
     Ok(game)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ds::{romfs, Cartridge};
+    use crate::ds::{romfs, rules::word, Cartridge};
     use std::path::Path;
     use zakuro_fs::Title;
 
@@ -74,9 +97,12 @@ mod tests {
         let result = translate(&old, base.to_vec())?;
         verify(
             &result,
-            "c22372df284a321c064e5c23a4885a4f5bfe1064fb5d9c8321fae912453cbad3",
+            "21e971d3d397ed7da4369494c6fcf664f8c13d95e499abdbb43e7c5517e46ab0",
         )?;
-        assert_eq!(base.iter().zip(&result).filter(|(a, b)| a != b).count(), 94);
+        assert_eq!(
+            base.iter().zip(&result).filter(|(a, b)| a != b).count(),
+            116
+        );
         let start = records(base, 2, 112, 256 * 112)?;
         let heat = start + 112 + 32;
         assert_eq!((result[heat + 4], result[heat + 14]), (23, 100));
@@ -84,6 +110,18 @@ mod tests {
         for slot in [0, 9, 45, 47, 64, 128, 130, 192] {
             let a = start + slot * 112;
             assert_eq!(base[a..a + 112], result[a..a + 112]);
+        }
+        let apps = records(base, 3, 16, 128 * 16)?;
+        for slot in 0..128 {
+            let k = apps + slot * 16;
+            let price = match slot {
+                41 | 52 | 60 | 61 => 4500,
+                46 | 78..=82 | 89 => 2000,
+                _ => word(base, k + 8)?,
+            };
+            assert_eq!(word(&result, k + 8)?, price);
+            assert_eq!(base[k..k + 8], result[k..k + 8]);
+            assert_eq!(base[k + 12..k + 16], result[k + 12..k + 16]);
         }
         assert!(translate(&old, result).is_err());
         Ok(())
