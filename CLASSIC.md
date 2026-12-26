@@ -37,8 +37,12 @@ This feature requires Vulkan. It covers selected poses of Gore, Jimenez, Zelenin
 - Morax special fusion uses Oni, Melchom and Itsumade. Morax starts with Bobasma, Rampage and Counter. Inheritance and Source selection still use Redux.
 - The Demon Co-Op and Records tutorials use DS trigger locations. After both Bootes beacons the party can return to the ship without the Redux ambush.
 - On that route, Carina 3F skips the Alex pursuit. Walk north through the second gate to the Shift Point, scan and choose **Type A** to enter Sanctum A. A Standard party reached the southwest terminal and reloaded there with Phase A still active.
-- The two optional first- and second-floor treatments in Delphinus use the original crew appearance and expire at the rescue debriefing. Treat these crew members before rescuing Jimenez to receive both rewards. The party returns directly to the command room after the rescue. The subsequent meeting with Gore retains his choices and scripted battle.
+- In Delphinus, the two infected crew members use their original DS appearance. Use the **MK Gun** on both before rescuing Jimenez. Look in the southwest corner of 1F and on the east side of 2F, one step past the conveyor. Both rewards expire at the rescue debriefing. The party returns directly to the command room, and the next meeting with Gore retains both choices and the scripted battle.
 - The Fornax briefing leaves the party in the command room and skips the trip to the deck for an 18-slot upgrade. Two test parties kept their existing limits of 15 and 18 slots. After the first visit to Jack's Squad HQ, the deck skips an extra conversation about Alex. Declining Terry's offer still lets you accept it later. In a separate test, reloading a field save in the base allowed a return to Fornax.
 - On Neutral, the Bootes warhead and the second Cosmic Egg are both awarded after winning the fight on 7F. The three Horologium doors use experimental continuations for Chaos, Law and Neutral. They have passed script comparisons. The final battles, endings and clear saves still need testing in play.
 
 The rest of the game still has Redux behavior, including difficulty settings, added features and later story branches. The full main story and endings remain unverified. A mod that replaces translated files or the checked encounter and event dependencies can prevent startup. Disable the conflicting mod in this profile. Cheats can change battle and story outcomes.
+
+## Finding Visualizer A in Delphinus
+
+From the east terminal on 4F, walk four steps west and one north. Use **Forma Search** on that square, then return to the Lab. Visualizer A outlines the walls in dark areas. You can also see the wireframe during battles there.
