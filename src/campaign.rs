@@ -49,7 +49,7 @@ impl Campaign {
         }
     }
 
-    fn check(self, path: &Path) -> Result<bool> {
+    pub(crate) fn check(self, path: &Path) -> Result<bool> {
         let present = exists(path, false)?;
         if present && fs::read_to_string(path)?.trim() != self.id() {
             return Err(WRONG.into());

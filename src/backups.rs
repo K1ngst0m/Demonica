@@ -1,6 +1,6 @@
 //! Mido copies and verifies the entire user tree. Only the SJ slot headers and
 //! the distinction between a field save and the first normal slot live here.
-pub mod emulator;
+pub mod import;
 use crate::campaign::Campaign;
 use mido::{saves, Result};
 use std::{

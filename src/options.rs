@@ -300,7 +300,7 @@ impl Options {
         if let Some(root) = launcher() {
             return Ok(root);
         }
-        self.standalone_root()
+        Self::standalone_root()
     }
     pub fn data(&self) -> Result<PathBuf> {
         // Preserve explicit --data as a single, checked profile. In the launcher
@@ -311,9 +311,9 @@ impl Options {
         if let Some(root) = launcher() {
             return self.campaign.launcher_dir(root);
         }
-        Ok(self.standalone_root()?.join(self.campaign.id()))
+        Ok(Self::standalone_root()?.join(self.campaign.id()))
     }
-    fn standalone_root(&self) -> Result<PathBuf> {
+    pub(crate) fn standalone_root() -> Result<PathBuf> {
         let path = |k: &str| env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
         let base = if cfg!(windows) {
             path("APPDATA").or_else(|| path("LOCALAPPDATA"))

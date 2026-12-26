@@ -1,7 +1,11 @@
 //! Inspect individual slots, but always restore the complete campaign together.
 use super::{language::Language, Line, VISIBLE};
 use crate::{
-    backups::{self, emulator, Slot},
+    backups::{
+        self,
+        import::{self, Import, Source},
+        Slot,
+    },
     campaign::Campaign,
     End,
 };
@@ -24,7 +28,7 @@ enum Page {
     Browse(Browser),
     Preview {
         index: usize,
-        import: emulator::Import,
+        import: Import,
         confirm: bool,
     },
     Slots(usize),
@@ -34,7 +38,7 @@ pub(super) struct History {
     data: PathBuf,
     campaign: Campaign,
     ids: Vec<String>,
-    sources: Vec<PathBuf>,
+    sources: Vec<Source>,
     first: usize,
     visible: Vec<Record>,
     page: Page,
@@ -104,14 +108,17 @@ impl History {
             .collect();
     }
     fn start(&self) -> usize {
-        1 + usize::from(self.campaign == Campaign::Redux) + usize::from(self.first != 0)
+        2 + usize::from(self.first != 0)
     }
     pub fn title(&self) -> &str {
         match self.page {
             Page::Dates => t::SAVE_BACKUPS,
             Page::Sources => t::IMPORT_SAVES,
-            Page::Browse(_) => t::CHOOSE_SAVE_FOLDER,
-            Page::Preview { confirm: true, .. } => "Replace all Redux slots?",
+            Page::Browse(_) => "Choose save folder",
+            Page::Preview { confirm: true, .. } => match self.campaign {
+                Campaign::Redux => "Replace all Redux slots?",
+                Campaign::ClassicPreview => "Replace all Classic slots?",
+            },
             Page::Preview { .. } => t::PREVIEW_SAVES,
             Page::Slots(i) => &self.visible[i].date,
             Page::Confirm(_) => t::RESTORE_BACKUP_PROMPT,
@@ -121,10 +128,7 @@ impl History {
         let row = |s: &str| Line::Setting(l.text(s), String::new(), false);
         match self.page {
             Page::Dates => {
-                let mut lines = vec![row(t::BACK_UP_SAVE_FILES)];
-                if self.campaign == Campaign::Redux {
-                    lines.push(row(t::IMPORT_SAVES));
-                }
+                let mut lines = vec![row(t::BACK_UP_SAVE_FILES), row(t::IMPORT_SAVES)];
                 if self.first > 0 {
                     lines.push(row(t::NEWER_BACKUPS));
                 }
@@ -158,8 +162,16 @@ impl History {
                 lines
             }
             Page::Sources => {
-                let mut lines = vec![row(t::CHOOSE_SAVE_FOLDER)];
-                for (i, profile) in self.sources.iter().enumerate() {
+                let mut lines = vec![row("Choose save folder")];
+                for (i, source) in self.sources.iter().enumerate() {
+                    let Source::Emulator(profile) = source else {
+                        lines.push(Line::Setting(
+                            "Demonica".into(),
+                            l.text(super::label(self.campaign)),
+                            false,
+                        ));
+                        continue;
+                    };
                     let id = profile.file_name().unwrap_or_default().to_string_lossy();
                     let app = profile
                         .ancestors()
@@ -204,12 +216,14 @@ impl History {
     }
     pub fn hint(&self, row: usize, l: &Language) -> String {
         l.text(match self.page {
-            Page::Sources if row==0 => t::PICK_SDMC,
-            Page::Sources => return self.sources[row-1].to_string_lossy().into_owned(),
+            Page::Sources if row==0 && self.campaign==Campaign::Redux => "Choose a Demonica user folder or a Citra or Azahar sdmc folder.",
+            Page::Sources if row==0 => "Choose the Classic user folder with its original campaign marker.",
+            Page::Sources => return self.sources[row-1].path().to_string_lossy().into_owned(),
             Page::Browse(ref b) => return l.path(b.hint()),
             Page::Preview {confirm:true,..} => t::IMPORT_WARNING,
+            Page::Preview {..} if self.campaign==Campaign::ClassicPreview => "This replaces all Classic slots, including the field save. Redux saves stay separate.",
             Page::Preview {..} => "This replaces all Redux slots, including the field save. Classic saves stay separate.",
-            Page::Dates if row==1 && self.campaign==Campaign::Redux => "Close Citra or Azahar first. Preview your US Redux saves before importing.",
+            Page::Dates if row==1 => "Close the other game first. Preview saves from another installation before importing.",
             Page::Dates if row == 0 => self
                 .message
                 .unwrap_or("Copy saved progress only. Save in the game first."),
@@ -266,8 +280,11 @@ impl History {
         Ok(false)
     }
     fn preview_source(&mut self, index: usize) -> Result<()> {
-        let import =
-            emulator::Import::read(&self.sources[index], &self.data).map_err(|_| t::BAD_SOURCE)?;
+        let source = &self.sources[index];
+        let import = Import::read(source, &self.data, self.campaign).map_err(|_| match source {
+            Source::Emulator(_) => t::BAD_SOURCE,
+            Source::Demonica(_) => "Cannot read this profile. Close the other game and choose a different folder for the same campaign.",
+        })?;
         self.page = Page::Preview {
             index,
             import,
@@ -286,8 +303,8 @@ impl History {
                     self.message = Some(t::NO_SAVES_TO_BACK_UP_YET);
                 }
             }
-            Page::Dates if *row == 1 && self.campaign == Campaign::Redux => {
-                self.sources = emulator::discover();
+            Page::Dates if *row == 1 => {
+                self.sources = import::discover(&self.data, self.campaign);
                 self.page = Page::Sources;
                 *row = usize::from(!self.sources.is_empty());
             }
@@ -305,9 +322,14 @@ impl History {
                     *row = 0;
                 }
                 Pick::Open(dir) => {
-                    let sources = emulator::locate(&dir)?;
+                    let sources = import::locate(&dir, self.campaign)?;
                     if sources.is_empty() {
-                        return Err(t::BAD_SOURCE.into());
+                        return Err(if self.campaign == Campaign::ClassicPreview {
+                            "No Classic saves found."
+                        } else {
+                            t::BAD_SOURCE
+                        }
+                        .into());
                     }
                     self.sources = sources;
                     if self.sources.len() == 1 {

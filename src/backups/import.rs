@@ -1,5 +1,6 @@
 //! SJ has two sj00.sav files. The cartridge holds File 01 and the
-//! SD archive holds the field save and Files 02–20. Pair by ID0/ID1.
+//! SD archive holds the field save and Files 02–20. Pair by campaign
+//! in Demonica and by ID0/ID1 in Citra and Azahar.
 use super::{header, path, Campaign, Slot, SLOT_SIZE};
 use mido::{saves, Result};
 use std::{
@@ -65,7 +66,7 @@ fn scan(cards: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-pub fn discover() -> Vec<PathBuf> {
+fn emulators() -> Vec<PathBuf> {
     let mut bases: Vec<_> = ["XDG_DATA_HOME", "APPDATA"]
         .into_iter()
         .filter_map(env::var_os)
@@ -93,7 +94,7 @@ pub fn discover() -> Vec<PathBuf> {
     found
 }
 
-pub fn locate(folder: &Path) -> Result<Vec<PathBuf>> {
+fn locate_emulators(folder: &Path) -> Result<Vec<PathBuf>> {
     let folder = folder.canonicalize()?;
     let mut found = vec![];
     for suffix in ["sdmc/Nintendo 3DS", "Nintendo 3DS", ""] {
@@ -116,21 +117,112 @@ pub fn locate(folder: &Path) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    Demonica(PathBuf), // one profile's user directory, never the shared settings
+    Emulator(PathBuf),
+}
+impl Source {
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Demonica(p) | Self::Emulator(p) => p,
+        }
+    }
+}
+
+pub fn discover(data: &Path, campaign: Campaign) -> Vec<Source> {
+    let mut sources = Vec::new();
+    if let Ok(root) = crate::options::Options::standalone_root() {
+        let profile = root.join(campaign.id());
+        let user = profile.join("user");
+        if profile.canonicalize().ok() != data.canonicalize().ok()
+            && (0..=20).any(|n| path(&user, n).is_file())
+        {
+            sources.push(Source::Demonica(user));
+        }
+    }
+    if campaign == Campaign::Redux {
+        sources.extend(emulators().into_iter().map(Source::Emulator));
+    }
+    sources
+}
+
+pub fn locate(folder: &Path, campaign: Campaign) -> Result<Vec<Source>> {
+    // The Launcher puts Redux directly under recompdata. Standalone has
+    // a redux subdirectory. Both keep Classic in classic-preview-v1.
+    let folder = folder.canonicalize()?;
+    for user in [
+        folder.join(campaign.id()).join("user"),
+        folder.join("user"),
+        folder.clone(),
+    ] {
+        if user.file_name().is_some_and(|n| n == "user")
+            && (user.join("savedata").is_dir() || user.join("extdata").is_dir())
+        {
+            return Ok(vec![Source::Demonica(user)]);
+        }
+    }
+    if campaign == Campaign::Redux {
+        return Ok(locate_emulators(&folder)?
+            .into_iter()
+            .map(Source::Emulator)
+            .collect());
+    }
+    Ok(Vec::new())
+}
+
+// Do not use Session::acquire on someone else's saves: it can create a
+// profile or recover an interrupted restore. A portable copy may have no lock.
+fn lock_source(profile: &Path) -> Result<Option<fs::File>> {
+    let session = profile.join(".session");
+    match session.symlink_metadata() {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Ok(m) if m.is_file() => (),
+        _ => return Err("Invalid source session".into()),
+    }
+    let file = fs::File::open(session)?;
+    file.try_lock_shared()?;
+    Ok(Some(file))
+}
+
 #[derive(PartialEq)]
 pub struct Import {
-    root: PathBuf,
+    source: Source,
+    campaign: Campaign,
     files: Vec<(Slot, Vec<u8>)>,
 }
 
 impl Import {
-    pub fn read(root: &Path, data: &Path) -> Result<Self> {
-        let root = root.canonicalize()?;
+    pub fn read(source: &Source, data: &Path, campaign: Campaign) -> Result<Self> {
+        let root = source.path().canonicalize()?;
         let local = data.canonicalize()?;
         if root.starts_with(&local) || local.starts_with(&root) {
             return Err("Overlapping save folders".into());
         }
-        let cart = archive(&root, CART)?;
-        let sd = archive(&root, SD)?;
+        let _lock;
+        let (cart, sd) = match source {
+            Source::Demonica(user) => {
+                let profile = user.parent().ok_or("Missing profile")?;
+                _lock = lock_source(profile)?;
+                campaign.check(&profile.join("campaign"))?;
+                campaign.check_user(user)?;
+                if campaign == Campaign::Redux
+                    && profile
+                        .file_name()
+                        .is_some_and(|n| n == Campaign::ClassicPreview.id())
+                {
+                    return Err("Classic preview profile".into());
+                }
+                (
+                    archive(&root, "savedata/00040000001CD200")?,
+                    archive(&root, "extdata/0000000000001CD2/sj")?,
+                )
+            }
+            Source::Emulator(_) if campaign == Campaign::Redux => {
+                (archive(&root, CART)?, archive(&root, SD)?)
+            }
+            Source::Emulator(_) => return Err("Emulator saves require Redux".into()),
+        };
         let mut files = vec![];
         for number in 0u8..=20 {
             let Some(dir) = (if number == 1 { &cart } else { &sd }) else {
@@ -140,7 +232,7 @@ impl Import {
             match file.symlink_metadata() {
                 Err(e) if e.kind() == ErrorKind::NotFound => continue,
                 Ok(m) if m.is_file() && m.len() == SLOT_SIZE => (),
-                _ => return Err("Invalid emulator save".into()),
+                _ => return Err("Invalid save slot".into()),
             }
             let mut bytes = Vec::with_capacity(SLOT_SIZE as usize);
             fs::File::open(file)?
@@ -150,9 +242,13 @@ impl Import {
             files.push((slot, bytes));
         }
         if files.is_empty() {
-            return Err("No Redux saves found".into());
+            return Err("No save slots found".into());
         }
-        Ok(Self { root, files })
+        Ok(Self {
+            source: source.clone(),
+            campaign,
+            files,
+        })
     }
 
     pub fn slots(&self) -> impl Iterator<Item = &Slot> {
@@ -160,12 +256,14 @@ impl Import {
     }
 
     pub fn stage(&self, data: &Path, campaign: Campaign) -> Result<TempDir> {
-        if campaign != Campaign::Redux {
-            return Err("Import into Redux only".into());
+        if campaign != self.campaign {
+            return Err("Different campaign".into());
         }
         let user = data.join("user");
-        campaign.check_user(&user)?;
-        if !Self::read(&self.root, data).is_ok_and(|again| &again == self) {
+        if !campaign.check_user(&user)? && campaign == Campaign::ClassicPreview {
+            return Err("Missing Classic save marker".into());
+        }
+        if !Self::read(&self.source, data, campaign).is_ok_and(|again| &again == self) {
             return Err(mido::i18n::SOURCE_CHANGED.into());
         }
         let stage = tempfile::tempdir_in(data)?;
@@ -173,8 +271,8 @@ impl Import {
         if user.try_exists()? {
             saves::hash(&user, Some(&candidate))?;
         }
-        // Only replace the game's own slots. Do not import emulator
-        // metadata. Format both archives just as a clean AJ9E launch does.
+        // Only replace SJ slots. Never copy source settings, mods or
+        // unrelated data. Format both archives just as a clean AJ9E launch does.
         for (name, info) in [
             ("savedata/00040000001CD200", [0x40000u32, 0, 4, 0]),
             ("extdata/0000000000001CD2", [0, 2, 256, 0]),
@@ -217,6 +315,81 @@ mod tests {
     }
 
     #[test]
+    fn transfers_both_campaigns_between_standalone_and_launcher_without_crossing_them() -> Result<()>
+    {
+        use Campaign::{ClassicPreview, Redux};
+        let d = tempfile::tempdir()?;
+        let home = d.path().join("demonica");
+        let library = d.path().join("recompdata");
+        for (mode, wrong) in [(Redux, ClassicPreview), (ClassicPreview, Redux)] {
+            let other = home.join(mode.id());
+            let user = other.join("user");
+            let launcher = mode.launcher_dir(library.clone())?;
+            let running = mode.session(&other)?;
+            let current = mode.session(&launcher)?;
+            put(path(&user, 1).parent().unwrap(), 0, 11)?;
+            let sd = path(&user, 0);
+            put(sd.parent().unwrap(), 0, 12)?;
+            put(sd.parent().unwrap(), 3, 66)?;
+            let source = Source::Demonica(user.clone());
+            for folder in [&home, &other, &user] {
+                assert_eq!(locate(folder, mode)?, [source.clone()]);
+            }
+            assert!(Import::read(&source, &launcher, mode).is_err());
+            drop(running);
+            assert!(Import::read(&source, &other, mode).is_err());
+            assert!(Import::read(&source, &launcher, wrong).is_err());
+            let preview = Import::read(&source, &launcher, mode)?;
+            assert_eq!(
+                preview
+                    .slots()
+                    .map(|s| (s.number, s.level))
+                    .collect::<Vec<_>>(),
+                [(0, 12), (1, 11), (4, 66)]
+            );
+            assert!(preview.stage(&launcher, wrong).is_err());
+            let mut bytes = fs::read(&sd)?;
+            bytes[300] ^= 1;
+            fs::write(&sd, &bytes)?;
+            assert!(preview.stage(&launcher, mode).is_err());
+            assert!(saves::list(&launcher)?.is_empty());
+            bytes[300] ^= 1;
+            fs::write(&sd, bytes)?;
+            let stage = preview.stage(&launcher, mode)?;
+            saves::publish(&launcher, &stage.path().join("user"))?;
+            drop(current);
+            let sources = locate(&library, mode)?;
+            assert_eq!(sources, [Source::Demonica(launcher.join("user"))]);
+            assert_eq!(
+                Import::read(&sources[0], &other, mode)?.files,
+                preview.files
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn portable_classic_copy_needs_its_marker_even_without_a_session_file() -> Result<()> {
+        use Campaign::{ClassicPreview, Redux};
+        let d = tempfile::tempdir()?;
+        let copy = d.path().join(ClassicPreview.id());
+        let data = d.path().join("game");
+        fs::create_dir(&data)?;
+        let user = copy.join("user");
+        put(path(&user, 1).parent().unwrap(), 0, 11)?;
+        let source = Source::Demonica(user.clone());
+        assert!(Import::read(&source, &data, ClassicPreview).is_err());
+        assert!(Import::read(&source, &data, Redux).is_err());
+        fs::write(user.join(".demonica-campaign"), ClassicPreview.id())?;
+        Import::read(&source, &data, ClassicPreview)?;
+        assert!(Import::read(&source, &data, Redux).is_err());
+        fs::write(copy.join("campaign"), Redux.id())?;
+        assert!(Import::read(&source, &data, ClassicPreview).is_err());
+        assert!(!copy.join(".session").exists());
+        Ok(())
+    }
+
+    #[test]
     fn preview_pairs_both_sj00_files_and_never_borrows_from_another_profile() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let data = dir.path().join("game");
@@ -232,11 +405,11 @@ mod tests {
         put(&extra, 6, 66)?;
         put(&extra, 19, 70)?;
         put(&b.join(SD), 1, 25)?;
-        assert_eq!(locate(&sdmc)?, [a.clone(), b]);
+        assert_eq!(locate_emulators(&sdmc)?, [a.clone(), b]);
         for dir in [&a, &cart, &extra] {
-            assert_eq!(locate(dir)?, [a.clone()]);
+            assert_eq!(locate_emulators(dir)?, [a.clone()]);
         }
-        let imp = Import::read(&a, &data)?;
+        let imp = Import::read(&Source::Emulator(a.clone()), &data, Campaign::Redux)?;
         assert_eq!(
             imp.slots()
                 .map(|s| (s.number, s.level, s.clear, s.seconds))
@@ -256,7 +429,7 @@ mod tests {
         assert!(imp.stage(&data, Campaign::Redux).is_err());
         assert!(saves::list(&data)?.is_empty());
         fs::write(&field, [0; 4])?;
-        assert!(Import::read(&a, &data).is_err());
+        assert!(Import::read(&Source::Emulator(a.clone()), &data, Campaign::Redux).is_err());
         Ok(())
     }
 
@@ -272,7 +445,7 @@ mod tests {
         fs::write(user.join("keep"), b"unrelated")?;
         let old = saves::hash(&user, None)?;
         let source = put(&profile.join(CART), 0, 66)?;
-        let imp = Import::read(&profile, &data)?;
+        let imp = Import::read(&Source::Emulator(profile), &data, Campaign::Redux)?;
         let stage = imp.stage(&data, Campaign::Redux)?;
         assert_eq!(saves::hash(&user, None)?, old);
         saves::publish(&data, &stage.path().join("user"))?;

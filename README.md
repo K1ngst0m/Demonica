@@ -47,7 +47,9 @@ Use **Minimap** to see nearby paths, keep a wider overview or hide it. M or RT a
 
 In System Config, remap controls or switch the settings menu to English, Japanese or Simplified Chinese.
 
-To import US Redux saves, close Citra or Azahar. Choose **Save backups → Import saves**, select a profile or its `sdmc` folder and review the slots. Confirming backs up your saves and replaces all Redux slots, including the field save.
+Moving between standalone and RecompLauncher? Close the source game. In the same campaign, open **Save backups → Import saves**. Choose a detected profile or the other installation’s `user` folder. Redux also accepts Citra and Azahar `sdmc` folders.
+
+Review the slots first. Confirming backs up your current saves and replaces **all slots in this campaign**, including the field save.
 
 Data lives in `%APPDATA%\demonica` on Windows, `$XDG_DATA_HOME/demonica` (usually `~/.local/share/demonica`) on Linux, or the game’s `recompdata` folder under RecompLauncher.
 
