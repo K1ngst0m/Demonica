@@ -111,7 +111,7 @@ pub(super) const LOCAL: &[(&str, &str, &str)] = &[
     ("Return to the game.", "ゲームに戻ります。", "继续游戏。"),
     ("This profile is locked to the campaign selected at launch.", "このセーブ先では起動時に選んだモードのみ使えます。", "此存档目录仅用于启动时选择的模式。"),
     ("Classic preview uses selected DS rules. Each campaign has its own saves.", "Classic は DS 版のルールの一部を再現します。セーブデータはモードごとに独立しています。", "Classic 预览采用部分 DS 版规则。两种模式的存档互相独立。"),
-    ("Switch portraits and icons independently of the campaign.", "ゲームモードを変えずに立ち絵やアイコンを切り替えます。", "单独切换立绘和图标，游戏规则保持不变。"),
+    ("DS changes the hero’s face, some portraits and icons. Campaign rules stay the same.", "DS 版の立ち絵とアイコンを一部使用します。ゲームのルールは変わりません。", "DS 美术替换主角面容、部分立绘和图标。游戏规则保持不变。"),
     ("Scale battle EXP for the protagonist, party and reserves.", "主人公と戦闘中の仲魔、ストックの仲魔が得る経験値の倍率です。", "调整主角、出战及后备仲魔获得的战斗经验倍率。"),
     ("Scale battle winnings. Shop prices and treasure stay the same.", "戦闘で得るマッカの倍率です。店の価格や宝箱の中身は変わりません。", "只调整战斗魔货奖励，商店价格与宝箱内容保持不变。"),
     ("Higher values improve 3D detail and increase GPU usage.", "値を上げると 3D 表示が精細になり、GPU の負荷が増えます。", "提高分辨率可以显示更多 3D 细节，也会增加 GPU 负担。"),

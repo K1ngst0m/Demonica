@@ -287,7 +287,7 @@ impl Menu {
                 "This profile is locked to the campaign selected at launch."
             }
             Rules => "Classic preview uses selected DS rules. Each campaign has its own saves.",
-            Portraits => "Switch portraits and icons independently of the campaign.",
+            Portraits => "DS changes the hero’s face, some portraits and icons. Campaign rules stay the same.",
             Exp => "Scale battle EXP for the protagonist, party and reserves.",
             Money => "Scale battle winnings. Shop prices and treasure stay the same.",
             Resolution => "Higher values improve 3D detail and increase GPU usage.",
