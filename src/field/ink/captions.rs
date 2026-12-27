@@ -58,7 +58,7 @@ pub(super) fn read(
         (Target, [105, 56, 12, 7]) => return tile("HP"),
         (Target, [39, 56, 64, 7]) => return tile("ANALYZE LEVEL"),
         (Target | Results, [39, 80, 21, 7]) => return tile("LEVEL"),
-        (Results, [172, 10, 84, 18]) => ("RESULT", Title, 79., 14.4),
+        (Results, [172, 10, 84, 18]) => return tile("RESULT"),
         (Results, [39, 72, 53, 7]) => return tile("ITEMS FOUND"),
         (Results, [69, 64, 23, 7]) => return tile("NEXT"),
         (Results, [39, 88, 48, 7]) => return tile("ANALYZE Lv"),
@@ -69,9 +69,9 @@ pub(super) fn read(
         (Results, [1, 38, 8, 7]) => return tile("Lv"),
         (Results, [1, 27, 14, 10]) => return tile("Lv"),
         // The pulsing green halo has its own adjacent UV and animation.
-        (Results, [177, 46, 78, 18]) => ("LEVEL UP", Flash, 70., 9.2),
+        (Results, [177, 46, 78, 18]) => return tile("LEVEL UP"),
         (Results, [u @ (84 | 95 | 106 | 117), 114, 11, 14]) => {
-            (["0", "1", "2", "3"][(u - 84) / 11], Outlined, 8.8, 9.4)
+            return tile(["0", "1", "2", "3"][(u - 84) / 11])
         }
         (Config, [0, 54, 64, 10]) => ("CONFIG", Title, 44., 7.9),
         (Config, [0, 34, 54, 10]) => ("SETTING", Title, 42., 7.6),

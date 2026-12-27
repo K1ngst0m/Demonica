@@ -11,20 +11,24 @@ use zakuro_gpu::{
 pub(crate) const S: usize = 4;
 
 // The lower party HUD is rebuilt on the host and never samples the Vulkan
-// replacement. Share the two decoded masks generated at font startup.
+// replacement. Share the decoded masks generated at font startup.
 use std::sync::OnceLock;
 static OUTCOMES: OnceLock<Sheet> = OnceLock::new();
 static AMOUNTS: OnceLock<Sheet> = OnceLock::new();
+static RESULTS: OnceLock<Sheet> = OnceLock::new();
 
 #[allow(dead_code)] // The offline font exporter never displays a party HUD.
 pub(crate) fn impact(data: &[u8], width: u32) -> Option<&'static [[u8; 4]]> {
+    let key = texture_id(data);
     let atlas = match width {
         128 => AMOUNTS.get()?,
-        256 => OUTCOMES.get()?,
+        256 => OUTCOMES
+            .get()
+            .filter(|a| a.key == key)
+            .or_else(|| RESULTS.get())?,
         _ => return None,
     };
-    (atlas.pitch == width as usize * S && atlas.key == texture_id(data))
-        .then_some(atlas.pixels.as_slice())
+    (atlas.pitch == width as usize * S && atlas.key == key).then_some(atlas.pixels.as_slice())
 }
 
 // The metrics and the atlas rectangles below are for the AJ9E files only.
@@ -515,7 +519,10 @@ fn ui_sheets(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> 
             }
             "levelup001.stex" => labels([0, 37, 162, 26]),
             "title_menu001.stex" => labels([12, 64, 104, 64]),
-            "result001.stex" => labels([170, 10, 86, 36]),
+            "result001.stex" => {
+                labels([170, 28, 86, 18]);
+                sheet.result_labels();
+            }
             "sort_menu001.stex" => labels([0, 0, 66, 22]),
             "automap001.cmp" => labels([34, 12, 45, 48]),
             _ => {}
@@ -552,6 +559,8 @@ pub fn write(
             Some(&AMOUNTS)
         } else if name.ends_with("/battle_up001.cmp.png") {
             Some(&OUTCOMES)
+        } else if name.ends_with("/result001.stex.png") {
+            Some(&RESULTS)
         } else {
             None
         };
@@ -641,6 +650,84 @@ mod tests {
         })?;
         assert_eq!(files.len() - ui.len(), 145);
         assert!(ui.is_subset(&files));
+        Ok(())
+    }
+
+    // Downsample the new ink into cartridge texels. A shifted or re-spaced
+    // word can have the right total weight but a very different footprint.
+    #[test]
+    #[ignore = "requires DEMONICA_TEST_REDUX"]
+    fn battle_ink_tracks_the_cartridge_masks() -> Result<()> {
+        let path = std::env::var_os("DEMONICA_TEST_REDUX").ok_or("Missing Redux image")?;
+        let game = Title::load(std::path::Path::new(&path))?;
+        let mut matched = 0;
+        ui_sheets(&game, |name, sheet| {
+            let source = match name.as_str() {
+                "Interface/battle_up001.cmp.png" => "Tex/stex/battle/battle_up001.cmp",
+                "Interface/number003.cmp.png" => "Tex/stex/NumberFont/number003.cmp",
+                "Interface/result001.stex.png" => "Tex/stex/result/result001.stex",
+                _ => return Ok(()),
+            };
+            let file = game.romfs.as_ref().unwrap().lookup(source)?;
+            let bytes = game
+                .read_romfs(&file, 0, file.data_size.try_into()?)
+                .unwrap();
+            let raw = source
+                .ends_with(".cmp")
+                .then(|| crate::compression::unpack(bytes).unwrap());
+            let pixels = &raw.as_deref().unwrap_or(bytes)[128..];
+            let w = sheet.pitch / S;
+            let check = |[x, y, width, height]: [usize; 4], dark: bool, limit: f64| {
+                let ink = |[l, _, _, a]: [u8; 4]| {
+                    f64::from(if dark { 255 - l } else { l }) * f64::from(a)
+                };
+                let mut error = 0.;
+                let mut total = 0.;
+                for j in y..y + height {
+                    for i in x..x + width {
+                        let wanted = ink(sample_texel(
+                            pixels,
+                            TextureFormat::La8,
+                            w as u32,
+                            i as u32,
+                            j as u32,
+                        ));
+                        let mut sum = 0.;
+                        for row in j * S..(j + 1) * S {
+                            let k = row * sheet.pitch + i * S;
+                            sum += sheet.pixels[k..k + S].iter().copied().map(ink).sum::<f64>();
+                        }
+                        error += (wanted - sum / (S * S) as f64).abs();
+                        total += wanted;
+                    }
+                }
+                assert!(
+                    error < limit * total,
+                    "{name} at ({x},{y}) relative error {}",
+                    error / total
+                );
+            };
+            if source.contains("battle_up") {
+                check([11, 95, 30, 8], true, 0.26);
+                check([11, 110, 31, 7], true, 0.26);
+                check([95, 43, 33, 12], false, 0.10);
+                for i in 0..4 {
+                    check([176, i * 19, 80, 18], false, 0.25);
+                }
+            } else if source.contains("number003") {
+                for i in 0..10 {
+                    check([i % 5 * 16, i / 5 * 22, 16, 20], false, 0.12);
+                }
+                check([80, 27, 40, 16], false, 0.12);
+            } else {
+                check([172, 10, 84, 18], false, 0.17);
+                check([177, 46, 78, 18], false, 0.21);
+                check([84, 114, 44, 14], false, 0.20);
+            }
+            matched += 1;
+            Ok(())
+        })?;
+        assert_eq!(matched, 3);
         Ok(())
     }
 

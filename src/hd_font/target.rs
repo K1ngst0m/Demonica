@@ -23,13 +23,18 @@ fn oval((x, y): Point, (a, b): Point, w: f32, h: f32) -> f32 {
 struct Pen {
     strokes: Vec<(Point, Point, f32)>,
     radius: f32,
+    bars: Vec<(Point, Point)>,
 }
 impl Pen {
     fn new(width: f32) -> Self {
         Self {
             strokes: Vec::new(),
+            bars: Vec::new(),
             radius: width / 2.,
         }
+    }
+    fn flat(&mut self, a: Point, b: Point) {
+        self.bars.push((a, b))
     }
     fn path(&mut self, p: &[Point]) {
         for pair in p.windows(2) {
@@ -39,25 +44,22 @@ impl Pen {
         }
     }
     // Chained quadratic arcs. Endpoints share the same nib as the stems.
-    fn curve(&mut self, mut start: Point, arcs: &[(Point, Point)]) {
-        for &(ctrl, end) in arcs {
-            let mut prev = start;
-            for i in 1..=8 {
-                let t = i as f32 / 8.;
-                let blend = |a: f32, b: f32, c: f32| {
-                    (1. - t) * (1. - t) * a + 2. * (1. - t) * t * b + t * t * c
-                };
-                let point = (blend(start.0, ctrl.0, end.0), blend(start.1, ctrl.1, end.1));
-                self.path(&[prev, point]);
-                prev = point;
-            }
-            start = end;
-        }
+    fn curve(&mut self, start: Point, arcs: &[(Point, Point)]) {
+        self.path(&super::impact::curve(start, arcs));
     }
     fn distance(&self, p: Point) -> f32 {
+        let mut d = f32::INFINITY;
+        for &((x, y), (a, b)) in &self.bars {
+            let (u, v) = (a - x, b - y);
+            let len = u.hypot(v);
+            let (i, j) = (p.0 - x, p.1 - y);
+            let along = (i * u + j * v) / len;
+            let across = (i * v - j * u).abs() / len;
+            d = d.min((across - self.radius).max(-along).max(along - len));
+        }
         self.strokes
             .iter()
-            .fold(f32::INFINITY, |d, &(a, b, r)| d.min(line(p, a, b, r)))
+            .fold(d, |d, &(a, b, r)| d.min(line(p, a, b, r)))
     }
     fn r(&mut self, x: f32, y: f32, k: f32) {
         let p = |u: f32, v: f32| (x + u * k, y + v * k);
@@ -74,11 +76,11 @@ impl Pen {
 }
 
 fn affinity(n: usize) -> Pen {
-    let mut pen = Pen::new(1.14);
+    let mut pen = Pen::new(1.04);
     match n {
         0 => {
             pen.path(&[(3., 12.35), (3., 3.95), (7.25, 12.35), (7.25, 3.95)]);
-            pen.path(&[(12.7, 6.35), (12.7, 12.35)]);
+            pen.path(&[(12.7, 6.15), (12.7, 12.35)]);
             pen.curve(
                 (9.5, 6.35),
                 &[((9.5, 8.), (9.5, 10.9)), ((9.5, 13.9), (12.7, 11.6))],
@@ -126,8 +128,8 @@ fn affinity(n: usize) -> Pen {
             pen.path(&[(11., 8.46), (13.18, 12.37)]);
         }
         5 => {
-            pen.radius = 0.67;
-            pen.path(&[(3.23, 7.68), (12.39, 7.68)]);
+            pen.radius = 0.65;
+            pen.flat((3.25, 7.67), (12.19, 7.67));
         }
         _ => {
             pen.radius = 0.78;
@@ -144,103 +146,296 @@ fn affinity(n: usize) -> Pen {
     pen
 }
 
-fn name(stock: bool) -> Pen {
-    let mut p = Pen::new(0.98);
-    let y = if stock { 4.55 } else { 3.67 };
-    let mut t = |x: f32| {
-        p.path(&[(x, y + 0.45), (x, y + 5.2)]);
-        p.curve((x, y + 5.2), &[((x, y + 6.6), (x + 1.17, y + 6.23))]);
-        p.path(&[(x - 1., y + 1.87), (x + 1.15, y + 1.87)]);
-    };
-    t(if stock { 26.84 } else { 21.94 });
+// The two inverse captions share the same o, t and baseline metrics.
+// Fit separate advances to the source, including the short descender on
+// the g. Stems and the crossbars have flat cuts, not round caps.
+fn registration(stock: bool) -> Pen {
+    let mut p = Pen::new(0.84);
+    let (t, y) = if stock { (26.29, 4.39) } else { (21.99, 3.39) };
+    p.flat((t, y + 0.17), (t, y + 5.36));
+    p.flat((t - 1.17, y + 1.92), (t + 1.38, y + 1.92));
+    p.curve((t, y + 5.28), &[((t, y + 6.48), (t + 1.16, y + 6.03))]);
     if stock {
-        p.path(&[(11.37, 4.65), (11.37, 10.81)]);
-        p.path(&[(13.55, 6.33), (13.55, 10.81)]);
-        p.curve((13.55, 7.27), &[((16.61, 5.06), (16.61, 7.68))]);
-        p.path(&[(16.61, 7.68), (16.61, 10.81)]);
+        p.flat((11.88, 4.39), (11.88, 10.6));
+        p.flat((13.53, 5.87), (13.53, 10.6));
         p.curve(
-            (23.59, 4.98),
+            (13.58, 7.26),
             &[
-                ((20.58, 3.8), (20.58, 5.99)),
-                ((20.58, 6.87), (22.18, 7.55)),
-                ((23.79, 8.11), (23.79, 9.42)),
-                ((23.79, 11.75), (20.33, 10.4)),
+                ((13.96, 6.02), (15.19, 6.02)),
+                ((16.48, 6.02), (16.48, 7.56)),
+            ],
+        );
+        p.flat((16.48, 7.43), (16.48, 10.60));
+        p.curve(
+            (23.49, 4.97),
+            &[
+                ((20.58, 3.94), (20.58, 6.03)),
+                ((20.58, 6.92), (22.19, 7.49)),
+                ((23.85, 8.15), (23.85, 9.19)),
+                ((23.85, 11.23), (20.49, 10.04)),
             ],
         );
         p.curve(
-            (36.82, 6.64),
+            (36.46, 6.22),
             &[
-                ((33.86, 5.82), (33.86, 8.63)),
-                ((33.86, 11.49), (36.82, 10.54)),
+                ((33.52, 5.40), (33.52, 8.30)),
+                ((33.52, 10.96), (36.46, 10.22)),
             ],
         );
-        p.path(&[(38.36, 4.6), (38.36, 10.81)]);
-        p.path(&[(38.36, 9.06), (40.77, 6.41)]);
-        p.path(&[(39.34, 8.08), (41.1, 10.78)]);
+        p.flat((37.91, 4.33), (37.91, 10.63));
+        p.flat((38.03, 8.69), (40.78, 5.84));
+        p.flat((39.14, 7.48), (41.15, 10.61));
     } else {
-        p.path(&[(11.65, 9.81), (11.65, 3.77), (14.96, 9.81), (14.96, 3.77)]);
-        p.r(26.77, 3.8, 0.706);
+        p.flat((11.52, 3.44), (11.52, 9.57));
+        p.flat((11.51, 3.62), (15.36, 9.34));
+        p.flat((15.36, 3.44), (15.36, 9.57));
+        p.flat((27.12, 3.39), (27.12, 9.57));
         p.curve(
-            (32.6, 7.53),
+            (27.12, 3.92),
             &[
-                ((32.6, 5.34), (34.19, 5.34)),
-                ((35.71, 5.34), (35.71, 7.53)),
+                ((30.65, 3.34), (30.65, 5.04)),
+                ((30.65, 6.53), (27.12, 6.46)),
             ],
         );
-        p.path(&[(35.71, 7.53), (32.6, 7.53)]);
-        p.curve((32.6, 7.53), &[((32.6, 10.42), (35.38, 9.54))]);
-        p.path(&[(40.03, 5.44), (40.03, 9.62)]);
-        p.curve((40.03, 9.62), &[((40.03, 11.61), (37.3, 10.91))]);
+        p.curve(
+            (28.65, 6.43),
+            &[
+                ((30.23, 6.42), (30.51, 8.05)),
+                ((30.63, 8.86), (30.96, 9.26)),
+            ],
+        );
+        p.curve(
+            (32.22, 7.33),
+            &[((32.22, 5.00), (33.87, 5.00)), ((35.48, 5.), (35.48, 7.22))],
+        );
+        p.flat((32.21, 7.29), (35.88, 7.29));
+        p.curve((32.22, 7.22), &[((32.22, 10.43), (35.37, 9.07))]);
+        p.flat((39.76, 4.85), (39.76, 9.03));
+        p.curve((39.76, 8.89), &[((39.76, 11.26), (36.98, 10.36))]);
     }
     p
 }
 
-fn digits() -> Pen {
-    let mut p = Pen::new(1.94);
-    p.path(&[(13.35, 1.98), (13.35, 9.25)]);
-    p.radius = 0.53;
-    p.path(&[(11.48, 2.13), (13.82, 1.5)]);
-    p.path(&[(12.92, 9.78), (13.79, 9.78)]);
-    p.radius = 0.92;
-    p.curve(
-        (18.97, 2.61),
-        &[((23.1, 0.46), (23.1, 3.67)), ((23.1, 5.08), (21.3, 6.7))],
-    );
-    p.path(&[(21.3, 6.7), (18.7, 9.36), (23.23, 9.36)]);
-    p.curve(
-        (26.85, 2.46),
+// The analysis counters have pronounced thick and thin strokes. The
+// top of 1 is angled, 2 has a flat foot and 3 sweeps below the baseline.
+fn counters() -> Vec<Vec<Point>> {
+    use super::impact::curve;
+    let mut two = curve(
+        (18.03, 3.16),
         &[
-            ((30.64, 0.74), (30.64, 3.25)),
-            ((30.64, 4.77), (28.4, 5.35)),
-            ((31.28, 5.16), (31.28, 7.17)),
-            ((31.28, 9.05), (26.66, 10.04)),
+            ((18.20, 0.76), (21.14, 0.76)),
+            ((23.98, 0.76), (23.98, 3.39)),
+            ((23.98, 5.18), (22.08, 6.83)),
         ],
     );
-    p
+    two.extend([
+        (20.10, 8.75),
+        (24.18, 8.75),
+        (24.18, 10.27),
+        (17.69, 10.27),
+        (17.69, 9.31),
+        (20.47, 6.53),
+    ]);
+    two.extend(curve(
+        (20.47, 6.53),
+        &[
+            ((21.98, 4.98), (21.98, 3.34)),
+            ((21.98, 1.83), (20.66, 1.83)),
+            ((19.35, 1.83), (18.73, 3.51)),
+        ],
+    ));
+    let mut three = curve(
+        (26.13, 2.64),
+        &[
+            ((26.8, 0.78), (29.07, 0.78)),
+            ((31.72, 0.78), (31.72, 2.98)),
+            ((31.72, 4.39), (29.72, 5.05)),
+            ((32.24, 5.08), (32.24, 7.13)),
+            ((32.24, 10.3), (25.53, 11.11)),
+        ],
+    );
+    three.extend(curve(
+        (25.46, 10.43),
+        &[((30.2, 9.51), (30.2, 7.25)), ((30.2, 5.55), (27.59, 5.91))],
+    ));
+    three.extend(curve(
+        (27.59, 5.01),
+        &[
+            ((29.63, 4.31), (29.63, 3.03)),
+            ((29.63, 1.92), (28.62, 1.92)),
+            ((27.42, 1.92), (26.78, 2.94)),
+        ],
+    ));
+    vec![
+        vec![
+            (11.07, 1.89),
+            (14.26, 0.83),
+            (14.26, 10.25),
+            (12.29, 10.25),
+            (12.29, 2.53),
+            (11.07, 2.84),
+        ],
+        two,
+        three,
+    ]
 }
 
 // Return signed distances to the light ink and to the whole silhouette,
 // respectively. The game colours these two LA8 channels at draw time.
 fn question(p: Point, wide: bool) -> f32 {
     let (x, y) = p;
-    let sx = if wide { 1.16 } else { 1. };
-    let q = ((x - 1.2) / sx, y);
+    let sx = if wide { 1.21 } else { 1. };
+    let q = ((x - if wide { 1.08 } else { 1.25 }) / sx, y);
     let ring = oval(q, (10.67, 10.33), 4.7, 2.8)
         .max(-oval(q, (10.31, 10.35), 2.37, 1.43))
         .max((10.1 - q.0).min(y - 10.43));
-    ring.min(oval(q, (10.45, 15.97), 1.14, 1.09))
+    ring.min(oval(q, (10.49, 16.13), 1.14, 1.09))
         .min(line(q, (10.51, 12.5), (10.51, 13.57), 0.78))
 }
 
 fn bang(p: Point) -> f32 {
-    let (x, y) = p;
-    let k = ((x - 8.) * 0.49 - (y - 15.5) * 0.87).clamp(0., 11.95);
-    let (dx, dy) = (x - 8. - k * 0.49, y - 15.5 + k * 0.87);
-    (dx.hypot(dy) - 1.05 - k * 0.135).min(oval(p, (5.47, 20.24), 2.3, 2.3))
+    let cut = super::impact::distance(
+        &[&[(12.39, 3.11), (16.94, 5.77), (8.54, 17.51), (6.62, 16.55)]],
+        p,
+    );
+    cut.min(oval(p, (5.49, 20.47), 2.11, 2.19))
+}
+
+// RESULT has a curved leg on R and a hairline S. LEVEL UP uses a
+// separate extended face, with a second quad for the green bloom.
+fn result_title() -> Pen {
+    let mut p = Pen::new(1.51);
+    p.flat((2.25, 2.), (2.25, 16.2));
+    p.flat((2.25, 2.73), (9.3, 2.73));
+    p.curve(
+        (9.23, 2.73),
+        &[
+            ((12.75, 2.73), (12.75, 5.95)),
+            ((12.75, 9.04), (9.12, 9.04)),
+        ],
+    );
+    p.flat((2.28, 9.04), (9.3, 9.04));
+    p.curve(
+        (8.25, 9.04),
+        &[
+            ((11.12, 9.04), (11.86, 11.75)),
+            ((12.24, 13.78), (13.23, 15.62)),
+        ],
+    );
+    p.flat((17.25, 2.), (17.25, 16.25));
+    for (y, end) in [(2.75, 27.7), (8.75, 26.72), (15.5, 27.97)] {
+        p.flat((17.62, y), (end, y));
+    }
+    p.curve(
+        (40.13, 5.45),
+        &[
+            ((40.13, 2.61), (35.03, 2.61)),
+            ((29.81, 2.61), (29.81, 5.43)),
+            ((29.81, 8.34), (35.15, 8.56)),
+            ((40.68, 8.98), (40.68, 12.23)),
+            ((40.68, 15.62), (35.13, 15.62)),
+            ((29.57, 15.62), (29.57, 12.12)),
+        ],
+    );
+    p.flat((44.19, 1.9), (44.19, 11.95));
+    p.curve(
+        (44.19, 11.89),
+        &[
+            ((44.19, 15.62), (49.95, 15.62)),
+            ((55.76, 15.62), (55.76, 11.89)),
+        ],
+    );
+    p.flat((55.76, 11.92), (55.76, 1.9));
+    p.flat((59.76, 2.), (59.76, 16.25));
+    p.flat((60., 15.5), (70.19, 15.5));
+    p.flat((68.01, 2.75), (81.52, 2.75));
+    p.flat((74.76, 2.8), (74.76, 16.2));
+    p
+}
+fn level_up() -> Pen {
+    let mut p = Pen::new(2.07);
+    for (x, len) in [(5.14, 7.35), (14.15, 7.23), (33.77, 7.21), (42.89, 7.09)] {
+        p.flat((x, 4.06), (x, 12.51));
+        p.flat((x, 11.47), (x + len, 11.47));
+    }
+    for x in [14.15, 33.77] {
+        p.flat((x, 5.1), (x + 7.18, 5.1));
+        p.flat((x, 8.19), (x + 6.34, 8.19));
+    }
+    p.flat((22.73, 4.57), (26.28, 12.12));
+    p.flat((30.67, 4.57), (27.12, 12.12));
+    p.flat((55.8, 4.), (55.8, 9.71));
+    p.curve(
+        (55.8, 9.56),
+        &[
+            ((55.8, 11.56), (59.31, 11.56)),
+            ((62.84, 11.56), (62.84, 9.56)),
+        ],
+    );
+    p.flat((62.84, 4.), (62.84, 9.71));
+    p.flat((66.14, 4.02), (66.14, 12.57));
+    p.flat((66.17, 5.1), (70.91, 5.1));
+    p.curve(
+        (70.88, 5.1),
+        &[((72.79, 5.1), (72.79, 6.94)), ((72.79, 8.84), (70.9, 8.84))],
+    );
+    p.flat((66.14, 8.84), (71., 8.84));
+    p
 }
 
 impl Sheet {
-    fn stamp(&mut self, [x, y, w, h]: [usize; 4], draw: impl Fn(Point) -> (f32, f32)) {
+    pub(super) fn result_labels(&mut self) {
+        for (cell, pen) in [
+            ([172, 10, 84, 18], result_title()),
+            ([177, 46, 78, 18], level_up()),
+        ] {
+            self.stamp(cell, |p| (-1., pen.distance(p)));
+        }
+        // The analysis counters on result001 are monoline. They do not
+        // use the tapered, descending figures from battle_up001.
+        let mut one = Pen::new(1.5);
+        one.flat((5.74, 3.29), (5.74, 11.));
+        one.flat((3.11, 5.45), (5.94, 3.58));
+        let mut two = Pen::new(1.34);
+        two.curve(
+            (3.46, 5.38),
+            &[
+                ((3.46, 3.69), (5.62, 3.69)),
+                ((7.67, 3.69), (7.67, 5.53)),
+                ((7.67, 6.32), (5.62, 7.59)),
+                ((3.49, 8.82), (3.49, 10.36)),
+            ],
+        );
+        two.flat((3.47, 10.24), (8.3, 10.24));
+        let mut three = Pen::new(1.34);
+        three.curve(
+            (3.56, 5.03),
+            &[
+                ((3.86, 3.69), (5.59, 3.69)),
+                ((7.21, 3.69), (7.21, 5.29)),
+                ((7.21, 6.84), (4.94, 6.84)),
+            ],
+        );
+        three.curve(
+            (4.94, 6.84),
+            &[
+                ((7.68, 6.84), (7.68, 8.58)),
+                ((7.68, 10.39), (5.58, 10.39)),
+                ((3.73, 10.39), (3.44, 9.37)),
+            ],
+        );
+        for (i, pen) in [None, Some(one), Some(two), Some(three)].iter().enumerate() {
+            self.stamp([84 + i * 11, 114, 11, 14], |p| {
+                let d = match pen {
+                    None => oval(p, (5.5, 7.), 2.25, 3.41).abs() - 0.69,
+                    Some(pen) => pen.distance(p),
+                };
+                (d, d - 1.46)
+            });
+        }
+    }
+
+    pub(super) fn stamp(&mut self, [x, y, w, h]: [usize; 4], draw: impl Fn(Point) -> (f32, f32)) {
         let coverage = |d: f32| ((0.5 - d * S as f32).clamp(0., 1.) * 255.).round() as u8;
         for dy in 0..h * S {
             for dx in 0..w * S {
@@ -275,34 +470,36 @@ impl Sheet {
     pub(super) fn target(&mut self) {
         self.plain_affinities(27, 0);
         self.affinities(151, 76, 1.);
-        let mut k = Pen::new(1.14);
-        k.path(&[(8.99, 1.8), (8.99, 10.39)]);
-        k.path(&[(8.99, 6.91), (13.78, 1.8)]);
-        k.path(&[(10.56, 5.25), (14., 10.41)]);
+        let mut k = Pen::new(1.12);
+        k.flat((9.05, 1.42), (9.05, 10.9));
+        k.flat((9.12, 6.44), (13.9, 1.33));
+        k.flat((10.8, 4.94), (14.26, 10.76));
         self.stamp([103, 31, 16, 12], |p| {
             (
                 -1.,
                 k.distance(p)
-                    .min(oval(p, (4.15, 6.1), 2.38, 4.3).abs() - 0.61),
+                    .min(oval(p, (4.26, 6.11), 2.53, 4.48).abs() - 0.57),
             )
         });
-        let figures = digits();
+        let figures = counters();
+        let contours = figures.iter().map(Vec::as_slice).collect::<Vec<_>>();
         self.stamp([95, 43, 33, 12], |p| {
-            let zero = oval(p, (5., 5.6), 3.49, 4.9).max(-oval(p, (5., 5.6), 1.57, 3.93));
-            (-1., zero.min(figures.distance(p)))
+            let q = (p.0, (p.1 - 5.6).abs().max(0.91) - 0.91);
+            let zero = oval(q, (5., 0.), 3.5, 3.96).max(-oval(q, (5., 0.), 1.5, 2.87));
+            (-1., zero.min(super::impact::distance(&contours, p)))
         });
         for stock in [false, true] {
-            let ink = name(stock);
+            let ink = registration(stock);
             self.stamp([0, if stock { 106 } else { 92 }, 52, 14], |p @ (x, y)| {
                 let (u, v) = ((x - 26.).abs(), (y - 7.).abs());
                 let edge = (v - 6.).max((u + v - 25.5) * std::f32::consts::FRAC_1_SQRT_2);
                 let mut d = ink.distance(p);
                 if stock {
-                    d = d.min(oval(p, (30.73, 8.57), 1.6, 2.26).abs() - 0.48)
+                    d = d.min(oval(p, (30.04, 8.24), 1.61, 2.27).abs() - 0.42)
                 } else {
                     d = d
-                        .min(oval(p, (18.12, 7.56), 1.54, 2.24).abs() - 0.47)
-                        .min(oval(p, (38.54, 7.45), 1.49, 2.04).abs() - 0.47)
+                        .min(oval(p, (18.26, 7.24), 1.56, 2.26).abs() - 0.42)
+                        .min(oval(p, (38.34, 6.99), 1.48, 1.95).abs() - 0.42)
                 }
                 ((edge + 1.).max(-d), edge)
             });
@@ -311,13 +508,16 @@ impl Sheet {
             let d = bang(p);
             (d, d - 1.65)
         });
-        for (cell, k) in [([67, 99, 26, 26], 0.72), ([99, 97, 26, 30], 1.)] {
+        for (cell, k, dx, dy) in [
+            ([67, 99, 26, 26], 0.74, 6., 2.86),
+            ([99, 97, 26, 30], 1., 4.12, 0.),
+        ] {
             let cy = cell[3] as f32 * 0.5;
             self.stamp(cell, |p| {
                 let disc = oval(p, (13., cy), 12., 12.);
-                let mark = bang(((p.0 - 13.) / k + 10., (p.1 - cy) / k + 13.)) * k;
+                let mark = bang(((p.0 - dx) / k, (p.1 - dy) / k)) * k;
                 (
-                    mark.min((disc + 2.).max(1.46 - mark)),
+                    mark.min((disc + 2.).max(1.65 - mark)),
                     disc.min(mark - 1.46),
                 )
             });
@@ -325,19 +525,24 @@ impl Sheet {
         // Both cross marks next to the diamonds have a stepped silhouette.
         for (x, y, r) in [(194, 99, 14), (224, 96, 16)] {
             self.stamp([x, y, 2 * r, 2 * r], |(a, b)| {
-                let (u, v) = ((a - r as f32).abs(), (b - r as f32).abs());
-                let d = ((u - v).abs() - 0.39 * r as f32).max(u + v - 1.27 * r as f32)
-                    * std::f32::consts::FRAC_1_SQRT_2;
+                let (u, v) = (
+                    (a - r as f32).abs(),
+                    (b - r as f32 + if r == 14 { 1. } else { 0. }).abs(),
+                );
+                let (bar, span) = if r == 14 { (4.76, 17.5) } else { (5.86, 21.5) };
+                let d = ((u - v).abs() - bar).max(u + v - span) * std::f32::consts::FRAC_1_SQRT_2;
                 (d, d - 1.7)
             });
         }
-        for (cell, wide) in [([132, 100, 24, 24], false), ([162, 98, 28, 28], true)] {
+        for (cell, wide) in [([132, 100, 24, 24], false), ([162, 99, 28, 28], true)] {
             let r = cell[2] as f32 * 0.5;
             self.stamp(cell, |(x, y)| {
+                // The larger diamond is one row higher within its tile.
+                let y = if wide { y + 1. } else { y };
                 let d = ((x - r).abs() + (y - r).abs() - r) * std::f32::consts::FRAC_1_SQRT_2;
                 let glyph = question((x, (y - r) / (if wide { 1.2 } else { 1. }) + 12.), wide);
                 let edge = d.max((x - r).abs().max((y - r).abs()) - r + 1.);
-                ((edge + 1.8).max(-glyph), edge)
+                ((edge + if wide { 1.42 } else { 2.15 }).max(-glyph), edge)
             });
         }
     }
@@ -395,7 +600,7 @@ mod tests {
                         | (67..93, 99..125)
                         | (99..125, 97..127)
                         | (132..156, 100..124)
-                        | (162..190, 98..126)
+                        | (162..190, 99..127)
                         | (194..222, 99..127)
                         | (224..256, 96..128)
                 );

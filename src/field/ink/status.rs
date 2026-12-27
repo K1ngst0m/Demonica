@@ -10,7 +10,6 @@ pub(super) enum Plate {
     Affinity(u8),
     Title,
     Neon,
-    Flash,
     Arrow(bool),
     Level,
     Attribute,
@@ -105,8 +104,7 @@ impl Plate {
             | Self::Tile(..)
             | Self::Affinity(_)
             | Self::Neon
-            | Self::Title
-            | Self::Flash => return,
+            | Self::Title => return,
             Self::Tab => (36., 12.),
             Self::Level => (24., 9.),
             Self::Attribute => (34., 16.),

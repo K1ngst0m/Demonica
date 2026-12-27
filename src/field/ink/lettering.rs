@@ -45,13 +45,8 @@ pub(super) fn paint(
 ) -> bool {
     let [x, y, w, h] = g.rect;
     let (weight, outline, neon) = match label.plate {
-        Plate::Title => (
-            if label.text == "RESULT" { 0.09 } else { 0.128 },
-            false,
-            false,
-        ),
+        Plate::Title => (0.128, false, false),
         Plate::Neon => (0.158, label.text == "SELECT", label.text != "SELECT"),
-        Plate::Flash => (0.21, false, false),
         _ => return false,
     };
     let (height, width) = (h * label.height, w * label.width);

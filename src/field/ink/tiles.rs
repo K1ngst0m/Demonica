@@ -28,7 +28,7 @@ pub(super) fn remember(sources: &mut Vec<Source>, page: Page, data: &[u8]) {
     if data.len() != pitch * height * 2 || sources.iter().any(|s| s.page == page) {
         return;
     }
-    if page == Target {
+    if matches!(page, Target | Results) {
         // Also used by the battle sprites on the guest LCD. This includes
         // the fine curves on the badges as well as the square captions.
         if let Some(mask) = pack::impact(data, pitch as u32) {
