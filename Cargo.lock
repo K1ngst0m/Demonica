@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "demonica"
-version = "0.1.0-preview"
+version = "0.1.1-preview"
 dependencies = [
  "ab_glyph",
  "chrono",
