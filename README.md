@@ -45,7 +45,7 @@ System Config and RecompLauncher share display, volume and battle rewards (1Ã—â€
 
 **Dungeon view** fits the 3D view to your window from 16:10 to 21:9 in immersive mode. Choose **Original 5:3** to keep the original framing. **Frame interpolation** smooths cameras, battles and menus on shared Vulkan. It starts on for new profiles. You can switch it off in Display to reduce GPU load. Sprite frames and movies keep their original timing. For recorded inputs, use `--interpolation` to enable it.
 
-Use **Minimap** to see nearby paths, keep a wider overview or hide it. M or RT always opens the full map while walking.
+Use **Minimap** to see nearby paths, keep a wider overview or hide it. M or RT opens the full map while walking. In immersive mode, using a controller hides the map buttons. Touch the screen, move the mouse or use the keyboard to bring them back.
 
 In System Config, remap controls or switch the settings menu to English, Japanese or Simplified Chinese.
 

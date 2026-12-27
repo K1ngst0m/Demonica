@@ -1,3 +1,4 @@
+mod impact;
 use mido::Result;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Write};
@@ -461,6 +462,8 @@ fn ui_sheets(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> 
         let file = name.rsplit('/').next().unwrap();
         let mut labels = |rect| sheet.labels(&atlas[128..], TextureFormat::La8, rect);
         match file {
+            "number003.cmp" => sheet.damage(),
+            "battle_up001.cmp" => sheet.weak(),
             "levelup001.stex" => labels([0, 37, 162, 26]),
             "title_menu001.stex" => labels([12, 64, 104, 64]),
             "result001.stex" => labels([170, 10, 86, 36]),

@@ -57,6 +57,7 @@ pub struct Desktop {
     pub peek: bool,
     pub style: crate::field::Style,
     pub map_open: bool,
+    pub map_buttons: bool,
     map_return: crate::desktop_choice::MapReturn,
     trigger: bool,
     consume_back: bool,
@@ -143,6 +144,7 @@ impl Desktop {
             switch_pack: false,
             style: o.layout,
             map_open: false,
+            map_buttons: false,
             map_return: Default::default(),
             trigger: false,
             consume_back: false,
@@ -213,6 +215,23 @@ impl Desktop {
         let mut buttons = Vec::new();
         let page = self.last.as_ref().map_or("", |p| p.page);
         for event in self.events.poll_iter() {
+            // Use the last intentional input, not controller presence.
+            // A stationary mouse or a drifting stick must not flip the HUD.
+            match &event {
+                Event::KeyDown { repeat: false, .. }
+                | Event::MouseButtonDown { .. }
+                | Event::MouseWheel { .. }
+                | Event::FingerDown { .. }
+                | Event::FingerMotion { .. } => self.map_buttons = true,
+                Event::MouseMotion { xrel, yrel, .. } if *xrel != 0. || *yrel != 0. => {
+                    self.map_buttons = true
+                }
+                Event::GamepadButtonDown { .. } => self.map_buttons = false,
+                Event::GamepadAxisMotion { value, .. } if value.unsigned_abs() > 12000 => {
+                    self.map_buttons = false
+                }
+                _ => {}
+            }
             // The file manager can still own keyboard focus during a drop.
             if let Event::DropFile {
                 window_id,

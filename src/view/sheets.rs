@@ -1536,10 +1536,12 @@ impl PageFlow {
             && !hud.search
             && !hud.tutorial
             && !hud.stats
-            && matches!(
+            // The dimmed mission index can match the pixel signature of
+            // the scanner during a tab swap. A real scan has live map draws.
+            && (matches!(
                 plan.page,
                 "scene" | "mission-transition" | "list" | "dossier" | "deck" | "deck-transition"
-            )
+            ) || (plan.page == "scan" && !hud.map && !hud.scanning))
             && !(plan.page == "deck" && plan.commands.is_some() && !grid.mission_index())
         {
             *plan = Layout::empty("mission-transition");
@@ -2137,6 +2139,11 @@ mod tests {
         assert!(outgoing.hold_menu());
         assert!(outgoing.parts.is_empty());
         assert!(outgoing.touch(80., 101.).is_none());
+        for (frame, page) in [(5, "scan"), (6, "list")] {
+            outgoing.page = page;
+            flow.advance(&mut outgoing, &s, frame, Hud::default());
+            assert!(outgoing.hold_menu());
+        }
         outgoing.page = "scene";
         flow.advance(&mut outgoing, &s, 20, Hud::default());
         assert_eq!(outgoing.page, "scene");

@@ -289,6 +289,7 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                 } else {
                     field::Viewport::default()
                 };
+                field.map_buttons = desktop.as_ref().is_some_and(|d| d.map_buttons);
                 field.begin(
                     &mut s.gpu,
                     style,

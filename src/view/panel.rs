@@ -386,8 +386,12 @@ impl Layout {
             }
             "deck" => self.block(i..n, Tone::Dark),
             "list" | "fusion-list" if self.partners.is_some() => {
-                self.block(i..i + 1, Tone::Dark);
-                self.block(i + 1..n, Tone::Dark);
+                let split = i + self.parts[i..]
+                    .iter()
+                    .take_while(|p| p.dest[0] >= 190.)
+                    .count();
+                self.block(split..n, Tone::Dark);
+                self.block(i..split, Tone::Dark);
             }
             "list" | "fusion-list"
                 if self.row_list.is_some_and(|r| {

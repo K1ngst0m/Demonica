@@ -47,7 +47,7 @@ impl Grid<'_> {
             && (0..=10).contains(&(mid - title))
             && (0..=10).contains(&(end - mid))
     }
-    fn menu(&self) -> Option<Menu> {
+    fn menu(&self, ends: &[u16; 9]) -> Option<Menu> {
         // Probe the gap between cursor and type. Even and odd menus are
         // centred on the same baseline, half a row apart.
         let center = (53..=133).step_by(10).min_by_key(|&y| {
@@ -72,7 +72,8 @@ impl Grid<'_> {
                     }
                 })
             });
-            if let Some(x) = right {
+            let extent = usize::from(ends[((y - 53) / 10) as usize]);
+            if let Some(x) = right.max(extent.checked_sub(1)) {
                 first = first.min(y);
                 last = last.max(y);
                 end = end.max(x);
@@ -112,7 +113,9 @@ impl Layout {
         }
     }
     pub(super) fn choices(&mut self, g: &Grid<'_>, hud: Hud) {
-        let Some(m) = g.menu() else { return };
+        let Some(m) = g.menu(&hud.choice_ends) else {
+            return;
+        };
         let rows = ChoiceRows {
             first: m.first,
             focus: m.center,
@@ -352,6 +355,16 @@ mod tests {
         }
         lcd
     }
+    #[test]
+    fn choices_keep_inactive_lines_when_letters_are_drawn_after_the_lcd() {
+        let screen = (Arc::new(panel()), 320, 240);
+        let mut ends = [0; 9];
+        ends[1] = 254;
+        ends[3] = 84;
+        let m = Grid(&screen).menu(&ends).unwrap();
+        assert_eq!((m.first, m.center, m.last, m.width), (63, 123, 123, 288));
+    }
+
     #[test]
     fn carry_over_choices_leave_the_inheritance_list_visible() {
         let lower = (Arc::new(panel()), 320, 240);

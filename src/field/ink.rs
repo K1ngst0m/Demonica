@@ -69,6 +69,9 @@ enum Page {
     Cells(usize),
     Status,
     Journal,
+    Briefing,
+    Tab,
+    Commands,
     Digits(usize),
     Other,
 }
@@ -120,6 +123,20 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
         let dt = (v[3][2][1] - v[0][2][1]) * h as f32;
         [u, t, du.round() as usize, dt.round() as usize]
     };
+    use status::Plate::{Outlined, Plain, Tab};
+    let label = |text, plate, width, height, shift| {
+        (
+            Face::Label(status::Label {
+                text,
+                plate,
+                width,
+                height,
+                shift,
+            }),
+            1,
+            1,
+        )
+    };
     let (face, cw, ch) = match (w, h, r[REG_TEXTURE0_FORMAT]) {
         (1024, 256, 11) => (Face::Small, 14, 15),
         (256, 64, 11) => (Face::Large, 17, 21),
@@ -141,7 +158,35 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
             };
             (Face::Label(label), 1, 1)
         }
-        (64, 32, 5) if !lower && matches!(cell, [_, _, 7 | 8, 12]) => (Face::Digit, 1, 1),
+        (64, 32, 5) if matches!(cell, [_, _, 7 | 8, 12] | [_, _, 5, 8]) => (Face::Digit, 1, 1),
+        (512, 256, 0) if !lower => match cell {
+            [372, 225, 40, 14] => label("Client", Plain, 0.87, 0.64, -0.03),
+            [412, 225, 40, 14] => label("Offer", Plain, 0.78, 0.64, -0.075),
+            _ => return,
+        },
+        (256, 256, 5) if lower && cell == [156, 110, 100, 10] => {
+            label("MAIN MISSION", Plain, 0.89, 0.8, 0.)
+        }
+        (256, 256, 5) if lower && cell == [156, 120, 100, 10] => {
+            label("EXTRA MISSION", Plain, 0.94, 0.8, 0.)
+        }
+        (256, 256, 5) if lower && cell == [36, 84, 36, 12] => label("MAIN", Tab, 0.80, 0.68, 0.02),
+        (256, 256, 5) if lower && cell == [0, 72, 36, 12] => label("EXTRA", Tab, 0.87, 0.68, 0.02),
+        (512, 256, 4) if lower => {
+            let (text, width) = match cell {
+                [385, 224, 42, 28] => ("Combat", 0.92),
+                [428, 0, 42, 28] => ("Talk", 0.54),
+                [428, 28, 42, 28] => ("Retreat", 0.92),
+                [385, 196, 42, 28] => ("Config", 0.85),
+                [256, 0, 42, 28] => ("Skill", 0.56),
+                [256, 28, 42, 28] => ("Item", 0.60),
+                [428, 84, 42, 28] => ("Change", 0.94),
+                [428, 140, 42, 28] => ("Defend", 0.93),
+                [428, 56, 42, 28] => ("Cmdr. Skill", 0.99),
+                _ => return,
+            };
+            label(text, Outlined, width, 0.305, -0.015)
+        }
         (256, 256, 5) if lower && u == 0 && matches!(t, 198 | 214) => {
             (if t == 198 { Face::Done } else { Face::Active }, 1, 1)
         }
@@ -163,7 +208,7 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
         let addr = r[REG_TEXTURE0_ADDRESS];
         let n = match r[REG_TEXTURE0_FORMAT] {
             0 => w * h * 4,
-            5 => w * h * 2,
+            4 | 5 => w * h * 2,
             _ => w * h / 2,
         } as usize;
         let page = match draw.pages.iter().find(|p| p.0 == addr && p.1 == n) {
@@ -182,6 +227,7 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
                 c
             }
             (Face::Equipment | Face::Skills | Face::Label(_), Page::Status)
+            | (Face::Label(_), Page::Journal | Page::Commands | Page::Tab | Page::Briefing)
             | (Face::Done | Face::Active, Page::Journal) => ' ',
             (_, Page::Cells(base)) if cw > 1 => {
                 let Some(c) = code(base + (t / ch) * (w as usize / cw) + u / cw) else {
@@ -191,13 +237,36 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
             }
             _ => return,
         };
-        draw.letters.push(Letter {
-            lower,
-            rect: [x, y, right - x, bottom - y],
-            tint: tint.map(|v| (255. * v).round() as u8),
-            face,
-            c,
-        });
+        let mut color = tint.map(|v| (255. * v).round() as u8);
+        if lower && face == Face::Large && color[..3] == [8, 41, 82] {
+            color[..3].copy_from_slice(&[223, 242, 253]);
+        }
+        // This tile contains two stacked captions, not a single narrow word.
+        if matches!(page, Page::Commands) && cell == [428, 56, 42, 28] {
+            for (i, (text, width)) in [("Cmdr.", 0.79), ("Skill", 0.57)].into_iter().enumerate() {
+                let h = (bottom - y) / 2.;
+                draw.letters.push(Letter {
+                    lower,
+                    rect: [x, y + i as f32 * h, right - x, h],
+                    tint: color,
+                    face: label(text, Outlined, width, 0.65, (width - 0.96) * 0.5).0,
+                    c,
+                });
+            }
+        } else {
+            draw.letters.push(Letter {
+                lower,
+                rect: [x, y, right - x, bottom - y],
+                tint: color,
+                face,
+                c,
+            });
+        }
+        // The live tab is also the original physical R key. Its plate
+        // is painted opaquely at composition time; leave the hit cue intact.
+        if matches!(page, Page::Tab) {
+            return;
+        }
         for p in v {
             p[1][3] = 0.;
         }
@@ -287,6 +356,10 @@ impl Ink {
                     0x08B99B6BFE46009D => Some(Page::Cells(345)),
                     0x5D4D8EA8E7DC1FE3 => Some(Page::Cells(135)),
                     0x93EF549D7D19D6A6 => Some(Page::Cells(270)),
+                    0xA8592804C8324BA5 => Some(Page::Briefing),
+                    0xDB29DBBCC139A7E5 => Some(Page::Tab),
+                    0x90B9E689A9E6B1FD => Some(Page::Commands),
+                    0x8EDD50CD48880385 => Some(Page::Digits(5)),
                     0xF5247810CD4022F5 => Some(Page::Digits(7)),
                     0x034A727CBA60AE0C => Some(Page::Digits(8)),
                     0xD88C7798B5EFA774 => Some(Page::Status),
@@ -413,7 +486,12 @@ fn words(mut line: &[Letter], mut render: impl FnMut(&[Letter])) {
                 || g.rect[1] != y
                 || g.rect[3] != h
                 || gap < -0.01
-                || gap > h * 0.135
+                || gap
+                    > h * if first.face == Face::Tiny {
+                        0.19
+                    } else {
+                        0.135
+                    }
             {
                 break;
             }
@@ -432,6 +510,10 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
         .unwrap()
         .px_bounds()
         .height();
+    // Dialogue is revealed one glyph at a time. Accumulate advances only
+    // within an existing word and re-anchor after guest spaces or effects.
+    // No lookahead: revealing the next letter cannot move earlier ones.
+    let mut pen: Option<(Letter, f32)> = None;
     words(run, |word| {
         let first = word[0];
         if matches!(first.face, Face::Equipment | Face::Skills) {
@@ -498,6 +580,9 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
                 fit,
                 x - left + (span - fit * total) * 0.5 + span * label.shift,
             )
+        } else if word.len() == 1 && first.face != Face::Digit && first.c.is_ascii_digit() {
+            let fit = (span / total).clamp(sy * 0.89, sy * 1.08);
+            (fit, x - left + (span - fit * total) * 0.5)
         } else if matches!(first.face, Face::Dialogue | Face::Speaker) {
             // These cells contain only ink. Fitting the extra bearings
             // would turn i and l into hairlines as dialogue is revealed.
@@ -505,11 +590,38 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
                 return;
             };
             let bounds = outline.px_bounds();
-            let fit = (span * 0.90 / bounds.width()).min(sy * 1.1);
-            (
-                fit,
-                x - left + (span - fit * bounds.width()) * 0.5 - fit * bounds.min.x,
-            )
+            let fit = sy
+                * if first.face == Face::Speaker {
+                    1.02
+                } else {
+                    0.905
+                };
+            let bearing = fit * bounds.min.x;
+            let start = x - left + (span - fit * bounds.width()) * 0.5 - bearing;
+            let mut at = start;
+            if let Some((prev, next)) = pen {
+                let gap = x - prev.rect[0] - prev.rect[2];
+                if first.face == prev.face
+                    && prev.rect[1] == y
+                    && prev.rect[3] == height
+                    && gap >= -0.01
+                    && gap < height * 0.45
+                {
+                    let drift = height * 0.12;
+                    let space = if gap >= height * 0.18 {
+                        height * 0.255
+                    } else {
+                        0.
+                    };
+                    // Do not let a wide following letter paint backwards
+                    // into the last completed cell during typewriter reveal.
+                    at = (next + space)
+                        .clamp(start - drift, start + drift)
+                        .max(prev.rect[0] + prev.rect[2] - left - bearing);
+                }
+            }
+            pen = Some((first, at + advance(&first) * fit));
+            (fit, at)
         } else {
             let fit = if badge {
                 (span * 0.82 / total).min(sy * 0.96)
@@ -557,7 +669,7 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
                 if x >= 0 && y >= 0 && x < w as i32 && y < h as i32 && cov > 0. {
                     let start = (y as usize * w as usize + x as usize) * 4;
                     if badge {
-                        let radius = (height * 0.052).round().max(1.) as i32;
+                        let radius = (height * ratio * 0.067).round().max(1.) as i32;
                         for b in (y - radius).max(0)..=(y + radius).min(h as i32 - 1) {
                             for a in (x - radius).max(0)..=(x + radius).min(w as i32 - 1) {
                                 let at = (b as usize * w as usize + a as usize) * 4;

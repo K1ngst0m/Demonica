@@ -89,6 +89,8 @@ pub struct Hud {
     pub skill_panel: bool,
     pub equipment: bool,
     pub map: bool,
+    map_buttons: bool,
+    pub choice_ends: [u16; 9],
     pub legend: bool,
     pub panorama: bool,
     pub credit_footer: bool,
@@ -113,6 +115,7 @@ thread_local! {
 #[derive(Default)]
 pub struct Field {
     pub visible: Hud,
+    pub map_buttons: bool,
     pub hits: hits::Hits,
     pub ink: ink::Ink,
     pending: Option<Hud>,
@@ -146,6 +149,7 @@ impl Field {
             rewards: previous.rewards.next(),
             prior_labels: previous.labels,
             hd_titles: titles,
+            map_buttons: self.map_buttons,
             readback: !gpu.shows_directly(),
             ink: ink && style == Style::Immersive,
             pen: (hd_labels && style == Style::Immersive).then(lettering::Pen::default),
@@ -366,6 +370,77 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
             {
                 ink::record(true, r, v);
             }
+            // The fixed ingredient now lives with the profile. Omit the
+            // split plus signs and the detached halves of background equals
+            // signs, retaining the active pair's complete equals sign.
+            if state.style == Style::Immersive
+                && state.stats
+                && dim == 0x1000080
+                && r[REG_TEXTURE0_FORMAT] == 5
+                && [right - x, bottom - y] == [14., 14.]
+                && v[0][2][1] == 98. / 128.
+                && ((matches!(layer, 232 | 233 | 245) && x == 94. && v[0][2][0] == 42. / 256.)
+                    || (layer == 245 && x == 196. && v[0][2][0] == 58. / 256.))
+            {
+                for p in v.iter_mut() {
+                    p[1][3] = 0.;
+                }
+            }
+            // Keep the automap itself, including the changing tiles under
+            // each touch target. Drop both the icon and its shadow.
+            if state.map
+                && !state.map_buttons
+                && state.style == Style::Immersive
+                && layer == 243
+                && dim == 0x1000100
+                && r[REG_TEXTURE0_FORMAT] == 5
+                && [right - x, bottom - y] == [28., 28.]
+                && matches!((x, y), (291., 72. | 106. | 140.) | (1., 174.))
+            {
+                for p in v.iter_mut() {
+                    p[1][3] = 0.;
+                }
+            }
+            if state.ink {
+                let choice = layer == 35
+                    && dim == 0x1000040
+                    && r[REG_TEXTURE0_FORMAT] == 11
+                    && x >= 49.
+                    && (44. ..=124.).contains(&y)
+                    && (y - 44.) % 10. == 0.;
+                if choice && v[0][1][3] > 0. && x < right {
+                    // Menu width and row count used to come from the ink
+                    // on the lower LCD. Retain the extents for hit testing.
+                    let end = &mut state.choice_ends[(y as usize - 44) / 10];
+                    *end = (*end).max(right.ceil() as u16);
+                }
+                if choice
+                    || (layer == 243
+                        && ((dim == 0x4000100 && state.map && y == 1.)
+                            || (dim == 0x800400 && y == 15.)))
+                    || (layer == 155
+                        && state.rewards.showing
+                        && ((dim == 0x800400 && matches!(y, 178. | 190.)) || dim == 0x400020))
+                    || (state.stats
+                        && state.hd_titles
+                        && matches!(layer, 234 | 246 | 247)
+                        && dim == 0x400020
+                        && bottom - y == 8.)
+                    || (state.stats
+                        && matches!(layer, 233 | 245 | 246)
+                        && dim == 0x800400
+                        && (14. ..188.).contains(&y))
+                    || (state.hd_titles
+                        && ((state.mission && layer == 155 && dim == 0x1000100 && y == 0.)
+                            || (state.mission_rows && layer == 37 && x == 68. && y == 224.)
+                            || (layer == 155
+                                && dim == 0x2000100
+                                && right - x == 42.
+                                && bottom - y == 28.)))
+                {
+                    ink::record(true, r, v);
+                }
+            }
             hits::record(r, layer, v);
             if layer == 155 && dim == 0x1000080 && state.rewards.showing {
                 state.rewards.lower([x, y, right, bottom]);
@@ -505,10 +580,13 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
     BATCH.set(state);
     if state.ink
         && state.hd_titles
-        && state.stats
-        && layer == 52
-        && right <= 210.
-        && matches!(dim, 0x1000100 | 0x400020)
+        && ((state.stats && layer == 52 && right <= 210. && matches!(dim, 0x1000100 | 0x400020))
+            || (state.journal_heading
+                && layer == 42
+                && dim == 0x2000100
+                && x == 14.
+                && matches!(y, 33. | 53.))
+            || (layer == 155 && state.rewards.showing && dim == 0x400020))
     {
         ink::record(false, r, v);
     }
@@ -542,6 +620,7 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
     if state.ink
         && r[REG_TEXTURE0_FORMAT] == 11
         && ((layer == 35 && matches!(dim, 0x1000200 | 0x800100) && y >= 160. && bottom <= 244.)
+            || (matches!((layer, y), (37, 196.) | (41, 26.)) && dim == 0x1000040)
             || (layer == 42 && dim == 0x1000040 && state.mission && y >= 85. && bottom <= 218.)
             || (layer == 42
                 && state.journal_heading

@@ -4,6 +4,7 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Plate {
     Plain,
+    Tab,
     Outlined,
     Level,
     Attribute,
@@ -69,6 +70,9 @@ pub(super) fn label([u, v, w, h]: [usize; 4]) -> Option<Label> {
 }
 
 pub(super) fn digit([u, v, w, h]: [usize; 4], step: usize) -> Option<char> {
+    if step == 5 && v == 0 && w == 5 && h == 8 && u % 5 == 0 {
+        return char::from_digit((u / 5) as u32, 10);
+    }
     if w != step || h != 12 || u % step != 0 || !matches!(v, 0 | 12) {
         return None;
     }
@@ -88,6 +92,7 @@ impl Plate {
     pub fn draw(self, data: &mut [u8], stride: u32, [x, y, w, h]: [f32; 4], tint: [u8; 4]) {
         let (sw, sh) = match self {
             Self::Plain | Self::Outlined => return,
+            Self::Tab => (36., 12.),
             Self::Level => (24., 9.),
             Self::Attribute => (34., 16.),
             Self::Combat => (79., 14.),
@@ -100,6 +105,7 @@ impl Plate {
             for i in x.floor() as usize..((x + w).ceil() as usize).min(stride as usize) {
                 let u = (i as f32 + 0.5 - x) * sw / w;
                 let (rgb, a) = match self {
+                    Self::Tab => ([192. + (v - 6.).abs() * 6., 233. - v * 3., 255.], 1.),
                     Self::Level => (
                         [0.; 3],
                         edge((10.5 - (u - 12.).abs()).min(3.5 - (v - 4.5).abs())),
@@ -121,7 +127,11 @@ impl Plate {
                 if a > 0. {
                     let off = (j * stride as usize + i) * 4;
                     for c in 0..3 {
-                        data[off + c] = (rgb[c] * tint[c] as f32 / 255.).round() as u8;
+                        data[off + c] = if self == Self::Tab {
+                            rgb[c] as u8
+                        } else {
+                            (rgb[c] * tint[c] as f32 / 255.).round() as u8
+                        };
                     }
                     data[off + 3] = (a * tint[3] as f32).round() as u8;
                 }
