@@ -70,7 +70,7 @@ impl Layout {
         let split = 180.;
         let stats = split / 208.;
         let rows = (400. - split) / 320.;
-        let y = 210. - 176. * rows;
+        let y = 207. - 176. * rows;
         self.add(false, [0., 0., 208., 224.], 0., 0., stats);
         self.badge([0., 0., 93., 12.], 0., 196., 1.);
         self.badge([236., 0., 84., 12.], split - 84., 196., 1.);
@@ -83,7 +83,7 @@ impl Layout {
         );
         self.add(true, [0., 12., 320., 176.], split, y, rows);
         // Confirm has its own row. Keep Reset by the source card.
-        self.add(true, [175., 224., 35., 12.], 355., y + 9., 1.);
+        self.add(true, [160., 220., 52., 20.], 343., y + 5., 1.);
         self.note(40., 210., 1.);
     }
 }

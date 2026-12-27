@@ -14,6 +14,7 @@ pub(super) enum Plate {
     Level,
     Attribute,
     Combat,
+    Button(char),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,6 +100,7 @@ impl Plate {
     pub fn draw(self, data: &mut [u8], stride: u32, [x, y, w, h]: [f32; 4], tint: [u8; 4]) {
         let (sw, sh) = match self {
             Self::Arrow(_) => (10., 14.),
+            Self::Button(_) => (12., 12.),
             Self::Plain
             | Self::Outlined
             | Self::Tile(..)
@@ -134,6 +136,37 @@ impl Plate {
                         let outline = edge((6. - dy).min((u - 0.5 - dy) * 0.707));
                         let t = edge((5. - dy).min((u - 2. - dy).min(77. - dy - u) * 0.707));
                         ([9. + 15. * t, 42. + 68. * t, 85. + 135. * t], outline)
+                    }
+                    Self::Button(key) => {
+                        // X has a white face on a blue disc. A and Y are
+                        // punched out of the tinted disc on the source sheet.
+                        let (dx, dy) = ((u - 6.).abs(), v - 6.);
+                        let radius = dx.hypot(dy);
+                        let stroke = match key {
+                            'A' => ((dx - dy * 0.375 - 1.18).abs() * 0.936)
+                                .min((dy - 0.83).abs().max(dx - 1.52)),
+                            'X' => (dx - dy.abs() * 0.78).abs() * 0.789,
+                            'Y' if dy < 0.15 => (dx + dy * 0.77).abs() * 0.793,
+                            'Y' => dx,
+                            _ => unreachable!(),
+                        };
+                        let glyph = edge((0.59 - stroke).min(3.08 - dy.abs()));
+                        if key == 'X' {
+                            let inside = edge(4.86 - radius);
+                            (
+                                [0., 74., 132.].map(|c| c * inside * (1. - glyph) + 255. * glyph),
+                                edge(5.92 - radius),
+                            )
+                        } else {
+                            (
+                                [255.; 3],
+                                edge(if key == 'Y' {
+                                    4.38 - radius
+                                } else {
+                                    5.08 - radius
+                                }) * (1. - glyph),
+                            )
+                        }
                     }
                     Self::Arrow(right) => {
                         let u = if right { 10. - u } else { u };

@@ -20,15 +20,16 @@ pub(super) fn remember(sources: &mut Vec<Source>, page: Page, data: &[u8]) {
     use Page::*;
     let (pitch, height) = match page {
         Gauge | Config => (128, 64),
-        Moon => (128, 128),
+        Moon | Visor => (128, 128),
         Target | Results | TargetList | Fusion => (256, 128),
-        Journal => (256, 256),
+        Journal | Status => (256, 256),
         _ => return,
     };
-    if data.len() != pitch * height * 2 || sources.iter().any(|s| s.page == page) {
+    let bytes = if page == Status { 4 } else { 2 };
+    if data.len() != pitch * height * bytes || sources.iter().any(|s| s.page == page) {
         return;
     }
-    if matches!(page, Target | Results) {
+    if matches!(page, Target | Results | Fusion | Status | Visor) {
         // Also used by the battle sprites on the guest LCD. This includes
         // the fine curves on the badges as well as the square captions.
         if let Some(mask) = pack::impact(data, pitch as u32) {
@@ -41,10 +42,10 @@ pub(super) fn remember(sources: &mut Vec<Source>, page: Page, data: &[u8]) {
             return;
         }
     }
-    let fmt = if page == Moon {
-        TextureFormat::Rgba4
-    } else {
-        TextureFormat::La8
+    let fmt = match page {
+        Moon => TextureFormat::Rgba4,
+        Status => TextureFormat::Rgba8,
+        _ => TextureFormat::La8,
     };
     let texels = (0..pitch * height)
         .map(|i| {

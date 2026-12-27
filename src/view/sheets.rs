@@ -2702,7 +2702,9 @@ mod tests {
         assert!(matches!(point(218., 165.), Some((0..=151, 110..=132))));
         assert!(matches!(point(309., 147.), Some((154..=305, 93..=114))));
         assert!(matches!(point(352., 200.), Some((154..=305, 165..=186))));
-        assert!(matches!(point(367., 104.), Some((175..=209, 224..=235))));
+        assert_eq!(point(351., 101.), Some((168, 230))); // X
+        assert_eq!(point(375., 101.), Some((192, 230))); // RESET
+        assert_eq!(point(392., 101.), Some((209, 230)));
         assert_eq!(point(275., 219.), None);
         assert_eq!(point(368., 226.), None);
     }

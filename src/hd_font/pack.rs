@@ -1,5 +1,6 @@
 mod impact;
 mod target;
+mod visor;
 use mido::Result;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Write};
@@ -16,19 +17,18 @@ use std::sync::OnceLock;
 static OUTCOMES: OnceLock<Sheet> = OnceLock::new();
 static AMOUNTS: OnceLock<Sheet> = OnceLock::new();
 static RESULTS: OnceLock<Sheet> = OnceLock::new();
+static STATUS: OnceLock<Sheet> = OnceLock::new();
+static FUSION: OnceLock<Sheet> = OnceLock::new();
+static VISOR: OnceLock<Sheet> = OnceLock::new();
 
 #[allow(dead_code)] // The offline font exporter never displays a party HUD.
 pub(crate) fn impact(data: &[u8], width: u32) -> Option<&'static [[u8; 4]]> {
     let key = texture_id(data);
-    let atlas = match width {
-        128 => AMOUNTS.get()?,
-        256 => OUTCOMES
-            .get()
-            .filter(|a| a.key == key)
-            .or_else(|| RESULTS.get())?,
-        _ => return None,
-    };
-    (atlas.pitch == width as usize * S && atlas.key == key).then_some(atlas.pixels.as_slice())
+    [&AMOUNTS, &OUTCOMES, &RESULTS, &STATUS, &FUSION, &VISOR]
+        .into_iter()
+        .filter_map(OnceLock::get)
+        .find(|a| a.pitch == width as usize * S && a.key == key)
+        .map(|a| a.pixels.as_slice())
 }
 
 // The metrics and the atlas rectangles below are for the AJ9E files only.
@@ -358,6 +358,7 @@ fn build(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> Resu
     status.labels(&atlas[128..], TextureFormat::Rgba8, [0, 66, 75, 35]);
     status.labels(&atlas[128..], TextureFormat::Rgba8, [0, 102, 82, 22]);
     status.plain_affinities(151, 99);
+    status.unregistered(true);
     add("Interface/status_up001.cmp.png".into(), status)?;
     // The red and green stat deltas are a colour sheet, unlike the five
     // white numeric masks. Keep the original outlines and palette intact.
@@ -513,6 +514,8 @@ fn ui_sheets(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> 
         let mut labels = |rect| sheet.labels(&atlas[128..], TextureFormat::La8, rect);
         match file {
             "number003.cmp" => sheet.damage(),
+            "fusion001.cmp" => sheet.unregistered(false),
+            "scan_visor001.cmp" => sheet.visor(),
             "battle_up001.cmp" => {
                 sheet.notices();
                 sheet.target();
@@ -561,6 +564,12 @@ pub fn write(
             Some(&OUTCOMES)
         } else if name.ends_with("/result001.stex.png") {
             Some(&RESULTS)
+        } else if name.ends_with("/status_up001.cmp.png") {
+            Some(&STATUS)
+        } else if name.ends_with("/fusion001.cmp.png") {
+            Some(&FUSION)
+        } else if name.ends_with("/scan_visor001.cmp.png") {
+            Some(&VISOR)
         } else {
             None
         };
@@ -657,12 +666,15 @@ mod tests {
     // word can have the right total weight but a very different footprint.
     #[test]
     #[ignore = "requires DEMONICA_TEST_REDUX"]
-    fn battle_ink_tracks_the_cartridge_masks() -> Result<()> {
+    fn interface_ink_tracks_the_cartridge_masks() -> Result<()> {
         let path = std::env::var_os("DEMONICA_TEST_REDUX").ok_or("Missing Redux image")?;
         let game = Title::load(std::path::Path::new(&path))?;
         let mut matched = 0;
-        ui_sheets(&game, |name, sheet| {
+        build(&game, |name, sheet| {
             let source = match name.as_str() {
+                "Interface/status_up001.cmp.png" => "Tex/stex/Status/status_up001.cmp",
+                "Interface/fusion001.cmp.png" => "Tex/stex/demonica_menu/fusion001.cmp",
+                "Interface/scan_visor001.cmp.png" => "Tex/stex/scan_visor/scan_visor001.cmp",
                 "Interface/battle_up001.cmp.png" => "Tex/stex/battle/battle_up001.cmp",
                 "Interface/number003.cmp.png" => "Tex/stex/NumberFont/number003.cmp",
                 "Interface/result001.stex.png" => "Tex/stex/result/result001.stex",
@@ -687,7 +699,11 @@ mod tests {
                     for i in x..x + width {
                         let wanted = ink(sample_texel(
                             pixels,
-                            TextureFormat::La8,
+                            if source.contains("status_up") {
+                                TextureFormat::Rgba8
+                            } else {
+                                TextureFormat::La8
+                            },
                             w as u32,
                             i as u32,
                             j as u32,
@@ -707,7 +723,15 @@ mod tests {
                     error / total
                 );
             };
-            if source.contains("battle_up") {
+            if source.contains("scan_visor") {
+                for y in [92, 104, 116] {
+                    check([44, y, 84, 12], false, 0.22);
+                }
+            } else if source.contains("status_up") {
+                check([14, 132, 32, 10], true, 0.38);
+            } else if source.contains("fusion001") {
+                check([0, 41, 36, 14], true, 0.38);
+            } else if source.contains("battle_up") {
                 check([11, 95, 30, 8], true, 0.26);
                 check([11, 110, 31, 7], true, 0.26);
                 check([95, 43, 33, 12], false, 0.10);
@@ -727,7 +751,7 @@ mod tests {
             matched += 1;
             Ok(())
         })?;
-        assert_eq!(matched, 3);
+        assert_eq!(matched, 6);
         Ok(())
     }
 

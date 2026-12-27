@@ -88,6 +88,7 @@ enum Page {
     Moon,
     Target,
     Fusion,
+    Visor,
     Config,
     SourceSkill,
     TargetList,
@@ -126,6 +127,9 @@ fn code(id: usize) -> Option<char> {
 }
 
 pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
+    record_at(lower, r, v, false);
+}
+pub(super) fn record_at(lower: bool, r: &[u32], v: &mut [Vertex], inherited: bool) {
     let [x, y, ..] = v[0][0];
     let [right, bottom, ..] = v[3][0];
     let tint = v[0][1];
@@ -172,6 +176,7 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
             1,
             1,
         ),
+        (256, 256, 0) if !lower && cell == [0, 130, 60, 14] => (Face::Caption, 1, 1),
         (256, 256, 0) if !lower => {
             let Some(label) = status::label(cell) else {
                 return;
@@ -179,8 +184,11 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
             (Face::Label(label), 1, 1)
         }
         (64, 32, 5) if matches!(cell, [_, _, 7 | 8, 12] | [_, _, 5, 8]) => (Face::Digit, 1, 1),
-        (128, 64, 5) | (128, 128, 4) | (256, 128, 5) => (Face::Caption, 1, 1),
+        (128, 64, 5) | (128, 128, 4 | 5) | (256, 128, 5) => (Face::Caption, 1, 1),
         (512, 256, 0) if lower && cell == [475, 31, 36, 16] => (Face::Caption, 1, 1),
+        (256, 256, 5) if lower && cell == [27, 243, 12, 12] && x == 162. && y == 224. => {
+            (Face::Caption, 1, 1)
+        }
         (256, 256, 5)
             if lower
                 && matches!(
@@ -188,13 +196,14 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
                     [0, 5 | 25, 36, 10]
                         | [0, 246, 54, 10]
                         | [72, 0 | 84, 36, 12]
+                        | [144, 0, 36, 12]
                         | [112, 236, 14, 10]
                 ) =>
         {
             (Face::Caption, 1, 1)
         }
         (512, 256, 0) if !lower => match cell {
-            [465, 1, 46, 14] | [477, 17, 34, 12] => (Face::Caption, 1, 1),
+            [453, 223, 14, 14] | [465, 1, 46, 14] | [477, 17, 34, 12] => (Face::Caption, 1, 1),
             [372, 225, 40, 14] => label("Client", Plain, 0.87, 0.64, -0.03),
             [412, 225, 40, 14] => label("Offer", Plain, 0.78, 0.64, -0.075),
             _ => return,
@@ -310,6 +319,31 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
         // List focus raises the current plate over its neighbours. The
         // guest draws those rows first. Move only their ink, never the hit
         // area, icon, or the selected source used by the order snapshot.
+        // The two inheritance columns have independent selection bars.
+        // Leave two clear texels between the amount and its MP unit.
+        let offset = if inherited && face == Face::Digit && y >= 80. {
+            -2.5
+        } else {
+            0.
+        };
+        if inherited
+            && face == Face::Small
+            && matches!(x, 22. | 176. | 208.)
+            && (y - 79.) % 18. == 0.
+        {
+            for g in draw
+                .letters
+                .iter_mut()
+                .filter(|g| g.lower && g.face == Face::Small && (g.rect[0] < 154.) == (x < 154.))
+            {
+                if g.rect[1] == y - 16. {
+                    g.rect[1] -= 1.55;
+                }
+                if g.rect[1] == y + 20. {
+                    g.rect[1] += 1.;
+                }
+            }
+        }
         let focus = match face {
             Face::Label(status::Label {
                 plate: status::Plate::Arrow(false),
@@ -347,7 +381,7 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
         } else {
             draw.letters.push(Letter {
                 lower,
-                rect: [x, y, right - x, bottom - y],
+                rect: [x + offset, y, right - x, bottom - y],
                 tint: color,
                 face,
                 c,
@@ -518,6 +552,7 @@ impl Ink {
                     0x9CA79EB11CF748B2 => Some(Page::Moon),
                     0xC808969B1DF28577 => Some(Page::Config),
                     0x9E96BFA6C0084649 => Some(Page::Fusion),
+                    0xB9F5BA685953F223 => Some(Page::Visor),
                     _ => Some(Page::Other),
                 };
                 if let Some(p) = *page {
@@ -735,6 +770,16 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
                         }
                     });
                     return;
+                }
+                if matches!(label.plate, status::Plate::Button(_))
+                    || label.plate == status::Plate::Tab && label.text == "RESET"
+                {
+                    label
+                        .plate
+                        .draw(data, w, [x - left, y - top, span, height], first.tint);
+                    if label.plate != status::Plate::Tab {
+                        return;
+                    }
                 }
                 if lettering::paint(data, w, &first, left, top, label) {
                     return;

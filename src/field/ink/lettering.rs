@@ -45,6 +45,7 @@ pub(super) fn paint(
 ) -> bool {
     let [x, y, w, h] = g.rect;
     let (weight, outline, neon) = match label.plate {
+        Plate::Tab if label.text == "RESET" => (0.129, false, false),
         Plate::Title => (0.128, false, false),
         Plate::Neon => (0.158, label.text == "SELECT", label.text != "SELECT"),
         _ => return false,

@@ -102,6 +102,7 @@ pub struct Hud {
     hd_titles: bool,
     config: bool,
     source_sheet: bool,
+    inheritance: bool,
     journal_heading: bool,
     fusion_moon: bool,
     seen: bool,
@@ -440,6 +441,27 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
                             && x >= 26.
                             && (23. ..=167.).contains(&y)
                             && (y - 23.) % 18. == 0.));
+                // Both columns share this header, including when the
+                // raised row moves from a parent to an empty slot.
+                if layer == 254
+                    && dim == 0x1000080
+                    && [x, y, right, bottom] == [26., 61., 126., 71.]
+                    && v[0][2][..2] == [156. / 256., 30. / 128.]
+                {
+                    state.inheritance = true;
+                }
+                let inherited = state.inheritance
+                    && match dim {
+                        0x4000100 => {
+                            matches!(layer, 233 | 243 | 236 | 246) && (79. ..=171.).contains(&y)
+                        }
+                        0x800400 => layer == 243 && y == 27.,
+                        0x400020 => state.hd_titles && matches!(layer, 236 | 244 | 246),
+                        0x1000080 => {
+                            state.hd_titles && matches!(layer, 235 | 238 | 245 | 248 | 254)
+                        }
+                        _ => false,
+                    };
                 let heading = state.hd_titles
                     && matches!(
                         (layer, dim),
@@ -447,7 +469,7 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
                             | (37, 0x1000100)
                             | (155, 0x800040 | 0x1000080)
                             | (235 | 252, 0x1000100)
-                            | (55 | 230, 0x1000080)
+                            | (55 | 219 | 229 | 230 | 231, 0x1000080)
                             | (232, 0x1000080)
                             | (223 | 234, 0x400020)
                     );
@@ -460,6 +482,7 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
                         || (state.search && layer == 55 && y >= 100. && x >= 210.));
                 if (state.hd_titles && layer == 155 && dim == 0x1000100 && x == 289.)
                     || choice
+                    || inherited
                     || count
                     || heading
                     || list
@@ -488,7 +511,7 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
                                 && right - x == 42.
                                 && bottom - y == 28.)))
                 {
-                    ink::record(true, r, v);
+                    ink::record_at(true, r, v, inherited);
                 }
             }
             hits::record(r, layer, v);
@@ -638,7 +661,14 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
     BATCH.set(state);
     if state.ink
         && state.hd_titles
-        && ((state.stats && layer == 52 && right <= 210. && matches!(dim, 0x1000100 | 0x400020))
+        && ((layer == 52 && dim == 0x1000100 && y == -1. && bottom == 13.)
+            || (layer == 37
+                && state.prompt
+                && state.style == Style::Immersive
+                && dim == 0x2000100
+                && y == 168.
+                && bottom == 182.)
+            || (state.stats && layer == 52 && right <= 210. && matches!(dim, 0x1000100 | 0x400020))
             || (state.journal_heading
                 && layer == 42
                 && dim == 0x2000100
@@ -680,6 +710,7 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
         && matches!(
             (layer, dim),
             (43, 0x800080 | 0x800040)
+                | (241, 0x800080)
                 | (54 | 56, 0x1000080)
                 | (55, 0x400020)
                 | (155, 0x1000080 | 0x2000100)
@@ -705,6 +736,12 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
         && ((layer == 35 && matches!(dim, 0x1000200 | 0x800100) && y >= 160. && bottom <= 244.)
             || (matches!((layer, y), (54, 202.) | (55, 203.) | (52, -1.)) && dim == 0x4000100)
             || (matches!((layer, y), (37, 196.) | (41, 26.)) && dim == 0x1000040)
+            || (layer == 37
+                && state.prompt
+                && state.style == Style::Immersive
+                && dim == 0x1000040
+                && y == 166.
+                && bottom == 186.)
             || (layer == 42 && dim == 0x1000040 && state.mission && y >= 85. && bottom <= 218.)
             || (layer == 42
                 && state.journal_heading

@@ -20,23 +20,23 @@ fn oval((x, y): Point, (a, b): Point, w: f32, h: f32) -> f32 {
     k * (k - 1.) / (u / w).hypot(v / h)
 }
 
-struct Pen {
+pub(super) struct Pen {
     strokes: Vec<(Point, Point, f32)>,
     radius: f32,
     bars: Vec<(Point, Point)>,
 }
 impl Pen {
-    fn new(width: f32) -> Self {
+    pub(super) fn new(width: f32) -> Self {
         Self {
             strokes: Vec::new(),
             bars: Vec::new(),
             radius: width / 2.,
         }
     }
-    fn flat(&mut self, a: Point, b: Point) {
+    pub(super) fn flat(&mut self, a: Point, b: Point) {
         self.bars.push((a, b))
     }
-    fn path(&mut self, p: &[Point]) {
+    pub(super) fn path(&mut self, p: &[Point]) {
         for pair in p.windows(2) {
             if pair[0] != pair[1] {
                 self.strokes.push((pair[0], pair[1], self.radius));
@@ -44,10 +44,10 @@ impl Pen {
         }
     }
     // Chained quadratic arcs. Endpoints share the same nib as the stems.
-    fn curve(&mut self, start: Point, arcs: &[(Point, Point)]) {
+    pub(super) fn curve(&mut self, start: Point, arcs: &[(Point, Point)]) {
         self.path(&super::impact::curve(start, arcs));
     }
-    fn distance(&self, p: Point) -> f32 {
+    pub(super) fn distance(&self, p: Point) -> f32 {
         let mut d = f32::INFINITY;
         for &((x, y), (a, b)) in &self.bars {
             let (u, v) = (a - x, b - y);
