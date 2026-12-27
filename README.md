@@ -41,6 +41,9 @@ Hold for 2× speed by default. In **Controls & fast-forward** or RecompLauncher,
 
 ### Settings and saves
 
+On **Volume**, press Confirm or click the label to mute or unmute without changing the volume. The same preference is available in RecompLauncher. Use `--mute` or `--unmute` for a single session.
+
+
 System Config and RecompLauncher share display, volume and battle rewards (1×–8×). **Game fonts → HD** (Vulkan, 2× or higher recommended) refines the six font sheets and HUD lettering from your US game. In immersive mode, selected English text uses the bundled Noto Sans at window resolution, fitted to the original layout. Dialogue still appears one letter at a time. Custom UI textures take priority over the built-in HUD sheets. For yellow changes, save first, then choose **Restart or quit → Apply and restart**.
 
 The first time you turn on HD, Demonica builds about 40 MiB of font and HUD textures locally. Redux and Classic share this cache under `cache/hd-text-v1` in the settings folder. Demonica checks the cache on use and rebuilds it if damaged. If it can't save the cache, it uses temporary files for that session. To rebuild it manually, close the game and delete only `cache/hd-text-v1`. Your saves and installed packs stay in their own folders.
@@ -68,6 +71,14 @@ Drop a ZIP or texture folder onto the window, browse with a controller or instal
 - **Texture packs** manages Citra and Azahar packs across both campaigns. Press F7 to compare.
 
 In RecompLauncher, **Startup** applies on every Play. **Manage mods** (`--manage-mods`) opens the manager before gameplay. **Safe mode** (`--safe-mode`) skips installed mods, packs, loose overrides and HD text while keeping your campaign and saves. Choose **Play** to restore your setup.
+
+### Reporting a startup problem
+
+Run `demonica --logs` to open the report folder, even if the game never reaches the title screen. On Windows you can also open `%APPDATA%\Mido\reports\Demonica`. On Linux use `$XDG_DATA_HOME/Mido/reports/Demonica` (normally `~/.local/share/Mido/reports/Demonica`).
+
+The error dialog offers **Open logs** and **Copy report**. For a sudden exit, look for the session at the time of the failure. The next launch marks an unfinished session as `interrupted`. A forced exit can also leave that marker. A failure before the program starts can leave no report.
+
+Review the file before attaching it to an issue. Include what you did, your OS, whether you used Steam Game Mode or RecompLauncher, and the exact build. Reports stay local. The game keeps up to ten recent logs, each limited to 32 KiB. Please keep game files and saves private.
 
 ## Build on Linux
 

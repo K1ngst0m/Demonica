@@ -483,6 +483,8 @@ mod tests {
                 mido::i18n::SPEED_TOGGLE,
                 "Resume",
                 "Volume",
+                mido::i18n::MUTED,
+                mido::i18n::LEFT_RIGHT_ADJUST_ENTER_MUTE,
                 "Fullscreen",
                 "Windowed",
                 "Cancel",

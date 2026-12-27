@@ -144,6 +144,7 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
             desktop.as_ref().and_then(|d| d.shared.clone())
         };
         startup.opened(device.is_some() && o.record.is_none());
+        ::mido::support::stage("load game and content");
         let mut replay = o.replay.as_deref().map(Replay::open).transpose()?;
         let clock = replay.as_ref().map_or_else(host_clock, Replay::clock);
         let mut s = redux::boot(
@@ -483,13 +484,5 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
 }
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
-    if let Err(e) = run() {
-        eprintln!("demonica: {e}");
-        if std::env::args_os().len() == 1 {
-            use sdl3::messagebox::{show_simple_message_box, MessageBoxFlag};
-            let _ =
-                show_simple_message_box(MessageBoxFlag::ERROR, "Demonica", &e.to_string(), None);
-        }
-        std::process::exit(1)
-    }
+    ::mido::support::run("Demonica", env!("CARGO_PKG_VERSION"), run);
 }

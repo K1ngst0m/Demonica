@@ -152,7 +152,6 @@ pub(super) const LOCAL: &[(&str, &str, &str)] = &[
     ("Higher values improve 3D detail and increase GPU usage.", "値を上げると 3D 表示が精細になり、GPU の負荷が増えます。", "提高分辨率可以显示更多 3D 细节，也会增加 GPU 负担。"),
     ("Automatic uses fullscreen on Steam Deck or in Big Picture.", "自動では Steam Deck と Big Picture はフルスクリーンになります。", "自动模式下，Steam Deck 和 Big Picture 默认全屏。"),
     ("Only changes System Config. For game text, use a translation mod.", "システム設定の言語を変更します。ゲームの翻訳には MOD を使用してください。", "仅更改系统设置的语言。游戏正文请使用翻译模组。"),
-    ("Adjust game audio. The new volume takes effect when you resume.", "ゲームに戻ると新しい音量が反映されます。", "回到游戏后使用新音量。"),
     ("Install, update or remove packs and choose which textures to use.", "パックの追加、更新、削除や使用するテクスチャの選択ができます。", "安装、更新或卸载贴图包，选择要使用的贴图分类。"),
     ("Select your untrimmed US .nds for Classic preview and DS artwork.", "Classic と DS 版イラスト用に、未トリムの北米版 .nds を選んでください。", "为 Classic 和 DS 版美术选择未裁剪的美版 .nds 文件。"),
     ("Choose your original US .nds in RecompLauncher Setup.", "RecompLauncher のセットアップで北米版 .nds を選んでください。", "在 RecompLauncher 的安装设置中选择美版 .nds 文件。"),

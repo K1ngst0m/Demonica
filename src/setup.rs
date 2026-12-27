@@ -12,38 +12,15 @@ pub(crate) fn atomic(data: &Path, name: &str, content: &str) -> Result<()> {
 }
 
 fn pick_redux() -> Result<Option<PathBuf>> {
-    use sdl3::dialog::{self, DialogError, DialogFileFilter};
-    use std::sync::mpsc::{channel, RecvTimeoutError};
     let sdl = sdl3::init()?;
     let _video = sdl.video()?;
-    let mut events = sdl.event_pump()?;
-    let (tx, rx) = channel();
-    let cb: dialog::DialogCallback = Box::new(move |result, _| {
-        let _ = tx.send(match result {
-            Ok(files) => Ok(files.into_iter().find(|p| !p.as_os_str().is_empty())),
-            Err(DialogError::Canceled) => Ok(None),
-            Err(e) => Err(e.to_string()),
-        });
-    });
-    dialog::show_open_file_dialog(
-        &[DialogFileFilter {
-            name: "Strange Journey Redux (USA)",
-            pattern: "3ds;cci;cia",
-        }],
-        None::<PathBuf>,
-        false,
+    mido::profile::pick_file(
         None,
-        cb,
+        "All files",
+        &mut sdl.event_pump()?,
+        "Strange Journey Redux (USA)",
+        "3ds;cci;cia",
     )
-    .map_err(|e| e.to_string())?;
-    loop {
-        events.pump_events();
-        match rx.recv_timeout(std::time::Duration::from_millis(20)) {
-            Ok(ret) => return Ok(ret?),
-            Err(RecvTimeoutError::Timeout) => (),
-            Err(_) => return Err("File dialog closed unexpectedly".into()),
-        }
-    }
 }
 
 pub(crate) enum Choice<T> {

@@ -120,6 +120,7 @@ pub struct Menu {
     game: Campaign,
     art: Art,
     volume: u8,
+    mute: bool,
     speed: speed::Config,
     pub(crate) minimap: Minimap,
     pub(crate) fit_dungeon: bool,
@@ -160,6 +161,7 @@ impl Menu {
             game: o.campaign,
             art: o.art,
             volume: o.volume,
+            mute: o.mute,
             speed: o.speed,
             minimap: o.minimap,
             fit_dungeon: o.fit_dungeon,
@@ -292,6 +294,7 @@ impl Menu {
                         self.mode != mode(o),
                     ),
                     Language => ("Menu language", self.lang.label().to_owned(), false),
+                    Volume if self.mute => ("Volume", self.lang.text(mido::i18n::MUTED), false),
                     Volume => ("Volume", format!("{}%", self.volume), false),
                     Controls => (
                         "Controls & fast-forward",
@@ -382,7 +385,7 @@ impl Menu {
             Dungeon => "Fit the dungeon to the window in immersive mode. Battles and menus stay at 5:3.",
             Window => "Automatic uses fullscreen on Steam Deck or in Big Picture.",
             Language => "Only changes System Config. For game text, use a translation mod.",
-            Volume => "Adjust game audio. The new volume takes effect when you resume.",
+            Volume => mido::i18n::LEFT_RIGHT_ADJUST_ENTER_MUTE,
             Controls => "Remap controls or scroll to Fast-forward to change speed and activation.",
             Mods => "Install translation and file mods, change load order or remove packages.",
             Packs => "Install, update or remove packs and choose which textures to use.",
@@ -574,7 +577,8 @@ impl Menu {
             self.browse()?;
             return Ok(false);
         }
-        let by = if by == 0 { 1 } else { by };
+        let confirm = by == 0;
+        let by = if confirm { 1 } else { by };
         match item {
             Resume => return Ok(true),
             Session | Mods | Backups if accessing_saves(system) => {
@@ -656,11 +660,18 @@ impl Menu {
                 settings::set(&self.root, "menu_language", value(next))?;
                 self.lang = language::Language::new(next);
             }
+            Volume if confirm => {
+                settings::set(&self.root, "mute", value(!self.mute))?;
+                self.mute = !self.mute;
+                if let Some(stream) = audio {
+                    stream.set_gain(mido::pacing::gain(self.volume, self.mute))?;
+                }
+            }
             Volume => {
                 let next = (i32::from(self.volume) + 10 * by).clamp(0, 100) as u8;
                 settings::set(&self.root, "volume", value(i64::from(next)))?;
                 if let Some(stream) = audio {
-                    stream.set_gain(f32::from(next) / 100.)?;
+                    stream.set_gain(mido::pacing::gain(next, self.mute))?;
                 }
                 self.volume = next;
             }
@@ -984,6 +995,7 @@ impl Desktop {
                         || m.manager.is_some()
                         || m.history.is_some()
                         || !ROWS[m.row].slider()
+                        || (ROWS[m.row] == Volume && x < 805.)
                     {
                         Edit(0)
                     } else if x >= 805. {

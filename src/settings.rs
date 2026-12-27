@@ -125,6 +125,16 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
         .and_then(|v| v.as_str())
         .unwrap_or("en")
         .to_owned();
+    if !explicit("--mute") && !explicit("--unmute") {
+        o.mute = prefs
+            .get("mute")
+            .map(|v| {
+                v.as_bool()
+                    .ok_or("Use mute = true or false in settings.toml")
+            })
+            .transpose()?
+            .unwrap_or(false);
+    }
     if !explicit("--volume") {
         o.volume = number("volume", 100, 0, 100)? as u8;
     }
@@ -291,7 +301,7 @@ mod tests {
 
     #[test]
     fn switches_do_not_override_explicit_or_isolated_profiles() -> Result<()> {
-        let file:DocumentMut="campaign='classic-preview'\nart='ds'\nexp=8\nmacca=7\nresolution=3\nvolume=45\nwindow='fullscreen'".parse()?;
+        let file:DocumentMut="campaign='classic-preview'\nart='ds'\nexp=8\nmacca=7\nresolution=3\nvolume=45\nmute=true\nwindow='fullscreen'".parse()?;
         let args: Vec<_> = [
             "--data",
             "fixture",
@@ -327,11 +337,13 @@ mod tests {
         assert!(!o.campaign_locked());
         configure(&mut o, &[], &file)?;
         assert_eq!((o.campaign, o.art), (Campaign::ClassicPreview, Art::Ds));
+        assert!(o.mute);
         assert_eq!((o.boost.exp, o.boost.macca, o.volume), (8, 7, 45));
         assert!(o.fullscreen);
         for bad in [
             "resolution=5",
             "exp=0",
+            "mute=1",
             "volume=101",
             "art='other'",
             "campaign='broken'",

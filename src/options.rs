@@ -30,6 +30,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --fullscreen       Open fullscreen
   --windowed         Open in a window
                      F6 / LT + Start opens settings
+  --mute | --unmute   Override saved playback mute for this session
   --volume 0..100    Playback volume (default 100)
   --aspect RATIO     Initial window or export size (5:3, 16:10, 16:9, 21:9)
   --layout NAME      immersive, navigation or visor
@@ -79,6 +80,7 @@ pub struct Options {
     pub fullscreen: bool,
     pub windowed: bool,
     pub volume: u8,
+    pub mute: bool,
     pub menu_language: String,
     pub replay: Option<PathBuf>,
     pub record: Option<PathBuf>,
@@ -198,6 +200,8 @@ impl Options {
                     o.windowed = true;
                     o.fullscreen = false;
                 }
+                "--mute" => o.mute = true,
+                "--unmute" => o.mute = false,
                 "--volume" => o.volume = value()?.to_string_lossy().parse()?,
                 "--console" => o.console = true,
                 "--trace" => o.trace = true,

@@ -333,6 +333,16 @@
       }
     },
     {
+      "id": "mute",
+      "label": "Mute",
+      "group": "Audio",
+      "choices": [
+        {"label": "Off", "set": {"mute": "false"}},
+        {"label": "On", "set": {"mute": "true"}}
+      ],
+      "defaults": {"mute": "false"}
+    },
+    {
       "id": "volume",
       "label": "Volume",
       "group": "Audio",
@@ -404,6 +414,7 @@
         "menu_language": "\"en\"",
         "speed_tenths": "20",
         "speed_toggle": "false",
+        "mute": "false",
         "volume": "100"
       }
     }

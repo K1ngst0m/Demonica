@@ -94,6 +94,7 @@ impl Desktop {
     pub fn open(o: &Options, renderer: presenter::Renderer, restarting: bool) -> Result<Self> {
         let sdl = sdl3::init()?;
         let video = sdl.video()?;
+        ::mido::support::backend("video", video.current_video_driver());
         let window = |vulkan: bool| -> Result<_> {
             let mut win = video.window("Demonica", o.size.0, o.size.1);
             win.resizable().position_centered().high_pixel_density();
@@ -135,7 +136,7 @@ impl Desktop {
             .map_err(|e| log::warn!("Audio unavailable: {e}"))
             .ok();
         if let Some(stream) = &audio {
-            stream.set_gain(f32::from(o.volume) / 100.)?;
+            stream.set_gain(mido::pacing::gain(o.volume, o.mute))?;
         }
         let mut d = Self {
             canvas,
