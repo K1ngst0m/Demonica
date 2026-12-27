@@ -45,6 +45,8 @@ Hold for 2× speed by default. In **Controls & fast-forward** or RecompLauncher,
 
 System Config and RecompLauncher share display, volume and battle rewards (1×–8×). **Game fonts → HD** (Vulkan, 2× or higher recommended) refines the six font sheets and HUD lettering from your US game. In immersive mode, selected English text uses the bundled Noto Sans at window resolution, fitted to the original layout. Dialogue still appears one letter at a time. Custom UI textures take priority over the built-in HUD sheets. For yellow changes, save first, then choose **Restart or quit → Apply and restart**.
 
+The first time you turn on HD, Demonica builds about 40 MiB of font and HUD textures locally. Redux and Classic share this cache under `cache/hd-text-v1` in the settings folder. Demonica checks the cache on use and rebuilds it if damaged. If it can't save the cache, it uses temporary files for that session. To rebuild it manually, close the game and delete only `cache/hd-text-v1`. Your saves and installed packs stay in their own folders.
+
 **Dungeon view** fits the 3D view to your window from 16:10 to 21:9 in immersive mode. Choose **Original 5:3** to keep the original framing. **Frame interpolation** smooths cameras, battles and menus on shared Vulkan. It starts on for new profiles. You can switch it off in Display to reduce GPU load. Sprite frames and movies keep their original timing. For recorded inputs, use `--interpolation` to enable it.
 
 Use **Minimap** to see nearby paths, keep a wider overview or hide it. M or RT opens the full map while walking. In immersive mode, using a controller hides the map buttons. Touch the screen, move the mouse or use the keyboard to bring them back.

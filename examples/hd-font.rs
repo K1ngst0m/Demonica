@@ -3,7 +3,8 @@
 //! Append --ui-only to keep the original text font and label positions.
 #[path = "../src/compression.rs"]
 mod compression;
-#[path = "../src/hd_font.rs"]
+#[allow(dead_code)]
+#[path = "../src/hd_font/pack.rs"]
 mod hd_font;
 use mido::Result;
 use std::{env, io::Write, path::Path};

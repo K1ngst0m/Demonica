@@ -256,7 +256,7 @@ impl Mounts {
 pub struct Artwork {
     files: Option<TempDir>,
     game_path: std::path::PathBuf,
-    font_files: Option<TempDir>,
+    font_files: Option<crate::hd_font::cache::Files>,
     source: Option<Source>,
     redux: Mounts,
     ds: Option<Mounts>,
@@ -290,16 +290,10 @@ impl Artwork {
         }
     }
 
-    fn prepare_font(&mut self) -> Result<()> {
+    fn prepare_font(&mut self, root: &Path) -> Result<()> {
         if self.font_files.is_none() {
-            let folder = tempfile::tempdir()?;
-            fs::create_dir(folder.path().join("Fonts"))?;
-            fs::create_dir(folder.path().join("Interface"))?;
-            crate::hd_font::write(&Title::load(&self.game_path)?, false, |name, bytes| {
-                fs::write(folder.path().join(name), bytes)?;
-                Ok(())
-            })?;
-            self.font_files = Some(folder);
+            let game = Title::load(&self.game_path)?;
+            self.font_files = Some(crate::hd_font::cache::open(root, &game)?);
         }
         Ok(())
     }
@@ -325,7 +319,7 @@ impl Artwork {
         }
         let hd = !self.font_enabled();
         if hd {
-            self.prepare_font()?;
+            self.prepare_font(root)?;
         }
         let next = self.build(self.source.as_ref(), hd)?;
         crate::settings::set(root, "hd_font", toml_edit::value(hd))?;
@@ -369,7 +363,7 @@ impl Artwork {
             mods: false,
         };
         if o.hd_font {
-            if let Err(e) = art.prepare_font() {
+            if let Err(e) = art.prepare_font(&root) {
                 if !art.allow_software {
                     return Err(e);
                 }

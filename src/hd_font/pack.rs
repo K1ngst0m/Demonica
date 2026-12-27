@@ -1,3 +1,4 @@
+pub(crate) mod cache;
 mod impact;
 mod target;
 mod visor;
@@ -21,12 +22,21 @@ static STATUS: OnceLock<Sheet> = OnceLock::new();
 static FUSION: OnceLock<Sheet> = OnceLock::new();
 static VISOR: OnceLock<Sheet> = OnceLock::new();
 
+const HOST_SHEETS: &[(&str, &OnceLock<Sheet>, usize, usize)] = &[
+    ("Interface/number003.cmp.png", &AMOUNTS, 128, 64),
+    ("Interface/battle_up001.cmp.png", &OUTCOMES, 256, 128),
+    ("Interface/result001.stex.png", &RESULTS, 256, 128),
+    ("Interface/status_up001.cmp.png", &STATUS, 256, 256),
+    ("Interface/fusion001.cmp.png", &FUSION, 256, 128),
+    ("Interface/scan_visor001.cmp.png", &VISOR, 128, 128),
+];
+
 #[allow(dead_code)] // The offline font exporter never displays a party HUD.
 pub(crate) fn impact(data: &[u8], width: u32) -> Option<&'static [[u8; 4]]> {
     let key = texture_id(data);
-    [&AMOUNTS, &OUTCOMES, &RESULTS, &STATUS, &FUSION, &VISOR]
-        .into_iter()
-        .filter_map(OnceLock::get)
+    HOST_SHEETS
+        .iter()
+        .filter_map(|(_, slot, _, _)| slot.get())
         .find(|a| a.pitch == width as usize * S && a.key == key)
         .map(|a| a.pixels.as_slice())
 }
@@ -270,37 +280,39 @@ fn blur(a: &[u8], i: usize, d: usize) -> u8 {
         / 16) as u8
 }
 
+// TGLP size, format and page offsets are covered by the file digests.
+// In particular the demo alphabet uses A8 and ModeMin has a different
+// glyph order. No assumptions about ASCII or Shift-JIS indices here.
+const FONTS: &[(&str, &str)] = &[
+    (
+        "KakugoLPB_9",
+        "f5713732cf29be4318e5d1f3ba96359d8a3bdb00d7363c0b0501b327391db894",
+    ),
+    (
+        "KakugoLPDB_12",
+        "4d5f6a587c11946a16f6285c0147f630f50f81cc65a5a49fe85a1b290be2b444",
+    ),
+    (
+        "KakugoLPDB_14",
+        "127cc480e7282791020ceb451a406eb1c1d95f0653d784cc2f9a2c03dd6f4426",
+    ),
+    (
+        "HummingSB_12",
+        "c56bbba99f0a4ce57226290799fd55e2b86e8b78540ef497e4758d38b4753d22",
+    ),
+    (
+        "ModeMinASB_15",
+        "f92c91ca9f83d74ced1dc26ad5a401f89c23bdcdb7f0f6a7370ea683482bf691",
+    ),
+    (
+        "demo_font",
+        "4a447c8f8827e46d291f860f93054ed35070266e1e664ea442821857edd2edf9",
+    ),
+];
+
 fn write_fonts(game: &Title, mut add: impl FnMut(String, u64, &[u8]) -> Result<()>) -> Result<()> {
-    // TGLP size, format and page offsets are covered by the file digests.
-    // In particular the demo alphabet uses A8 and ModeMin has a different
-    // glyph order. No assumptions about ASCII or Shift-JIS indices here.
     let mut png = Vec::new();
-    for (name, digest) in [
-        (
-            "KakugoLPB_9",
-            "f5713732cf29be4318e5d1f3ba96359d8a3bdb00d7363c0b0501b327391db894",
-        ),
-        (
-            "KakugoLPDB_12",
-            "4d5f6a587c11946a16f6285c0147f630f50f81cc65a5a49fe85a1b290be2b444",
-        ),
-        (
-            "KakugoLPDB_14",
-            "127cc480e7282791020ceb451a406eb1c1d95f0653d784cc2f9a2c03dd6f4426",
-        ),
-        (
-            "HummingSB_12",
-            "c56bbba99f0a4ce57226290799fd55e2b86e8b78540ef497e4758d38b4753d22",
-        ),
-        (
-            "ModeMinASB_15",
-            "f92c91ca9f83d74ced1dc26ad5a401f89c23bdcdb7f0f6a7370ea683482bf691",
-        ),
-        (
-            "demo_font",
-            "4a447c8f8827e46d291f860f93054ed35070266e1e664ea442821857edd2edf9",
-        ),
-    ] {
+    for &(name, digest) in FONTS {
         let b = asset(game, &format!("font/{name}.bcfnt"), digest)?;
         let half = |n: usize| u16::from_le_bytes(b[n..n + 2].try_into().unwrap()) as usize;
         let word = |n: usize| u32::from_le_bytes(b[n..n + 4].try_into().unwrap()) as usize;
@@ -334,12 +346,25 @@ fn write_fonts(game: &Title, mut add: impl FnMut(String, u64, &[u8]) -> Result<(
     Ok(())
 }
 
+const LIST: (&str, &str) = (
+    "Tex/stex/demonica_menu/demonica_list001.cmp",
+    "04a4260eb1cdd349becc9c8e73db6c81c366673d952702242a3124866188c9f9",
+);
+const STATUS_UP: (&str, &str) = (
+    "Tex/stex/Status/status_up001.cmp",
+    "91f3b96ecaa235cda6a3b4487c0f96392bed03f347397563f980979cae008db2",
+);
+const STATS: (&str, &str) = (
+    "Tex/stex/NumberFont/number006.stex",
+    "080e019dae8828a587774853d1e0a18f6e6a641c5981d30e063579b80230800c",
+);
+const MOON: (&str, &str) = (
+    "Tex/stex/moon/moon001.cmp",
+    "4015630c67e2548958d105b991617569ce18e336d1c907f6e9bad1b43c142703",
+);
+
 fn build(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> Result<()> {
-    let src = asset(
-        game,
-        "Tex/stex/demonica_menu/demonica_list001.cmp",
-        "04a4260eb1cdd349becc9c8e73db6c81c366673d952702242a3124866188c9f9",
-    )?;
+    let src = asset(game, LIST.0, LIST.1)?;
     let atlas = mido::art::decompress(src).ok_or("Invalid menu atlas")?;
     let mut sheet = Sheet::original(&atlas[128..], TextureFormat::La8, 256, 256);
     sheet.refine();
@@ -348,11 +373,7 @@ fn build(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> Resu
     }
 
     add("Interface/demonica_list001.cmp.png".to_owned(), sheet)?;
-    let bytes = asset(
-        game,
-        "Tex/stex/Status/status_up001.cmp",
-        "91f3b96ecaa235cda6a3b4487c0f96392bed03f347397563f980979cae008db2",
-    )?;
+    let bytes = asset(game, STATUS_UP.0, STATUS_UP.1)?;
     let atlas = crate::compression::unpack(bytes).ok_or("Invalid status atlas")?;
     let mut status = Sheet::original(&atlas[128..], TextureFormat::Rgba8, 256, 256);
     status.labels(&atlas[128..], TextureFormat::Rgba8, [0, 66, 75, 35]);
@@ -362,21 +383,13 @@ fn build(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> Resu
     add("Interface/status_up001.cmp.png".into(), status)?;
     // The red and green stat deltas are a colour sheet, unlike the five
     // white numeric masks. Keep the original outlines and palette intact.
-    let src = asset(
-        game,
-        "Tex/stex/NumberFont/number006.stex",
-        "080e019dae8828a587774853d1e0a18f6e6a641c5981d30e063579b80230800c",
-    )?;
+    let src = asset(game, STATS.0, STATS.1)?;
     let mut stats = Sheet::original(&src[128..], TextureFormat::Rgba4, 128, 64);
     stats.edges(&[3]);
     add("Interface/number006.stex.png".into(), stats)?;
     // The moon phases and fractions use an RGBA4 plate. Preserve all
     // original squares, including the gaps in the black outline.
-    let bytes = asset(
-        game,
-        "Tex/stex/moon/moon001.cmp",
-        "4015630c67e2548958d105b991617569ce18e336d1c907f6e9bad1b43c142703",
-    )?;
+    let bytes = asset(game, MOON.0, MOON.1)?;
     let atlas = crate::compression::unpack(bytes).ok_or("Invalid moon atlas")?;
     add(
         "Interface/moon001.cmp.png".into(),
@@ -388,117 +401,118 @@ fn build(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> Resu
 // These LA8 sheets hold the game's drawn lettering, including distinct
 // hit numerals, outlined notices, and the sharp and glowing LEVEL UP
 // layers. Keep the original cells and let the title animate each layer.
+const UI: &[(&str, usize, usize, &str)] = &[
+    (
+        "Tex/stex/title_menu/title_menu001.stex",
+        128,
+        128,
+        "8ab1b2b56b794e7a54289246ee01276b1fc3d36cd322808209c1d57d0e246980",
+    ),
+    (
+        "Tex/stex/automap/automap001.cmp",
+        256,
+        256,
+        "5c889d33baaf1af262b86c851374c143215357d599dc0e2e1f4cba760b54c2f8",
+    ),
+    (
+        "Tex/stex/sort_menu/sort_menu001.stex",
+        128,
+        64,
+        "c9e29370829c7c56916aee92a6a6e6a804f3f10df8bf22adf00cc1a346ec7ce9",
+    ),
+    (
+        "Tex/stex/NumberFont/number001.cmp",
+        64,
+        32,
+        "5ccdbc221a8d2304d47b60c8ed9ab1681570b6eca55c72d53a7ee16211a7e6cf",
+    ),
+    (
+        "Tex/stex/NumberFont/number002.stex",
+        64,
+        32,
+        "38330e257f46d4c3229c85b557dbcf3a307704340f13d374f77449643ba29b81",
+    ),
+    (
+        "Tex/stex/NumberFont/number003.cmp",
+        128,
+        64,
+        "73cc82b69bf1203000c94ffafefe61a670d9d3ea95f6da82a088d235cb79f7d3",
+    ),
+    (
+        "Tex/stex/NumberFont/number004.stex",
+        64,
+        32,
+        "142a0c02dc0ad2db78413eb5b4faf9e088313b43c1ee125772eb9b99f364bba4",
+    ),
+    (
+        "Tex/stex/NumberFont/number005.cmp",
+        128,
+        64,
+        "a1b9fed5e30c2b6a6aba7fcd82c996a4a7b93e73036ea1447ce8a869a513e2ba",
+    ),
+    (
+        "Tex/stex/SaveLoad/saveload.stex",
+        256,
+        128,
+        "3318fea951b4f7e1e45798645c7bd92c42512d9e16f2de37939d27598e6387e9",
+    ),
+    (
+        "Tex/stex/Status/status_low001.cmp",
+        256,
+        128,
+        "53002f5cf93e190e257bf66a006854f740bfae5311eb5247c1f7914b5b8dbb60",
+    ),
+    (
+        "Tex/stex/battle/battle_low001.cmp",
+        256,
+        128,
+        "f8832c9b11b8de7aed66a56e9d43ddf9cbfa3c197fd0d96e4c5181060568ea0e",
+    ),
+    (
+        "Tex/stex/battle/battle_up001.cmp",
+        256,
+        128,
+        "4c5560fd777a5c01ac3c48866d1ef19737fd0530d8902430006cb1726517ed26",
+    ),
+    (
+        "Tex/stex/chara_panel/chara_panel001.stex",
+        128,
+        128,
+        "5e4111d583d5a0cbac8c68a59d7542133259e7d9e768578c155ebb99900cda1e",
+    ),
+    (
+        "Tex/stex/demonica_menu/fusion001.cmp",
+        256,
+        128,
+        "9e794fc1c8c8c1f9c4c34c9d0c9a09ff1e3298460e1fbd68dd0958c203ec1352",
+    ),
+    (
+        "Tex/stex/result/levelup001.stex",
+        256,
+        64,
+        "0796437a0e40bae2fbbf80c4c050a00a2bac3f64783b5446306a25ea3c8ae995",
+    ),
+    (
+        "Tex/stex/result/result001.stex",
+        256,
+        128,
+        "edca945900e77fef41734e5d927533252c4d2cf9378b1d95549501bcc8c41cd9",
+    ),
+    (
+        "Tex/stex/scan_visor/scan_visor001.cmp",
+        128,
+        128,
+        "ef114ff4626ff27a8a4f9f8b2a5749f8df8ad6002c20d3873693f0cf5dd3eece",
+    ),
+    (
+        "Tex/stex/search_gauge/search_gauge001.cmp",
+        128,
+        64,
+        "791c92f8e0bf79308eaca47cd43238c472df115b7632ea801e74bdb76267e7ac",
+    ),
+];
+
 fn ui_sheets(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> Result<()> {
-    const UI: &[(&str, usize, usize, &str)] = &[
-        (
-            "Tex/stex/title_menu/title_menu001.stex",
-            128,
-            128,
-            "8ab1b2b56b794e7a54289246ee01276b1fc3d36cd322808209c1d57d0e246980",
-        ),
-        (
-            "Tex/stex/automap/automap001.cmp",
-            256,
-            256,
-            "5c889d33baaf1af262b86c851374c143215357d599dc0e2e1f4cba760b54c2f8",
-        ),
-        (
-            "Tex/stex/sort_menu/sort_menu001.stex",
-            128,
-            64,
-            "c9e29370829c7c56916aee92a6a6e6a804f3f10df8bf22adf00cc1a346ec7ce9",
-        ),
-        (
-            "Tex/stex/NumberFont/number001.cmp",
-            64,
-            32,
-            "5ccdbc221a8d2304d47b60c8ed9ab1681570b6eca55c72d53a7ee16211a7e6cf",
-        ),
-        (
-            "Tex/stex/NumberFont/number002.stex",
-            64,
-            32,
-            "38330e257f46d4c3229c85b557dbcf3a307704340f13d374f77449643ba29b81",
-        ),
-        (
-            "Tex/stex/NumberFont/number003.cmp",
-            128,
-            64,
-            "73cc82b69bf1203000c94ffafefe61a670d9d3ea95f6da82a088d235cb79f7d3",
-        ),
-        (
-            "Tex/stex/NumberFont/number004.stex",
-            64,
-            32,
-            "142a0c02dc0ad2db78413eb5b4faf9e088313b43c1ee125772eb9b99f364bba4",
-        ),
-        (
-            "Tex/stex/NumberFont/number005.cmp",
-            128,
-            64,
-            "a1b9fed5e30c2b6a6aba7fcd82c996a4a7b93e73036ea1447ce8a869a513e2ba",
-        ),
-        (
-            "Tex/stex/SaveLoad/saveload.stex",
-            256,
-            128,
-            "3318fea951b4f7e1e45798645c7bd92c42512d9e16f2de37939d27598e6387e9",
-        ),
-        (
-            "Tex/stex/Status/status_low001.cmp",
-            256,
-            128,
-            "53002f5cf93e190e257bf66a006854f740bfae5311eb5247c1f7914b5b8dbb60",
-        ),
-        (
-            "Tex/stex/battle/battle_low001.cmp",
-            256,
-            128,
-            "f8832c9b11b8de7aed66a56e9d43ddf9cbfa3c197fd0d96e4c5181060568ea0e",
-        ),
-        (
-            "Tex/stex/battle/battle_up001.cmp",
-            256,
-            128,
-            "4c5560fd777a5c01ac3c48866d1ef19737fd0530d8902430006cb1726517ed26",
-        ),
-        (
-            "Tex/stex/chara_panel/chara_panel001.stex",
-            128,
-            128,
-            "5e4111d583d5a0cbac8c68a59d7542133259e7d9e768578c155ebb99900cda1e",
-        ),
-        (
-            "Tex/stex/demonica_menu/fusion001.cmp",
-            256,
-            128,
-            "9e794fc1c8c8c1f9c4c34c9d0c9a09ff1e3298460e1fbd68dd0958c203ec1352",
-        ),
-        (
-            "Tex/stex/result/levelup001.stex",
-            256,
-            64,
-            "0796437a0e40bae2fbbf80c4c050a00a2bac3f64783b5446306a25ea3c8ae995",
-        ),
-        (
-            "Tex/stex/result/result001.stex",
-            256,
-            128,
-            "edca945900e77fef41734e5d927533252c4d2cf9378b1d95549501bcc8c41cd9",
-        ),
-        (
-            "Tex/stex/scan_visor/scan_visor001.cmp",
-            128,
-            128,
-            "ef114ff4626ff27a8a4f9f8b2a5749f8df8ad6002c20d3873693f0cf5dd3eece",
-        ),
-        (
-            "Tex/stex/search_gauge/search_gauge001.cmp",
-            128,
-            64,
-            "791c92f8e0bf79308eaca47cd43238c472df115b7632ea801e74bdb76267e7ac",
-        ),
-    ];
     for &(name, w, h, digest) in UI {
         let bytes = asset(game, name, digest)?;
         let decoded;
@@ -558,25 +572,11 @@ pub fn write(
         png.clear();
         sheet.write(&mut png)?;
         add(&name, &png)?;
-        let family = if name.ends_with("/number003.cmp.png") {
-            Some(&AMOUNTS)
-        } else if name.ends_with("/battle_up001.cmp.png") {
-            Some(&OUTCOMES)
-        } else if name.ends_with("/result001.stex.png") {
-            Some(&RESULTS)
-        } else if name.ends_with("/status_up001.cmp.png") {
-            Some(&STATUS)
-        } else if name.ends_with("/fusion001.cmp.png") {
-            Some(&FUSION)
-        } else if name.ends_with("/scan_visor001.cmp.png") {
-            Some(&VISOR)
-        } else {
-            None
-        };
-        files.insert(format!("{:016X}", sheet.key), name);
-        if let Some(cache) = family {
+        let key = sheet.key;
+        if let Some((_, cache, _, _)) = HOST_SHEETS.iter().find(|(file, ..)| *file == name) {
             let _ = cache.set(sheet);
         }
+        files.insert(format!("{key:016X}"), name);
         Ok(())
     })?;
     add(
