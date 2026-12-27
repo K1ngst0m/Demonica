@@ -124,7 +124,7 @@ pub(super) const LOCAL: &[(&str, &str, &str)] = &[
     ("Overview", "広域", "全览"),
     ("Choose the walking view in immersive mode. You can still open the full map.", "没入モードの移動中の表示を変更します。非表示でも全体マップを開けます。", "设置沉浸模式下行走时的小地图范围。关闭后仍可打开完整地图。"),
     ("Frame interpolation requires shared Vulkan.", "フレーム補間には Vulkan のデバイス共有が必要です。", "补帧需要共享 Vulkan 设备。"),
-    ("Smooth dungeon movement and turns. Uses more GPU power.", "ダンジョンでの移動と方向転換を滑らかにします。GPU の負荷が上がります。", "让迷宫里的移动和转向更流畅。会增加显卡负载。"),
+    ("Smooth camera, battle and menu motion. Uses more GPU power.", "カメラや戦闘、メニューの動きを滑らかにします。GPU の負荷が上がります。", "让镜头、战斗和菜单动画更流畅。会增加显卡负载。"),
     ("English font", "英語フォント", "英文字体"),
     ("Game or pack", "標準またはパック", "原版或贴图包"),
     ("HD", "高精細", "高清"),

@@ -377,7 +377,7 @@ impl Menu {
             Money => "Scale battle winnings. Shop prices and treasure stay the same.",
             Resolution => "Higher values improve 3D detail and increase GPU usage.",
             Interpolation if self.interpolation.is_none() => "Frame interpolation requires shared Vulkan.",
-            Interpolation => "Smooth dungeon movement and turns. Uses more GPU power.",
+            Interpolation => "Smooth camera, battle and menu motion. Uses more GPU power.",
             EnglishFont => "HD overrides matching font textures. Use Vulkan and 2× resolution or higher.",
             Inset => "Choose the walking view in immersive mode. You can still open the full map.",
             Dungeon => "Fit the dungeon to the window in immersive mode. Battles and menus stay at 5:3.",

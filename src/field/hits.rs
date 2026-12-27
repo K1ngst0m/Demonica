@@ -15,19 +15,37 @@ thread_local! {static DRAW: RefCell<Vec<Glyph>> = const {RefCell::new(Vec::new()
 pub struct Hits {
     pub visible: Vec<Glyph>,
     pending: Vec<Glyph>,
+    between: Vec<Glyph>,
 }
 impl Hits {
     pub fn begin(&self) {
         DRAW.with_borrow_mut(Vec::clear);
     }
     pub fn present(&mut self) {
+        self.between.clear();
+        if self.visible.len() == self.pending.len() {
+            self.between.extend(
+                self.pending
+                    .iter()
+                    .zip(&self.visible)
+                    .map(|(&now, old)| now.midpoint(old)),
+            );
+        }
         std::mem::swap(&mut self.visible, &mut self.pending);
+    }
+    pub fn sample(&self, between: bool) -> &[Glyph] {
+        if between && !self.between.is_empty() {
+            &self.between
+        } else {
+            &self.visible
+        }
     }
     pub fn submit(&mut self) {
         DRAW.with_borrow_mut(|q| std::mem::swap(q, &mut self.pending));
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Glyph {
     offset: usize,
     width: u32,
@@ -86,6 +104,28 @@ pub(super) fn record(r: &[u32], layer: i32, vertices: &[Vertex]) {
 }
 
 impl Glyph {
+    // These labels are repacked by the host on top of the compact
+    // HP rails. The LCD interpolation pass cannot move them for us.
+    fn midpoint(mut self, old: &Self) -> Self {
+        let key = |g: &Self| (g.anchor().0, g.hit, g.offset, g.width, g.u, g.v, g.w, g.h);
+        if key(&self) == key(old)
+            && self
+                .rect
+                .iter()
+                .zip(old.rect)
+                .all(|(a, b)| (a - b).abs() <= 16.)
+        {
+            for (value, before) in self
+                .rect
+                .iter_mut()
+                .zip(old.rect)
+                .chain(self.tint.iter_mut().zip(old.tint))
+            {
+                *value = (*value + before) * 0.5;
+            }
+        }
+        self
+    }
     // Redux offsets both axes on each successive hit, even for HP + MP.
     pub fn anchor(&self) -> (usize, f32, f32) {
         let [x, y, w, _] = self.rect;

@@ -9,6 +9,7 @@ struct Contents {
     reserves: u8,
     enemies: u8,
     drops: u8,
+    pending: u8,
 }
 
 #[derive(Default, Debug, Clone, Copy)]
@@ -36,7 +37,7 @@ pub(crate) struct Composition {
 impl Contents {
     fn place(self) -> Option<Composition> {
         let count = self.active.count_ones();
-        if count == 0 {
+        if count == 0 || (1..=8).contains(&self.pending) {
             return None;
         }
         let (n, m) = (self.reserves as usize, self.enemies as usize);
@@ -161,9 +162,28 @@ impl Rewards {
                 self.current.active |= bit;
             }
         }
-        if dim == 0x1000080 && (x == 11. || x == 207.) && r - x == 20. && b - y == 18. && y >= 183.
+        // The strip arrives before either the loot or NOT FOUND. At
+        // that point zero is still unknown. Count the left end cap by
+        // its atlas cell even while both item columns start off-screen.
+        if dim == 0x1000080 && rect == [-8., 171., 408., 180.] {
+            // A custom text pack may omit the empty message. Never leave
+            // the members hidden in that case.
+            if self.prior.active == 0 || self.prior.pending != 0 {
+                self.current.pending = self.prior.pending.saturating_add(1);
+            }
+        }
+        if dim == 0x1000080
+            && r - x == 20.
+            && b - y == 18.
+            && y >= 183.
+            && v[0][2][..2] == [36. / 256., 0.]
         {
             self.current.drops = (self.current.drops + 1).min(6);
+            self.current.pending = 0;
+        }
+        // Use the text line rather than a particular localized glyph.
+        if dim == 0x4000100 && y == 203. && b == 217. {
+            self.current.pending = 0;
         }
         let hide = |v: &mut [Vertex]| {
             for p in v {
@@ -211,6 +231,40 @@ impl Rewards {
 mod tests {
     use super::*;
     #[test]
+    fn entering_item_columns_do_not_resize_the_party() {
+        let draw = |mut rewards: Rewards, items: &[f32]| {
+            let mut v = [Vertex::default(); 4];
+            v[0][1][0] = 1.;
+            rewards.upper(0x1000080, [-8., -8., 408., 171.], &mut v);
+            rewards.upper(0x1000080, [-8., 171., 408., 180.], &mut v);
+            for x in [18., 113., 208., 303.] {
+                rewards.upper(0x1000080, [x, 37., x + 79., 149.], &mut v);
+            }
+            for &x in items {
+                v[0][2][0] = 36. / 256.;
+                rewards.upper(0x1000080, [x, 183., x + 20., 201.], &mut v);
+                v[0][2][0] = 56. / 256.;
+                rewards.upper(0x1000080, [x + 162., 183., x + 182., 201.], &mut v);
+            }
+            rewards.lower([12., 177., 108., 217.]);
+            rewards.next()
+        };
+        let mut r = Rewards::default();
+        for _ in 0..5 {
+            r = draw(r, &[]);
+            assert!(r.layout().is_none());
+        }
+        r = draw(r, &[420., 420.]);
+        assert_eq!(r.prior.drops, 2);
+        let first = r.layout().unwrap().party;
+        let last = draw(r, &[11., 207.]).layout().unwrap().party;
+        assert_eq!(
+            (first.x, first.y, first.scale),
+            (last.x, last.y, last.scale)
+        );
+    }
+
+    #[test]
     fn no_placeholders_and_no_loot_well_after_the_first_battle() {
         let c = Contents {
             active: 1,
@@ -236,6 +290,7 @@ mod tests {
                         reserves: n,
                         enemies,
                         drops,
+                        pending: 0,
                     }
                     .place()
                     .unwrap();

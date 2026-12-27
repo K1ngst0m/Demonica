@@ -18,7 +18,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --list-backups     Show backup IDs and slot previews
   --restore ID       Restore all slots and keep a backup of the current files
   --resolution 1..4  Internal rendering scale (default 2)
-  --interpolation    Smooth dungeon movement on shared Vulkan (default off)
+  --interpolation    Smooth motion on shared Vulkan (default in live play)
   --no-interpolation Keep the original motion even if enabled in settings
   --mod PATH         With --prepare, install a Mido API 1 ZIP
   --with-mods        Use installed packages during a diagnostic run

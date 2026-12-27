@@ -3,6 +3,7 @@
 //! vertex buffers. Coordinates below are in the title's 400 x 240 design space.
 pub mod hits;
 mod lettering;
+pub mod motion;
 mod rewards;
 mod viewport;
 use std::{cell::Cell, str::FromStr};
@@ -70,6 +71,9 @@ pub struct Hud {
     pub(crate) rewards: rewards::Rewards,
     pub search: bool,
     pub party: bool,
+    pub(crate) whiteout: bool,
+    labels: [u8; 4],
+    prior_labels: [u8; 4],
     pub action_members: u8,
     pub scanning: bool,
     pub prompt: bool,
@@ -95,12 +99,6 @@ pub struct Hud {
     pub(crate) lab_header_or_shade: bool,
 }
 
-impl Hud {
-    pub fn walking(&self) -> bool {
-        self.search && self.party && !self.scanning && !self.dialogue
-    }
-}
-
 thread_local! {
     static BATCH: Cell<Hud> = Cell::new(Hud::default());
     static REQUEST: Cell<Viewport> = Cell::new(Viewport::default());
@@ -118,6 +116,7 @@ pub struct Field {
 impl Field {
     pub fn begin(&self, gpu: &mut Gpu, style: Style, hd_labels: bool, viewport: Viewport) {
         self.hits.begin();
+        motion::begin(gpu);
         let viewport = if style == Style::Immersive {
             viewport
         } else {
@@ -129,6 +128,7 @@ impl Field {
         BATCH.set(Hud {
             style,
             rewards: previous.rewards.next(),
+            prior_labels: previous.labels,
             pen: (hd_labels && style == Style::Immersive).then(lettering::Pen::default),
             docked,
             ..Default::default()
@@ -251,6 +251,31 @@ fn journal_row(layer: i32, dim: u32, v: &mut [Vertex]) {
     }
 }
 
+// Keep the original 42-unit strip. The game paints a translucent cap
+// on top of the face after drawing the name bar behind it. Remove only
+// that cap. Use the previous full line to fit long labels to the left.
+fn field_card(state: &mut Hud, dim: u32, [x, y, r, b]: [f32; 4], v: &mut [Vertex]) {
+    if dim == 0x800080
+        && x % 100. == 61.
+        && [y, r - x, b] == [201., 36., 211.]
+        && v[0][1][..3] == [0.; 3]
+    {
+        for p in v {
+            p[1][3] = 0.;
+        }
+    } else if dim == 0x800400 && y == 199. && b == 210. && (0. ..400.).contains(&x) {
+        let slot = x as usize / 100;
+        let origin = slot as f32 * 100. + 4.;
+        state.labels[slot] = state.labels[slot].max((r - origin).ceil() as u8);
+        let width = state.prior_labels[slot];
+        if width > 55 {
+            for p in v {
+                p[0][0] = origin + (p[0][0] - origin) * (55. / f32::from(width));
+            }
+        }
+    }
+}
+
 fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
     if v.len() != 4 || vs.program.get(vs.entry_point as usize) != Some(&0x90000006) {
         return;
@@ -320,6 +345,16 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
         }
         _ => return,
     }
+    // The battle flash covers the entire upper LCD. Its lower fade
+    // lags behind, passing through the colours of a menu and a choice.
+    if layer == 0
+        && dim == 0x800080
+        && [x, y, right, bottom] == [0., 0., 400., 240.]
+        && v[0][1] == [1.; 4]
+        && v.iter().all(|p| p[2][..2] == [0.; 2])
+    {
+        state.whiteout = true;
+    }
     if layer == 155 && state.style == Style::Immersive {
         state.rewards.upper(dim, [x, y, right, bottom], v);
     }
@@ -337,6 +372,9 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
         && right - x == 64.
     {
         state.party = true
+    }
+    if state.style == Style::Immersive && state.party && layer == 43 && y >= 198. {
+        field_card(&mut state, dim, [x, y, right, bottom], v);
     }
     // The split HP gauge persists behind equipment and fusion prompts.
     if layer == 52 && dim == 0x1000100 && [x, y, right, bottom] == [-16., 49., 117., 63.] {
@@ -632,6 +670,44 @@ mod tests {
         assert!(field.visible.scanning);
         assert_eq!(field.visible.style, Style::Visor);
         assert_eq!(Style::default(), Style::Immersive);
+    }
+
+    #[test]
+    fn names_clear_the_face_in_all_four_field_cards() {
+        let mut state = Hud {
+            prior_labels: [69; 4],
+            ..Hud::default()
+        };
+        for left in [0., 100., 200., 300.] {
+            let mut v = [Vertex::default(); 4];
+            v[0][1][3] = 0.9;
+            field_card(
+                &mut state,
+                0x800080,
+                [left + 61., 201., left + 97., 211.],
+                &mut v,
+            );
+            assert_eq!(v[0][1][3], 0.);
+            v[3][0] = [left + 73., 210., 0., 1.];
+            field_card(
+                &mut state,
+                0x800400,
+                [left + 68., 199., left + 73., 210.],
+                &mut v,
+            );
+            assert_eq!(&v[3][0][..2], &[left + 59., 210.]);
+            v[0][0][1] = 203.;
+            v[3][0][1] = 235.;
+            v[0][1][3] = 1.;
+            field_card(
+                &mut state,
+                0x200020,
+                [left + 63., 203., left + 95., 235.],
+                &mut v,
+            );
+            assert_eq!([v[0][0][1], v[3][0][1], v[0][1][3]], [203., 235., 1.]);
+        }
+        assert_eq!(state.labels, [69; 4]);
     }
 
     #[test]

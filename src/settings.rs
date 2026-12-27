@@ -114,7 +114,7 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
                     .ok_or("Use interpolation = true or false in settings.toml")
             })
             .transpose()?
-            .unwrap_or(false);
+            .unwrap_or(!o.safe_mode);
     }
     if !explicit("--resolution") {
         o.resolution = number("resolution", 2, 1, 4)?;
@@ -186,6 +186,8 @@ mod tests {
         let prefs = "interpolation = true".parse()?;
         let mut o = Options::default();
         configure(&mut o, &[], &DocumentMut::new())?;
+        assert!(o.interpolation);
+        configure(&mut o, &[], &"interpolation = false".parse()?)?;
         assert!(!o.interpolation);
         configure(&mut o, &[], &prefs)?;
         assert!(o.interpolation);

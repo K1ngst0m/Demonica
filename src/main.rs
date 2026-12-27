@@ -222,6 +222,8 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
         let mut pages = view::PageFlow::default();
         let mut previous_picture = None;
         let mut field = field::Field::default();
+        let mut lower = field::motion::Lower::default();
+        let mut motion = view::motion::Motion::default();
         let mut video = o
             .video
             .as_deref()
@@ -291,12 +293,10 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
             let times = start.map(|t| (t, std::time::Instant::now()));
             if !o.console {
                 field.finish(s.gpu.framebuffers[0].address_left());
-                // The new framebuffer can already contain a dialog. Gate
-                // interpolation on its HUD before presenting either picture.
                 let enabled = menu
                     .as_ref()
                     .map_or(o.interpolation, |m| m.interpolation.unwrap_or(false));
-                let smooth = enabled && field.visible.walking();
+                let smooth = enabled && direct;
                 if smooth != s.gpu.interpolates() {
                     s.set_interpolation(smooth);
                 }
@@ -304,6 +304,7 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
             if outcome != FrameOutcome::Completed {
                 return Err(format!("{outcome:?} at {frame}").into());
             }
+            lower.advance(&s.gpu, frame);
             completed = frame;
             interpolated += u64::from(s.shows_between());
             let samples = s.take_audio();
@@ -335,9 +336,10 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
             if dump || filming || history || (desktop.is_some() && !priming) {
                 let read = |s: &mut zakuro_core::System, screen| {
                     s.upright_screen(screen, screen == Screen::Top && s.shows_between())
+                        .or_else(|| s.upright_screen(screen, false))
                         .unwrap_or_else(|| s.read_screen_scaled(screen))
                 };
-                let bottom = read(&mut s, Screen::Bottom);
+                let bottom = lower.original(&mut s);
                 field.visible.minimap = match (&desktop, &menu) {
                     (Some(d), Some(m)) => d.minimap(m.minimap),
                     _ => o.minimap,
@@ -350,7 +352,14 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                     desktop.as_ref().is_some_and(|d| d.map_open),
                 );
                 pages.advance(&mut plan, &bottom, frame, field.visible);
-                plan.impacts(&field.hits.visible, &s.memory.phys.fcram);
+                let sample =
+                    s.gpu.interpolates() && motion.advance(&mut plan, frame, s.shows_between());
+                plan.impacts(field.hits.sample(lower.between), &s.memory.phys.fcram);
+                let bottom = if lower.between && sample {
+                    s.upright_screen(Screen::Bottom, true).unwrap_or(bottom)
+                } else {
+                    bottom
+                };
                 if filming && o.trace && plan.page != video_page {
                     println!("display={frame} page={}", plan.page);
                     video_page = plan.page;

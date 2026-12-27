@@ -7,6 +7,7 @@ use zakuro_core::Screen;
 mod choices;
 mod combat;
 mod fusion;
+pub(crate) mod motion;
 mod orders;
 mod panel;
 use panel::Tone;
@@ -177,6 +178,8 @@ impl Layout {
             plan.add(true, LOWER, 40., 0., 1.);
         } else if dual {
             plan.pair()
+        } else if hud.whiteout {
+            plan.add(false, TOP, 0., 0., 1.);
         } else if let Some(paper) = Grid(bottom).anniversary() {
             plan.splash(bottom, paper);
         } else if hud.panorama {
@@ -678,6 +681,23 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boss_whiteout_suppresses_a_fading_grid_but_not_inspection() {
+        let mut hud = Hud::default();
+        hud.search = true;
+        hud.whiteout = true;
+        for shade in [28, 124, 180, 232, 255] {
+            let grid = (Arc::new(vec![shade; 320 * 240 * 4]), 320, 240);
+            let plan = Layout::new(&grid, false, false, hud, false);
+            assert_eq!(plan.page, "scene");
+            assert_eq!(plan.parts.len(), 1);
+            assert!(!plan.parts[0].lower);
+            assert_eq!(plan.touch(90., 100.), None);
+            assert_eq!(Layout::new(&grid, true, false, hud, false).page, "pair");
+            assert_eq!(Layout::new(&grid, false, true, hud, false).page, "touch");
+        }
+    }
 
     #[test]
     fn logo_fade_never_becomes_a_menu_or_accepts_touch() {
