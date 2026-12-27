@@ -71,21 +71,8 @@ impl Cache {
         self.textures.clear();
     }
 
-    fn color(&self, x: usize, y: usize, k: Key) -> [u8; 3] {
-        let u = (x * 100 / 186) % 320;
+    fn row(k: Key, y: usize) -> (usize, u32) {
         let v = (34 + 7 - ((k.height - y) * 100 / 186) % 34) % 34;
-        let rgb = self.mesh.get(320 * v + u).copied().unwrap_or_else(|| {
-            // A fresh boot or a mid-list resume has no clean swatch yet.
-            // Match the game's blue 16-unit cells without borrowing UI ink.
-            let l = if u % 16 == 0 || v % 17 == 0 {
-                78
-            } else if (u / 16 + v / 17) % 2 == 0 {
-                69
-            } else {
-                64
-            };
-            [l / 5, l, 2 * l]
-        });
         let level = match k.tone {
             Tone::Grid => 100,
             Tone::Dark => 33,
@@ -105,6 +92,23 @@ impl Cache {
             }
             Tone::Map | Tone::Rail => 22,
         };
+        (v, level)
+    }
+
+    fn color(&self, x: usize, (v, level): (usize, u32)) -> [u8; 3] {
+        let u = (x * 100 / 186) % 320;
+        let rgb = self.mesh.get(320 * v + u).copied().unwrap_or_else(|| {
+            // A fresh boot or a mid-list resume has no clean swatch yet.
+            // Match the game's blue 16-unit cells without borrowing UI ink.
+            let l = if u % 16 == 0 || v % 17 == 0 {
+                78
+            } else if (u / 16 + v / 17) % 2 == 0 {
+                69
+            } else {
+                64
+            };
+            [l / 5, l, 2 * l]
+        });
         std::array::from_fn(|c| {
             ((rgb[c] as u32 * level + INK[c] as u32 * (100 - level)) / 100) as u8
         })
@@ -119,10 +123,47 @@ impl Cache {
             self.textures.push(hit);
             return screen;
         }
+        let px = self.raster(k, true);
+        let (w, h) = (k.width, k.height);
+        let screen = (Arc::new(px), w as u32, h as u32);
+        if self.textures.len() >= 12 {
+            self.textures.remove(0);
+        }
+        self.textures.push((k, screen.clone()));
+        screen
+    }
+
+    fn raster(&self, k: Key, reuse: bool) -> Vec<u8> {
         let (w, h) = (k.width, k.height);
         let mut px = vec![0; w * h * 4];
+        // The bevel ends five pixels from each straight edge and the
+        // chamfers end within 22 pixels of the sides. In the interior
+        // only the swatch row and its shade can change. Reuse those
+        // pixels even on the first frame of a new panel size.
+        let mut rows = [None; 34];
         for y in 0..h {
-            for x in 0..w {
+            if reuse && k.tone == Tone::Rail && y > 14 {
+                break;
+            }
+            let row = Self::row(k, y);
+            let mut interior = 0..0;
+            if reuse && k.tone != Tone::Rail && w > 44 && y.min(h - 1 - y) >= 5 {
+                let (v, level) = row;
+                if k.tone == Tone::Map && y.min(h - 1 - y) > 8 {
+                    // The map is transparent inside its frame.
+                    interior = 22..w - 22;
+                } else if let Some((_, src)) = rows[v].filter(|&(shade, _)| shade == level) {
+                    interior = 22..w - 22;
+                    let start = (src * w + interior.start) * 4;
+                    px.copy_within(
+                        start..start + interior.len() * 4,
+                        (y * w + interior.start) * 4,
+                    );
+                } else {
+                    rows[v] = Some((level, y));
+                }
+            }
+            for x in (0..interior.start).chain(interior.end..w) {
                 let (l, t, r, b) = (x as i32, y as i32, (w - 1 - x) as i32, (h - 1 - y) as i32);
                 let (dist, glint) = if k.tone == Tone::Rail {
                     let u = l.min(r);
@@ -148,19 +189,14 @@ impl Cache {
                     0..=4 => INK,
                     _ if k.tone == Tone::Rail => continue,
                     _ if k.tone == Tone::Map && l.min(r).min(t).min(b) > 8 => continue,
-                    _ => self.color(x, y, k),
+                    _ => self.color(x, row),
                 };
                 let i = (y * w + x) * 4;
                 px[i..i + 3].copy_from_slice(&rgb);
                 px[i + 3] = 255;
             }
         }
-        let screen = (Arc::new(px), w as u32, h as u32);
-        if self.textures.len() >= 12 {
-            self.textures.remove(0);
-        }
-        self.textures.push((k, screen.clone()));
-        screen
+        px
     }
 
     // Reveal just the current list, growing away from the fixed lower
@@ -445,6 +481,38 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cached_panel_rows_match_the_full_bevel_and_live_swatch() {
+        let mut cache = Cache::default();
+        for sampled in [false, true] {
+            if sampled {
+                cache.mesh = (0..320 * 34)
+                    .map(|i| [i as u8, (i / 320) as u8, (i >> 8) as u8])
+                    .collect();
+            }
+            for tone in [
+                Tone::Grid,
+                Tone::Dark,
+                Tone::Team,
+                Tone::Caption,
+                Tone::Map,
+                Tone::Rail,
+            ] {
+                for (width, height) in [(9, 3), (44, 15), (45, 65), (273, 159), (968, 593)] {
+                    let k = Key {
+                        width,
+                        height,
+                        tone,
+                    };
+                    assert!(
+                        cache.raster(k, true) == cache.raster(k, false),
+                        "{k:?}, sampled {sampled}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn reject_ink_before_caching_a_command_swatch() {

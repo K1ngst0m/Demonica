@@ -184,6 +184,10 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
         let direct = s.gpu.shows_directly();
         if direct && desktop.is_some() && !o.console {
             s.gpu.compose_top_transfers();
+            s.gpu.prewarm_fragments(
+                include_str!("../profiles/usa.fragments"),
+                o.effects.mask != 0,
+            );
             if o.anisotropy {
                 s.gpu.enable_anisotropy();
             }

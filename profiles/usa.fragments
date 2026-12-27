@@ -1,0 +1,33 @@
+# Vulkan warm-up for CPU-placed geometry. See engine/FEATURES.md.
+# Depth attachment, six sources, six operands, six combiners, six scales, update, texture, lighting, alpha and depth mode. Hex.
+0 e030e03 fff0fff fff0fff fff0fff fff0fff fff0fff 0 0 0 0 0 0 80008 0 0 0 0 0 0 0 0 0 0 0 0 2001 0 61 0
+0 e030e00 fff0fff fff0fff fff0fff fff0fff fff0fff 0 0 0 0 0 0 10000 0 0 0 0 0 0 0 0 0 0 0 0 2001 0 61 0
+1 e300e30 e1f0e1f e1f0e1f e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 3 0 0 0 0 0 0 0 0 0 0 0 1 1 10 0
+1 e300e30 e1f0e1f e1f0e1f e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 0 0 0 0 0 0 0 0 0 0 0 0 1 0 10 0
+1 e300e30 e1f0e0f e1f0e1f e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 1 3 0 0 0 0 0 0 0 0 0 0 1 1 10 0
+1 e300e30 e1f0eef e1f0e1f e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 1 3 0 0 0 0 0 1 0 0 0 0 1 1 10 0
+1 e400e31 e4f0e5f e5f0e5f 54f0e3f eef0e1f e0f0e1f 30000 6000 0 760000 0 0 20001 20009 20002 80009 10000 10003 0 0 0 2 0 0 0 7 1 10 0
+1 4300430 e5f043f 55f05ef e5f0eef e0f0e1f e1f0e1f 0 70000 170000 30000 0 0 80001 10009 80008 10001 10003 0 0 0 0 1 2 0 0 7 1 10 0
+1 e300e30 e1f0eef e1f0e1f e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 2 3 0 0 0 0 0 1 0 0 0 0 1 1 10 0
+1 e030e03 fff0fff fff0fff fff0fff fff0fff fff0fff 0 0 0 0 0 0 80008 0 0 0 0 0 0 0 0 0 0 0 0 2001 0 61 0
+1 e300e30 e1f0e1f e1f0e1f e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 0 0 0 0 0 2 0 0 0 0 0 0 1 0 10 0
+1 e030e00 fff0fff fff0fff fff0fff fff0fff fff0fff 0 0 0 0 0 0 10000 0 0 0 0 0 0 0 0 0 0 0 0 2001 0 61 0
+1 e300e03 e1f0e4f e1f0eef e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 1 1 3 0 0 0 0 0 1 0 0 0 3 1 60 0
+1 e300e30 e1f0eef e1f0e1f e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 2 3 0 0 0 0 0 0 0 0 0 0 1 1 10 0
+1 e300e30 e1f0eef e1f0e1f e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 1 3 0 0 0 0 0 0 0 0 0 0 1 1 61 0
+1 e300e30 e1f0e1f e1f0e1f e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 0 0 0 0 0 0 0 0 0 0 0 0 1 0 61 0
+1 e300e31 e1f0e1f e1f0e1f e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 3 0 0 0 0 0 1 0 0 0 0 0 1 1 10 0
+1 f300f30 fff0fef fff0fff fff0fff fff0fff fff0fff 0 0 0 0 0 0 10001 2 0 0 0 0 0 0 0 0 0 0 0 1 0 61 0
+1 e300e30 e1f0e0f e1f0eef e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 1 1 3 0 0 0 0 0 1 0 0 0 1 1 10 0
+1 e030e03 fff0fff fff0fff fff0fff fff0fff fff0fff 0 0 0 0 0 0 80008 0 0 0 0 0 0 0 0 0 0 0 0 2001 0 10 0
+1 e300e30 e1f0e1f e1f0e1f e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 0 0 0 0 0 1 0 0 0 0 0 0 1 0 10 0
+1 e300e31 e1f0e3f e1f0eef e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 1 1 3 0 0 0 0 0 2 0 0 0 1 1 10 0
+1 f300f30 fff0fff fff0fff fff0fff fff0fff fff0fff 0 0 0 0 0 0 10001 0 0 0 0 0 0 0 0 0 0 0 0 2001 0 10 0
+1 e300e30 e1f0e1f e1f0e1f e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 3 0 0 0 0 0 0 0 0 0 0 0 1 1 61 0
+0 ee00ee0 fff0fff fff0fff fff0fff fff0fff fff0fff 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2000 0 61 0
+1 f300f30 fff0fff fff0fff fff0fff fff0fff fff0fff 0 0 0 0 0 0 10001 0 0 0 0 0 0 0 0 0 0 0 0 2000 0 10 0
+1 e300e30 e1f0e1f e1f0e1f e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 3 0 0 0 0 0 2 0 0 0 0 0 1 1 10 0
+1 e300e30 e1f0e1f e1f0e1f e1f0e1f e1f0e1f e1f0e1f 0 0 0 0 0 0 10001 0 0 0 0 0 0 0 0 0 0 0 0 1 0 60 0
+1 f300f30 fff0fff fff0fff fff0fff fff0fff fff0fff 0 0 0 0 0 0 10001 0 0 0 0 0 0 0 0 0 0 0 0 1 0 10 0
+1 ee00ee0 fff0fff fff0fff fff0fff fff0fff fff0fff 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2000 0 10 0
+1 f300f30 fff0fff fff0fff fff0fff fff0fff fff0fff 0 0 0 0 0 0 10001 0 0 0 0 0 0 0 0 0 0 0 0 0 0 10 0
