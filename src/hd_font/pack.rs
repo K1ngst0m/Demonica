@@ -7,7 +7,24 @@ use zakuro_gpu::{
     pack::texture_id,
     texture::{sample_texel, TextureFormat},
 };
-const S: usize = 4;
+pub(crate) const S: usize = 4;
+
+// The lower party HUD is rebuilt on the host and never samples the Vulkan
+// replacement. Share the two decoded masks generated at font startup.
+use std::sync::OnceLock;
+static OUTCOMES: OnceLock<Sheet> = OnceLock::new();
+static AMOUNTS: OnceLock<Sheet> = OnceLock::new();
+
+#[allow(dead_code)] // The offline font exporter never displays a party HUD.
+pub(crate) fn impact(data: &[u8], width: u32) -> Option<&'static [[u8; 4]]> {
+    let atlas = match width {
+        128 => AMOUNTS.get()?,
+        256 => OUTCOMES.get()?,
+        _ => return None,
+    };
+    (atlas.pitch == width as usize * S && atlas.key == texture_id(data))
+        .then_some(atlas.pixels.as_slice())
+}
 
 // The metrics and the atlas rectangles below are for the AJ9E files only.
 // Check the source before interpreting any of its packed rectangles.
@@ -463,7 +480,7 @@ fn ui_sheets(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> 
         let mut labels = |rect| sheet.labels(&atlas[128..], TextureFormat::La8, rect);
         match file {
             "number003.cmp" => sheet.damage(),
-            "battle_up001.cmp" => sheet.weak(),
+            "battle_up001.cmp" => sheet.notices(),
             "levelup001.stex" => labels([0, 37, 162, 26]),
             "title_menu001.stex" => labels([12, 64, 104, 64]),
             "result001.stex" => labels([170, 10, 86, 36]),
@@ -499,7 +516,17 @@ pub fn write(
         png.clear();
         sheet.write(&mut png)?;
         add(&name, &png)?;
+        let family = if name.ends_with("/number003.cmp.png") {
+            Some(&AMOUNTS)
+        } else if name.ends_with("/battle_up001.cmp.png") {
+            Some(&OUTCOMES)
+        } else {
+            None
+        };
         files.insert(format!("{:016X}", sheet.key), name);
+        if let Some(cache) = family {
+            let _ = cache.set(sheet);
+        }
         Ok(())
     })?;
     add(

@@ -142,16 +142,32 @@ impl Glyph {
         self.width == 256
     }
 
-    pub fn paint(&self, ram: &[u8], dst: &mut [u8], stride: usize) {
+    pub fn paint(&self, ram: &[u8], dst: &mut [u8], stride: usize, scale: usize) {
         let Some(data) = ram.get(self.offset..self.offset + (self.width * self.width) as usize)
         else {
             return;
         };
-        for y in 0..self.h {
-            for x in 0..self.w {
-                let pixel =
-                    sample_texel(data, TextureFormat::La8, self.width, self.u + x, self.v + y);
-                let at = 4 * (y as usize * stride + x as usize);
+        let hd = if scale == crate::hd_font::pack::S {
+            crate::hd_font::pack::impact(data, self.width)
+        } else {
+            None
+        };
+        for y in 0..self.h as usize * scale {
+            for x in 0..self.w as usize * scale {
+                let pixel = if let Some(sheet) = hd {
+                    sheet[(self.v as usize * scale + y) * self.width as usize * scale
+                        + self.u as usize * scale
+                        + x]
+                } else {
+                    sample_texel(
+                        data,
+                        TextureFormat::La8,
+                        self.width,
+                        self.u + (x / scale) as u32,
+                        self.v + (y / scale) as u32,
+                    )
+                };
+                let at = 4 * (y * stride + x);
                 for c in 0..4 {
                     dst[at + c] = (pixel[c] as f32 * self.tint[c]).round() as u8;
                 }
@@ -192,9 +208,9 @@ mod tests {
         assert_eq!(g.hit, 1);
         assert_eq!(g.anchor(), (3, -25., -18.));
         let mut dst = [0; 14 * 18 * 4];
-        g.paint(&[], &mut dst, 14);
+        g.paint(&[], &mut dst, 14, 1);
         assert_eq!(dst[0], 0);
-        g.paint(&vec![255; 128 * 64 * 2], &mut dst, 14);
+        g.paint(&vec![255; 128 * 64 * 2], &mut dst, 14, 1);
         assert_eq!(&dst[..4], &[255, 0, 0, 128]);
         hits.present();
         assert!(hits.visible.is_empty());

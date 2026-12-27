@@ -6,6 +6,7 @@ use super::*;
 #[derive(Clone)]
 struct Order {
     source: Screen,
+    letters: Arc<[crate::field::ink::Letter]>,
     // Ally targets highlight the cards in place, without an enemy sheet.
     row: Option<(usize, usize)>,
 }
@@ -21,7 +22,8 @@ pub(super) struct Orders {
     entries: [Option<Order>; 4],
     pending: Option<Pending>,
     targeting: bool,
-    menu: Option<Screen>,
+    menu: Option<Order>,
+    roster: Option<Order>,
     last: u64,
 }
 
@@ -101,10 +103,25 @@ impl Orders {
             self.pending = None;
             self.targeting = false;
             self.menu = None;
+            self.roster = None;
         }
         self.last = frame;
         if !hud.search {
             return;
+        }
+        // A confirmation overlays the first cards with the SELECT ring and
+        // a white flash. Keep the last unobscured roster for queued stamps
+        // when a replay starts after the earlier actors have already moved.
+        if matches!(plan.page, "battle" | "target")
+            && !plan.reserve_picker
+            && !hud.dialogue
+            && g.roster()
+        {
+            self.roster = Some(Order {
+                source: g.0.clone(),
+                letters: plan.order_text.live.clone(),
+                row: None,
+            });
         }
         // The guest erases one command sheet before sliding in the next.
         // Only bridge this while the same nameplates are on the battlefield.
@@ -113,16 +130,20 @@ impl Orders {
             && !plan.reserve_picker
             && (plan.commands.is_some() || plan.row_list.is_some() || plan.targets.is_some())
         {
-            self.menu = Some(g.0.clone());
+            self.menu = Some(Order {
+                source: g.0.clone(),
+                letters: plan.order_text.live.clone(),
+                row: None,
+            });
         } else if let Some(previous) = self.menu.take() {
-            let old = Grid(&previous);
+            let old = Grid(&previous.source);
             if plan.page == "scene"
                 && !hud.dialogue
                 && !hud.stats
                 && !hud.party
                 && !hud.tutorial
                 && !g.talking()
-                && g.0 .1 == previous.1
+                && g.0 .1 == previous.source.1
                 && g.roster()
                 && (0..4).all(|i| {
                     g.occupied(i) == old.occupied(i)
@@ -130,13 +151,14 @@ impl Orders {
                 })
             {
                 let mut outgoing = Layout::empty("scene");
-                outgoing.battle(&old, false);
+                outgoing.battle(&old, false, [0; 2]);
                 for part in &mut outgoing.parts {
                     part.active = false;
                 }
                 plan.parts = outgoing.parts;
                 plan.groups = outgoing.groups;
-                plan.painted = Some(previous.clone());
+                plan.painted = Some(previous.source.clone());
+                plan.order_text.held = Some(previous.letters.clone());
                 self.menu = Some(previous);
             }
         }
@@ -203,6 +225,7 @@ impl Orders {
                 if plan.page == "target" {
                     self.entries[actor] = Some(Order {
                         source: g.0.clone(),
+                        letters: plan.order_text.live.clone(),
                         row: None,
                     });
                 } else if g.standby(actor) {
@@ -211,6 +234,7 @@ impl Orders {
                         actor,
                         order: Order {
                             source: g.0.clone(),
+                            letters: plan.order_text.live.clone(),
                             row: Some(row),
                         },
                         targeted: false,
@@ -244,7 +268,14 @@ impl Orders {
             let recorded = entry.as_ref().filter(|s| {
                 s.source.1 == g.0 .1 && (decision || g.same_member(&Grid(&s.source), i * 80))
             });
-            plan.order(recorded, g.0, i, row);
+            let fallback = self
+                .roster
+                .as_ref()
+                .filter(|s| s.source.1 == g.0 .1 && Grid(&s.source).occupied(i));
+            if recorded.is_none() && fallback.is_none() && decision {
+                continue;
+            }
+            plan.order(recorded, fallback, g.0, i, row);
             row += 1;
         }
         if row > 0 {
@@ -261,8 +292,21 @@ impl Layout {
         self.add(true, source, x, y, k);
         self.parts.last_mut().unwrap().active = false;
     }
-    fn order(&mut self, order: Option<&Order>, live: &Screen, actor: usize, row: usize) {
-        let src = order.map_or(live, |o| &o.source);
+    fn order(
+        &mut self,
+        order: Option<&Order>,
+        fallback: Option<&Order>,
+        live: &Screen,
+        actor: usize,
+        row: usize,
+    ) {
+        let snapshot = order.or(fallback);
+        let src = snapshot.map_or(live, |o| &o.source);
+        let letters = snapshot.map_or_else(|| self.order_text.live.clone(), |s| s.letters.clone());
+        self.order_text.member(&letters, actor, row);
+        let label = order.and_then(|o| o.row);
+        let (u, v) = label.unwrap_or((55, 102));
+        let text_end = order.and_then(|_| self.order_text.command(&letters, row, [u, v]));
         // Use one small read-only texture for all four strips. Keep original
         // resolution through both draws, including the native element icons.
         let k = (src.2 / 240) as usize;
@@ -282,7 +326,7 @@ impl Layout {
         copy(x + 17, 36, 0, 0, 46, 24);
         copy(x + 1, 14, 46, 0, 78, 12);
         copy(x + 1, 69, 46, 12, 78, 12);
-        let label = order.and_then(|o| o.row);
+
         if order.is_none() {
             // A mid-turn resume can lack the original spell name. Keep
             // the same columns and show the guest's actual command stamp.
@@ -295,8 +339,29 @@ impl Layout {
         // Only the move column scales to fit. The first two cells never
         // change width as more allies commit or the prompt opens.
         let g = Grid(src);
-        let (u, v) = label.unwrap_or((55, 102));
-        let len = if order.is_none() {
+        if let Some((x, y)) = label.filter(|_| text_end.is_some()) {
+            // The raised skill list has a black selector and larger cyan
+            // text. Committed orders all use the navy target ribbon.
+            for j in 0..24 * k {
+                let color = match j / k {
+                    0 | 23 => [5, 21, 45, 255],
+                    1 | 22 => [47, 132, 215, 255],
+                    _ => [10, 39, 77, 255],
+                };
+                let start = 4 * ((24 * row * k + j) * w + 124 * k);
+                for px in out[start..start + 4 * 164 * k].chunks_exact_mut(4) {
+                    px.copy_from_slice(&color)
+                }
+            }
+            for j in 0..14 * k {
+                let a = 4 * ((y * k + 3 * k + j) * src.1 as usize + (x + 2) * k);
+                let b = 4 * ((24 * row * k + 5 * k + j) * w + 128 * k);
+                out[b..b + 56 * k].copy_from_slice(&src.0[a..a + 56 * k]);
+            }
+        }
+        let len = if let Some(end) = text_end {
+            (end + 4.).clamp(119., 164.)
+        } else if order.is_none() {
             78.
         } else {
             (u + 94..u + 164)

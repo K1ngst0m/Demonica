@@ -6,6 +6,12 @@ pub(super) enum Plate {
     Plain,
     Tab,
     Outlined,
+    Console,
+    Title,
+    Neon,
+    Flash,
+    Registration,
+    Arrow(bool),
     Level,
     Attribute,
     Combat,
@@ -70,6 +76,9 @@ pub(super) fn label([u, v, w, h]: [usize; 4]) -> Option<Label> {
 }
 
 pub(super) fn digit([u, v, w, h]: [usize; 4], step: usize) -> Option<char> {
+    if step == 5 && [u, v, w, h] == [15, 8, 5, 8] {
+        return Some('/');
+    }
     if step == 5 && v == 0 && w == 5 && h == 8 && u % 5 == 0 {
         return char::from_digit((u / 5) as u32, 10);
     }
@@ -86,12 +95,19 @@ pub(super) fn digit([u, v, w, h]: [usize; 4], step: usize) -> Option<char> {
     }
 }
 
-// Only these three labels have a baked-in backing. Recreate the original
+// Some labels have a baked-in backing. Recreate the original
 // bevels at the final pixel grid. All bars and elemental art stay on the LCD.
 impl Plate {
     pub fn draw(self, data: &mut [u8], stride: u32, [x, y, w, h]: [f32; 4], tint: [u8; 4]) {
         let (sw, sh) = match self {
-            Self::Plain | Self::Outlined => return,
+            Self::Registration => (52., 14.),
+            Self::Arrow(_) => (10., 14.),
+            Self::Plain
+            | Self::Outlined
+            | Self::Console
+            | Self::Neon
+            | Self::Title
+            | Self::Flash => return,
             Self::Tab => (36., 12.),
             Self::Level => (24., 9.),
             Self::Attribute => (34., 16.),
@@ -122,7 +138,18 @@ impl Plate {
                         let t = edge((5. - dy).min((u - 2. - dy).min(77. - dy - u) * 0.707));
                         ([9. + 15. * t, 42. + 68. * t, 85. + 135. * t], outline)
                     }
-                    Self::Plain | Self::Outlined => unreachable!(),
+                    Self::Registration => {
+                        let dy = (v - 7.).abs();
+                        let d = (6.6 - dy).min((25.8 - (u - 26.).abs() - dy) * 0.707);
+                        ([255. * edge(d - 1.); 3], edge(d))
+                    }
+                    Self::Arrow(right) => {
+                        let u = if right { 10. - u } else { u };
+                        let distance = (v - 7.).abs();
+                        let d = (6.4 - distance).min((u * 1.3 + 0.6 - distance).min(9.8 - u));
+                        ([255.; 3], edge(d))
+                    }
+                    _ => unreachable!(),
                 };
                 if a > 0. {
                     let off = (j * stride as usize + i) * 4;

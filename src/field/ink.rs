@@ -1,7 +1,9 @@
 //! Keep the small Gothic runs out of the low-resolution LCD pass. The title
 //! still chooses each glyph, its origin, colour and clip. Draw each run
 //! immediately above its LCD slice, below the next window in the stack.
+mod captions;
 mod heading;
+mod lettering;
 mod status;
 use super::Vertex;
 use crate::view::{Layout, Part};
@@ -11,7 +13,7 @@ use zakuro_core::Screen;
 use zakuro_gpu::{pack::texture_id, registers::*};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Letter {
+pub(crate) struct Letter {
     lower: bool,
     rect: [f32; 4],
     tint: [u8; 4],
@@ -19,6 +21,12 @@ struct Letter {
     c: char,
 }
 impl Letter {
+    fn is_answer(&self) -> bool {
+        matches!(
+            self.face,
+            Face::Choice | Face::Label(status::Label { text: "SELECT", .. })
+        )
+    }
     // Use the LCD motion limits for a sliding journal. Never interpolate
     // across a change of text, a palette switch or a different screen.
     fn between(mut self, old: Self) -> Self {
@@ -53,6 +61,7 @@ impl Letter {
 enum Face {
     Small,
     Large,
+    Choice,
     Tiny,
     Dialogue,
     Speaker,
@@ -61,6 +70,7 @@ enum Face {
     Active,
     Done,
     Label(status::Label),
+    Caption,
     Digit,
 }
 
@@ -72,6 +82,14 @@ enum Page {
     Briefing,
     Tab,
     Commands,
+    Results,
+    Gauge,
+    Moon,
+    Target,
+    Fusion,
+    Config,
+    SourceSkill,
+    TargetList,
     Digits(usize),
     Other,
 }
@@ -137,7 +155,7 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
             1,
         )
     };
-    let (face, cw, ch) = match (w, h, r[REG_TEXTURE0_FORMAT]) {
+    let (mut face, cw, ch) = match (w, h, r[REG_TEXTURE0_FORMAT]) {
         (1024, 256, 11) => (Face::Small, 14, 15),
         (256, 64, 11) => (Face::Large, 17, 21),
         (128, 1024, 11) => (Face::Tiny, 11, 12),
@@ -159,7 +177,22 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
             (Face::Label(label), 1, 1)
         }
         (64, 32, 5) if matches!(cell, [_, _, 7 | 8, 12] | [_, _, 5, 8]) => (Face::Digit, 1, 1),
+        (128, 64, 5) | (128, 128, 4) | (256, 128, 5) => (Face::Caption, 1, 1),
+        (512, 256, 0) if lower && cell == [475, 31, 36, 16] => (Face::Caption, 1, 1),
+        (256, 256, 5)
+            if lower
+                && matches!(
+                    cell,
+                    [0, 5 | 25, 36, 10]
+                        | [0, 246, 54, 10]
+                        | [72, 0 | 84, 36, 12]
+                        | [112, 236, 14, 10]
+                ) =>
+        {
+            (Face::Caption, 1, 1)
+        }
         (512, 256, 0) if !lower => match cell {
+            [465, 1, 46, 14] | [477, 17, 34, 12] => (Face::Caption, 1, 1),
             [372, 225, 40, 14] => label("Client", Plain, 0.87, 0.64, -0.03),
             [412, 225, 40, 14] => label("Offer", Plain, 0.78, 0.64, -0.075),
             _ => return,
@@ -219,7 +252,30 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
                 return;
             }
         };
+        let mut color = tint.map(|v| (255. * v).round() as u8);
         let c = match (face, page) {
+            (Face::Caption, _) => {
+                let Some(label) = captions::read(page, cell, lower, &mut color) else {
+                    return;
+                };
+                if label.text == "ANALYZE Lv UP!" {
+                    // This replaces the blue text at the same anchor, not
+                    // the progress bar, its value, or the adjacent member.
+                    draw.letters.retain(|g| {
+                        !(g.lower == lower
+                            && g.rect[..2] == [x, y]
+                            && matches!(
+                                g.face,
+                                Face::Label(status::Label {
+                                    text: "ANALYZE Lv" | "ANALYZE Lv UP!",
+                                    ..
+                                })
+                            ))
+                    });
+                }
+                face = Face::Label(label);
+                ' '
+            }
             (Face::Digit, Page::Digits(step)) => {
                 let Some(c) = status::digit(cell, step) else {
                     return;
@@ -237,9 +293,37 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
             }
             _ => return,
         };
-        let mut color = tint.map(|v| (255. * v).round() as u8);
+
         if lower && face == Face::Large && color[..3] == [8, 41, 82] {
             color[..3].copy_from_slice(&[223, 242, 253]);
+        }
+        if lower && face == Face::Large && (v[0][0][2] * 256.).round() == 35. {
+            face = Face::Choice;
+        }
+        // List focus raises the current plate over its neighbours. The
+        // guest draws those rows first. Move only their ink, never the hit
+        // area, icon, or the selected source used by the order snapshot.
+        let focus = match face {
+            Face::Label(status::Label {
+                plate: status::Plate::Arrow(false),
+                ..
+            }) => Some(y),
+            Face::Large if lower && matches!(x, 26. | 28. | 34. | 56.) && (y - 23.) % 18. == 0. => {
+                Some(y + 2.)
+            }
+            _ => None,
+        };
+        if let Some(focus) = focus {
+            for g in draw.letters.iter_mut().filter(|g| g.lower) {
+                let d = g.rect[1] - focus;
+                match g.face {
+                    Face::Small if d == -16. => g.rect[1] -= 1.55,
+                    Face::Small if d == 20. => g.rect[1] += 1.,
+                    Face::Digit if d == -15. && g.rect[0] >= 260. => g.rect[1] -= 1.5,
+                    Face::Label(status::Label { text: "MP", .. }) if d == -10. => g.rect[1] -= 1.5,
+                    _ => {}
+                }
+            }
         }
         // This tile contains two stacked captions, not a single narrow word.
         if matches!(page, Page::Commands) && cell == [428, 56, 42, 28] {
@@ -264,7 +348,7 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
         }
         // The live tab is also the original physical R key. Its plate
         // is painted opaquely at composition time; leave the hit cue intact.
-        if matches!(page, Page::Tab) {
+        if matches!(page, Page::Tab) || (matches!(page, Page::Results) && cell == [39, 64, 28, 7]) {
             return;
         }
         for p in v {
@@ -291,6 +375,55 @@ pub(super) fn shade_status(top: f32, alpha: f32) {
     });
 }
 
+// A queued order is a separate texture. Its guest glyphs must come
+// from the very same frame as its portrait, icon and cost.
+#[derive(Default)]
+pub(crate) struct Strips {
+    pub live: Arc<[Letter]>,
+    pub held: Option<Arc<[Letter]>>,
+    queued: Vec<Letter>,
+}
+impl Strips {
+    pub fn empty(&self) -> bool {
+        self.queued.is_empty() && self.held.is_none()
+    }
+    pub fn member(&mut self, letters: &[Letter], actor: usize, row: usize) {
+        for mut g in letters.iter().copied() {
+            let x = g.rect[0] - 80. * actor as f32;
+            if g.face == Face::Tiny && g.rect[1] == 15. && (0. ..80.).contains(&x) {
+                g.rect[0] = 45. + x;
+                g.rect[1] = 24. * row as f32 + 0.4;
+                g.rect[3] = 12.;
+                self.queued.push(g);
+            }
+        }
+    }
+    pub fn command(&mut self, letters: &[Letter], row: usize, [x, y]: [usize; 2]) -> Option<f32> {
+        let mut end: Option<f32> = None;
+        for mut g in letters.iter().copied() {
+            let [a, b, w, h] = g.rect;
+            if !matches!(g.face, Face::Small | Face::Large)
+                || !(x as f32 + 15. ..x as f32 + 164.).contains(&a)
+                || (b + h * 0.5 - y as f32 - 10.).abs() > 4.
+            {
+                continue;
+            }
+            // Raised ally choices are set in a wider font. Retain the
+            // original icon and fit that run to the attack row's em size.
+            let k = if g.face == Face::Large { 0.84 } else { 1. };
+            let offset = 19. + (a - x as f32 - 19.) * k;
+            let w = w * k;
+            end = Some(end.unwrap_or(0.).max(offset + w));
+            // Target selection and ally spells use different list sizes and
+            // colours. Once committed both use the same compact command row.
+            g.face = Face::Small;
+            g.tint = [255; 4];
+            g.rect = [124. + offset, 24. * row as f32 + 4.5, w, 15.];
+            self.queued.push(g);
+        }
+        end
+    }
+}
 #[derive(Default)]
 pub struct Ink {
     previous: Vec<Letter>,
@@ -318,6 +451,11 @@ impl Ink {
             &self.previous
         } else {
             &self.visible
+        }
+    }
+    pub fn remember(&self, plan: &mut Layout) {
+        if matches!(plan.page, "battle" | "target" | "choice") {
+            plan.order_text.live = self.picture().iter().copied().filter(|g| g.lower).collect();
         }
     }
     pub fn has_text(&self) -> bool {
@@ -364,19 +502,27 @@ impl Ink {
                     0x034A727CBA60AE0C => Some(Page::Digits(8)),
                     0xD88C7798B5EFA774 => Some(Page::Status),
                     0x914685CC680087B5 => Some(Page::Journal),
+                    0xFA6AF98FF2C215C1 => Some(Page::SourceSkill),
+                    0x180F69D193EE65CC => Some(Page::TargetList),
+                    0xDD4B658C422B23CE => Some(Page::Results),
+                    0xC50A1438C9FBEE91 => Some(Page::Target),
+                    0xFF2D2DC05AF9E7A0 => Some(Page::Gauge),
+                    0x9CA79EB11CF748B2 => Some(Page::Moon),
+                    0xC808969B1DF28577 => Some(Page::Config),
+                    0x9E96BFA6C0084649 => Some(Page::Fusion),
                     _ => Some(Page::Other),
                 }
             }
         });
     }
     pub fn compose(&mut self, plan: &mut Layout, (ox, oy, k): (f32, f32, f32), between: [bool; 2]) {
-        if !self.has_text() || k <= 0. || plan.hold_menu() {
+        if (!self.has_text() && plan.order_text.empty()) || k <= 0. || plan.hold_menu() {
             return;
         }
         let mut n = 0;
         for i in (0..plan.parts.len()).rev() {
             let p = plan.parts[i];
-            if p.rim.is_some() || p.order || p.alpha == 0 {
+            if p.rim.is_some() || p.alpha == 0 {
                 continue;
             }
             let [sx, sy, sw, sh] = p.source;
@@ -385,11 +531,33 @@ impl Ink {
             let mut run = Vec::new();
             let (mut left, mut top, mut right, mut bottom) =
                 (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-            for (j, mut g) in self.picture().iter().copied().enumerate() {
-                if p.lower != g.lower {
+            let snapshot = if p.order {
+                Some(plan.order_text.queued.as_slice())
+            } else if p.lower {
+                plan.order_text.held.as_deref()
+            } else {
+                None
+            };
+            // The choice panel covers an active menu. Like the LCD crop,
+            // composite only the ring and answers inside that panel.
+            let answers = p.lower
+                && !p.order
+                && plan.choices.is_some_and(|rows| {
+                    sy == (rows.first - 19) as f32 && sh == (rows.last - rows.first + 38) as f32
+                });
+            for (j, mut g) in snapshot
+                .unwrap_or_else(|| self.picture())
+                .iter()
+                .copied()
+                .enumerate()
+            {
+                if p.lower != g.lower || (answers && !g.is_answer()) {
                     continue;
                 }
-                if between[usize::from(p.lower)] && self.previous.len() == self.visible.len() {
+                if snapshot.is_none()
+                    && between[usize::from(p.lower)]
+                    && self.previous.len() == self.visible.len()
+                {
                     g = g.between(self.previous[j]);
                 }
                 let [x, y, w, h] = g.rect;
@@ -401,7 +569,12 @@ impl Ink {
                 let (a, b) = (ox + dx * k + (x - sx) * kx, oy + dy * k + (y - sy) * ky);
                 left = left.min(a);
                 top = top.min(b);
-                right = right.max(a + w * kx);
+                let reveal = if matches!(g.face, Face::Speaker | Face::Dialogue) {
+                    h * ky * 0.25
+                } else {
+                    0.
+                };
+                right = right.max(a + w * kx + reveal);
                 bottom = bottom.max(b + h * ky);
                 g.rect = [a, b, w * kx, h * ky];
                 run.push(g);
@@ -447,6 +620,7 @@ impl Ink {
                     rim: Some(index),
                     lower: p.lower,
                     order: false,
+                    ink: true,
                     source: [0., 0., w as f32, h as f32],
                     dest: [(l - ox) / k, (t - oy) / k, w as f32 / k, h as f32 / k],
                     active: false,
@@ -513,7 +687,7 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
     // Dialogue is revealed one glyph at a time. Accumulate advances only
     // within an existing word and re-anchor after guest spaces or effects.
     // No lookahead: revealing the next letter cannot move earlier ones.
-    let mut pen: Option<(Letter, f32)> = None;
+    let mut pen: Option<(Letter, f32, f32)> = None;
     words(run, |word| {
         let first = word[0];
         if matches!(first.face, Face::Equipment | Face::Skills) {
@@ -533,13 +707,16 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
                 (ratio, 0.5 + ratio * 0.5)
             }
             Face::Label(label) => {
+                if lettering::paint(data, w, &first, left, top, label) {
+                    return;
+                }
                 label
                     .plate
                     .draw(data, w, [x - left, y - top, span, height], first.tint);
                 (label.height, 0.5 + label.height * 0.5)
             }
             Face::Small => (8.95 / 14., 11.5 / 14.),
-            Face::Large => (10.7 / 20., 14. / 20.),
+            Face::Large | Face::Choice => (10.7 / 20., 14. / 20.),
             Face::Tiny => (6.6 / 11., 8.9 / 11.),
             Face::Dialogue => (11.6 / 21., 15.6 / 21.),
             Face::Speaker => (9.0 / 16., 12. / 16.),
@@ -599,7 +776,7 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
             let bearing = fit * bounds.min.x;
             let start = x - left + (span - fit * bounds.width()) * 0.5 - bearing;
             let mut at = start;
-            if let Some((prev, next)) = pen {
+            if let Some((prev, next, ink_edge)) = pen {
                 let gap = x - prev.rect[0] - prev.rect[2];
                 if first.face == prev.face
                     && prev.rect[1] == y
@@ -607,20 +784,30 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
                     && gap >= -0.01
                     && gap < height * 0.45
                 {
-                    let drift = height * 0.12;
-                    let space = if gap >= height * 0.18 {
-                        height * 0.255
+                    // Use font advances inside words. An apostrophe or a
+                    // pair of narrow stems must not be spaced as full cells.
+                    // Correct drift at each real space, allowing for the
+                    // trailing side bearing of punctuation.
+                    let space = gap >= height * 0.18;
+                    let kern = scaled.kern(f.glyph_id(prev.c), f.glyph_id(first.c)) * fit;
+                    let drift = height * 0.198;
+                    let edge = ink_edge - bearing;
+                    at = if space {
+                        edge + height * 0.25
                     } else {
-                        0.
-                    };
-                    // Do not let a wide following letter paint backwards
-                    // into the last completed cell during typewriter reveal.
-                    at = (next + space)
-                        .clamp(start - drift, start + drift)
-                        .max(prev.rect[0] + prev.rect[2] - left - bearing);
+                        (next + kern).clamp(edge + height * 0.036, edge + height * 0.093)
+                    }
+                    .clamp(start - drift, start + drift)
+                    .max(edge + height * 0.028);
+                    // Respect explicit padding on wide cells. For normal
+                    // proportional type the ink edge, not the edge of the
+                    // bitmap cell, separates two letters inside a word.
+                    if gap < 0.01 && prev.rect[2] - advance(&prev) * fit > drift {
+                        at = at.max((prev.rect[0] + prev.rect[2] - left).ceil() - bearing);
+                    }
                 }
             }
-            pen = Some((first, at + advance(&first) * fit));
+            pen = Some((first, at + advance(&first) * fit, at + fit * bounds.max.x));
             (fit, at)
         } else {
             let fit = if badge {
@@ -631,9 +818,18 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
             (fit, x - left + (span - fit * total) * 0.5)
         };
         let mut fill = Vec::new();
-        for letter in word {
+        for mut letter in word.iter().copied() {
+            if matches!(
+                letter.face,
+                Face::Label(status::Label {
+                    plate: status::Plate::Registration | status::Plate::Arrow(_),
+                    ..
+                })
+            ) {
+                letter.tint[..3].copy_from_slice(&[6, 28, 57]);
+            }
             let at = point(cursor, baseline);
-            cursor += advance(letter) * sx;
+            cursor += advance(&letter) * sx;
             let Some(g) = f.outline_glyph(f.glyph_id(letter.c).with_scale_and_position(
                 PxScale {
                     x: sx * 1000.,
@@ -800,6 +996,82 @@ mod tests {
         assert_eq!(ink.visible.len(), 1);
         assert_eq!(ink.visible[0].c, 'A');
         Ink::clear_pages();
+    }
+
+    #[test]
+    fn confirmation_uses_one_roster_slot_and_one_command_row() {
+        let mut strips = Strips::default();
+        let card = |x| Letter {
+            lower: true,
+            face: Face::Tiny,
+            rect: [x, 15., 6., 11.],
+            ..letter('P', x)
+        };
+        let ally = Letter {
+            lower: true,
+            face: Face::Large,
+            rect: [56., 149., 9., 20.],
+            ..letter('T', 56.)
+        };
+        let prev = Letter {
+            rect: [62., 135., 8., 14.],
+            face: Face::Small,
+            ..ally
+        };
+        let snapshot = [card(14.), card(94.), card(174.), prev, ally];
+        strips.member(&snapshot, 1, 2);
+        assert_eq!(strips.queued.len(), 1);
+        assert_eq!(strips.queued[0].rect, [59., 48.4, 6., 12.]);
+        assert!(strips.command(&snapshot, 2, [38, 148]).is_some());
+        assert_eq!(strips.queued.len(), 2);
+        let command = strips.queued[1];
+        assert_eq!(command.face, Face::Small);
+        assert_eq!(command.tint, [255; 4]);
+        assert_eq!(command.rect[1], 52.5);
+        assert!(command.rect[0] > 141. && command.rect[2] < 8.);
+    }
+
+    #[test]
+    fn a_choice_over_config_has_no_text_from_the_settings_behind_it() {
+        let mut plan = Layout::new(
+            &(Arc::new(vec![]), 320, 240),
+            false,
+            false,
+            crate::field::Hud {
+                whiteout: true,
+                ..Default::default()
+            },
+            false,
+        );
+        plan.choices = Some(crate::view::ChoiceRows {
+            first: 83,
+            focus: 83,
+            last: 103,
+        });
+        plan.parts[0].lower = true;
+        plan.parts[0].source = [0., 64., 144., 58.];
+        plan.parts[0].dest = [6., 51., 144., 58.];
+        plan.parts[0].active = true;
+        let label = |face, c| Letter {
+            lower: true,
+            face,
+            rect: [51., 74., 9., 20.],
+            ..letter(c, 51.)
+        };
+        let mut ink = Ink {
+            visible: vec![
+                label(Face::Small, 'V'),
+                label(Face::Large, 'D'),
+                label(Face::Choice, 'Y'),
+            ],
+            ..Ink::default()
+        };
+        ink.compose(&mut plan, (0., 0., 3.), [false; 2]);
+        // Clicking on Y has the same effect as clicking the plate.
+        assert_eq!(plan.touch(61., 70.), Some((55, 83)));
+        plan.parts[0].active = false;
+        assert_eq!(plan.touch(61., 70.), None);
+        assert_eq!(ink.cache[0].0.iter().map(|g| g.c).collect::<String>(), "Y");
     }
 
     #[test]

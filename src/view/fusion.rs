@@ -29,7 +29,7 @@ impl Layout {
         let width = (name + 76.) * k;
         let left = if empty { (400. - width) / 2. } else { 0. };
         let height = (end - 12) as f32;
-        let y = if skills { 50. } else { 210. - height * k };
+        let y = if skills { 50. } else { 208. - height * k };
         // Leave the source name and portrait in place. Move all six skill
         // slots below the portrait and keep the alternate tab in the header.
         if !skills && !empty {

@@ -91,6 +91,7 @@ pub struct Hud {
     pub map: bool,
     map_buttons: bool,
     pub choice_ends: [u16; 9],
+    pub target_edges: [u16; 2],
     pub legend: bool,
     pub panorama: bool,
     pub credit_footer: bool,
@@ -100,6 +101,7 @@ pub struct Hud {
     readback: bool,
     hd_titles: bool,
     config: bool,
+    source_sheet: bool,
     journal_heading: bool,
     fusion_moon: bool,
     seen: bool,
@@ -402,6 +404,14 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
                 }
             }
             if state.ink {
+                let name = layer == 54 && y == 105. && (74. ..222.).contains(&x);
+                if state.search && dim == 0x4000100 && r[REG_TEXTURE0_FORMAT] == 11 {
+                    if name {
+                        state.target_edges[0] = state.target_edges[0].max(right.ceil() as u16);
+                    } else if layer == 45 && matches!(y, 189. | 203.) {
+                        state.target_edges[1] = state.target_edges[1].max(right.ceil() as u16);
+                    }
+                }
                 let choice = layer == 35
                     && dim == 0x1000040
                     && r[REG_TEXTURE0_FORMAT] == 11
@@ -414,13 +424,53 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
                     let end = &mut state.choice_ends[(y as usize - 44) / 10];
                     *end = (*end).max(right.ceil() as u16);
                 }
-                if choice
+                // Skill tables, battle actions and demon sources use the
+                // same face but the highlighted row is on a separate page.
+                let list = r[REG_TEXTURE0_FORMAT] == 11
+                    && ((matches!(layer, 155 | 250 | 252)
+                        && dim == 0x4000100
+                        && !state.config
+                        && !state.equipment
+                        && x >= 30.
+                        && (27. ..=171.).contains(&y)
+                        && (y - 27.) % 18. == 0.
+                        && (state.search || matches!(layer, 250 | 252) || x >= 62.))
+                        || (matches!(layer, 155 | 240 | 242)
+                            && dim == 0x1000040
+                            && x >= 26.
+                            && (23. ..=167.).contains(&y)
+                            && (y - 23.) % 18. == 0.));
+                let heading = state.hd_titles
+                    && matches!(
+                        (layer, dim),
+                        (36, 0x2000100)
+                            | (37, 0x1000100)
+                            | (155, 0x800040 | 0x1000080)
+                            | (235 | 252, 0x1000100)
+                            | (55 | 230, 0x1000080)
+                            | (232, 0x1000080)
+                            | (223 | 234, 0x400020)
+                    );
+                let count = state.hd_titles
+                    && dim == 0x400020
+                    && ((matches!(layer, 240 | 250 | 155)
+                        && x >= 258.
+                        && !state.equipment
+                        && !state.config)
+                        || (state.search && layer == 55 && y >= 100. && x >= 210.));
+                if (state.hd_titles && layer == 155 && dim == 0x1000100 && x == 289.)
+                    || choice
+                    || count
+                    || heading
+                    || list
+                    || (name && state.search && dim == 0x4000100)
                     || (layer == 243
                         && ((dim == 0x4000100 && state.map && y == 1.)
                             || (dim == 0x800400 && y == 15.)))
                     || (layer == 155
                         && state.rewards.showing
-                        && ((dim == 0x800400 && matches!(y, 178. | 190.)) || dim == 0x400020))
+                        && ((dim == 0x800400 && matches!(y, 178. | 190. | 194.))
+                            || dim == 0x400020))
                     || (state.stats
                         && state.hd_titles
                         && matches!(layer, 234 | 246 | 247)
@@ -500,6 +550,14 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
         field_card(&mut state, dim, [x, y, right, bottom], v);
     }
     // The split HP gauge persists behind equipment and fusion prompts.
+    if state.ink
+        && layer == 52
+        && dim == 0x1000100
+        && [x, y, right, bottom] == [-8., 11., 99., 33.]
+        && r[REG_TEXTURE0_FORMAT] == 0
+    {
+        state.source_sheet = true;
+    }
     if layer == 52 && dim == 0x1000100 && [x, y, right, bottom] == [-16., 49., 117., 63.] {
         state.stats = true;
     }
@@ -618,8 +676,34 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
         state.viewport.hud(layer, dim, v);
     }
     if state.ink
+        && state.hd_titles
+        && matches!(
+            (layer, dim),
+            (43, 0x800080 | 0x800040)
+                | (54 | 56, 0x1000080)
+                | (55, 0x400020)
+                | (155, 0x1000080 | 0x2000100)
+        )
+    {
+        ink::record(false, r, v);
+    }
+    if state.ink
+        && state.source_sheet
+        && layer == 52
+        && ((state.hd_titles && dim == 0x1000100 && x == 20. && y == 36.)
+            || (dim == 0x4000100
+                && x >= 32.
+                && right <= 176.
+                && (49. ..=139.).contains(&y)
+                && (y - 49.) % 18. == 0.)
+            || (dim == 0x1000040 && (11. ..=13.).contains(&y)))
+    {
+        ink::record(false, r, v);
+    }
+    if state.ink
         && r[REG_TEXTURE0_FORMAT] == 11
         && ((layer == 35 && matches!(dim, 0x1000200 | 0x800100) && y >= 160. && bottom <= 244.)
+            || (matches!((layer, y), (54, 202.) | (55, 203.) | (52, -1.)) && dim == 0x4000100)
             || (matches!((layer, y), (37, 196.) | (41, 26.)) && dim == 0x1000040)
             || (layer == 42 && dim == 0x1000040 && state.mission && y >= 85. && bottom <= 218.)
             || (layer == 42

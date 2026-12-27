@@ -44,6 +44,9 @@ pub struct Part {
     pub rim: Option<usize>,
     pub lower: bool,
     pub order: bool,
+    // Window glyphs decorate the part immediately below them. A bevel,
+    // inactive card or modal shade still blocks hits on older controls.
+    pub ink: bool,
     pub source: Rect,
     pub dest: Rect,
     pub alpha: u8,
@@ -53,6 +56,7 @@ pub struct Layout {
     pub rims: Vec<Screen>,
     groups: Vec<panel::Group>,
     pub orders: Option<Screen>,
+    pub(crate) order_text: crate::field::ink::Strips,
     painted: Option<Screen>,
     pub choices: Option<ChoiceRows>,
     pub commands: Option<CommandGrid>,
@@ -156,6 +160,7 @@ impl Layout {
             groups: Vec::new(),
             painted: None,
             orders: None,
+            order_text: Default::default(),
             choices: None,
             commands: None,
             partners: None,
@@ -242,6 +247,7 @@ impl Layout {
             rim: None,
             lower,
             order: false,
+            ink: false,
             source,
             alpha: 255,
             active: lower,
@@ -320,7 +326,7 @@ impl Layout {
             {
                 self.reserves(&g, hud.style, true)
             } else {
-                self.battle(&g, hud.dialogue)
+                self.battle(&g, hud.dialogue, hud.target_edges)
             }
         } else if let Some(list) = g.sort_list(hud) {
             self.sort_menu(&g, list)
@@ -366,10 +372,11 @@ impl Layout {
             _ => 0,
         }
     }
+    fn hit_layers(&self) -> impl Iterator<Item = &Part> {
+        self.parts.iter().rev().filter(|part| !part.ink)
+    }
     pub fn on_sheet(&self, x: f32, y: f32) -> bool {
-        self.parts
-            .iter()
-            .rev()
+        self.hit_layers()
             .find(|part| {
                 let [l, t, w, h] = part.dest;
                 (l..l + w).contains(&x) && (t..t + h).contains(&y)
@@ -382,7 +389,7 @@ impl Layout {
             source: [sx, sy, sw, sh],
             dest: [dx, dy, dw, dh],
             ..
-        } in self.parts.iter().rev()
+        } in self.hit_layers()
         {
             let (u, v) = ((x - dx) / dw, (y - dy) / dh);
             if (0.0..1.).contains(&u) && (0.0..1.).contains(&v) {
@@ -759,6 +766,7 @@ mod tests {
             groups: Vec::new(),
             painted: None,
             orders: None,
+            order_text: Default::default(),
             choices: None,
             commands: None,
             partners: None,

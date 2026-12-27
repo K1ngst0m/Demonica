@@ -240,6 +240,7 @@ impl Cache {
                     rim: Some(i),
                     lower: true,
                     order: false,
+                    ink: false,
                     active: false,
                     alpha: 255,
                     source: [0., 0., key.width as f32, key.height as f32],

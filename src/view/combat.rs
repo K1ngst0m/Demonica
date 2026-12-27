@@ -59,7 +59,7 @@ impl Layout {
         }
     }
 
-    pub fn impacts(&mut self, glyphs: &[crate::field::hits::Glyph], ram: &[u8]) {
+    pub fn impacts(&mut self, glyphs: &[crate::field::hits::Glyph], ram: &[u8], hd: bool) {
         if self.page != "action" || glyphs.is_empty() {
             return;
         }
@@ -71,7 +71,9 @@ impl Layout {
         for g in glyphs.iter().filter(|g| g.notice()) {
             notices[g.anchor().0][g.hit] = true;
         }
-        let mut sheet = vec![0u8; 320 * 96 * 4];
+        let scale = if hd { crate::hd_font::pack::S } else { 1 };
+        let stride = 320 * scale;
+        let mut sheet = Vec::new();
         let (mut u, mut v) = (1, 1);
         for g in glyphs {
             let (slot, x, y) = g.anchor();
@@ -90,7 +92,9 @@ impl Layout {
             if v + g.h > 96 {
                 break;
             }
-            g.paint(ram, &mut sheet[((v * 320 + u) * 4) as usize..], 320);
+            let offset = (v as usize * stride + u as usize) * scale * 4;
+            sheet.resize(sheet.len().max((v + 23) as usize * scale * stride * 4), 0);
+            g.paint(ram, &mut sheet[offset..], stride, scale);
             let k = 0.78;
             let extra = notices[slot][..g.hit].iter().filter(|&&n| n).count();
             let dx = center + x * k;
@@ -103,7 +107,10 @@ impl Layout {
             part.dest[3] = g.rect[3] * k;
             u += g.w + 2;
         }
-        self.orders = Some((Arc::new(sheet), 320, 96));
+        let height = sheet.len() / (stride * 4);
+        if height > 0 {
+            self.orders = Some((Arc::new(sheet), stride as u32, height as u32));
+        }
     }
     // Cmdr Skill stays under Skill. Its selected art is dark ink on cyan,
     // so counting white text in the second row loses the selected command.
@@ -208,7 +215,7 @@ impl Layout {
         }
     }
 
-    fn focus_panel(&mut self, g: &Grid<'_>) {
+    fn focus_panel(&mut self, g: &Grid<'_>, edges: [u16; 2]) {
         let slot = g.actor();
         let name = (154..222)
             .rev()
@@ -218,6 +225,9 @@ impl Layout {
             .rev()
             .find(|&u| (190..216).any(|v| g.bright(u, v)))
             .map_or(148., |u| (u + 5).min(315) as f32);
+        // The LCD has no text pixels where the window draws HD type.
+        let name = name.max((f32::from(edges[0]) + 4.).min(222.));
+        let end = end.max((f32::from(edges[1]) + 5.).min(315.));
         let width = if slot.is_some() { 90.7 } else { 138. };
         let left = 145. - width;
         let y = 57.7;
@@ -321,7 +331,7 @@ impl Layout {
         self.parts.last_mut().unwrap().active = !recipient;
         self.battle_help(g, left, Self::BASE - 30. * k, 30. * k);
     }
-    pub(super) fn battle(&mut self, g: &Grid<'_>, dialogue: bool) {
+    pub(super) fn battle(&mut self, g: &Grid<'_>, dialogue: bool, edges: [u16; 2]) {
         self.add(false, TOP, 0., 0., 1.);
         if g.playback() {
             self.page = "action";
@@ -337,7 +347,7 @@ impl Layout {
             return;
         } else if g.tag(120) {
             self.page = "target";
-            self.focus_panel(g);
+            self.focus_panel(g, edges);
         } else if g.count(2..318, 98..187) == 0 {
             // There is no live target between command screens. Keep only
             // actual cards, and never resurrect the last help message.

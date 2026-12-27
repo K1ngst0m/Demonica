@@ -2206,7 +2206,7 @@ mod tests {
         let plan = |lcd: &Screen| {
             let mut page = Layout::new(lcd, false, false, Hud::default(), false);
             page.parts.clear();
-            page.battle(&Grid(lcd), false);
+            page.battle(&Grid(lcd), false, [0; 2]);
             page
         };
         let list = plan(&s).row_list.unwrap();
@@ -2627,7 +2627,7 @@ mod tests {
         let show = |screen: &Screen, dialogue| {
             let mut plan = Layout::new(screen, false, false, Hud::default(), false);
             plan.parts.clear();
-            plan.battle(&Grid(screen), dialogue);
+            plan.battle(&Grid(screen), dialogue, [0; 2]);
             plan
         };
         let entering = show(&data, true);

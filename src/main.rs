@@ -362,16 +362,23 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                     field.visible,
                     desktop.as_ref().is_some_and(|d| d.map_open),
                 );
+                if field.visible.search && !o.console {
+                    field.ink.remember(&mut plan);
+                }
                 pages.advance(&mut plan, &bottom, frame, field.visible);
                 let sample =
                     s.gpu.interpolates() && motion.advance(&mut plan, frame, s.shows_between());
-                plan.impacts(field.hits.sample(lower.between), &s.memory.phys.fcram);
+                plan.impacts(
+                    field.hits.sample(lower.between),
+                    &s.memory.phys.fcram,
+                    art.native_titles(),
+                );
                 let bottom = if lower.between && sample {
                     s.upright_screen(Screen::Bottom, true).unwrap_or(bottom)
                 } else {
                     bottom
                 };
-                if field.ink.has_text() {
+                if field.ink.has_text() || !plan.order_text.empty() {
                     let vp = if let Some(d) = &desktop {
                         desktop::viewport(d.canvas.output_size()?)
                     } else {

@@ -40,7 +40,181 @@ impl Sheet {
         }
     }
 
-    pub(super) fn weak(&mut self) {
+    // Each outcome has a different advance, weight and slant. All four
+    // strips use their own UV, colour and animation from the battle draw.
+    pub(super) fn notices(&mut self) {
+        self.legend(0, "CRITICAL", 0.3, 2.2, 1.35);
+        self.weak();
+        self.legend(38, "BLOCK", 0., 3., 2.4);
+        self.legend(57, "MISS!", 0.27, 2.8, 2.1);
+    }
+
+    fn legend(&mut self, y: usize, text: &str, slope: f32, stem: f32, bar: f32) {
+        // The original display face has flat terminals and bevelled corners.
+        // Outline the union once, including the counters of R, B, A and O.
+        let mut strokes = Vec::new();
+        let width = |c| match (y, c) {
+            (_, 'I' | '!') => stem,
+            (0, 'A' | 'T') => 9.,
+            (0, _) => 8.3,
+            (38, _) => 10.1,
+            (_, 'M') => 12.,
+            _ => 10.,
+        };
+        let spacing = if y == 0 { 1.78 } else { 1.9 };
+        let mut x = 40. - (text.chars().map(|c| width(c) + spacing).sum::<f32>() - spacing) * 0.5;
+        for c in text.chars() {
+            let w = width(c);
+            let mut line = |path: &[(f32, f32)]| {
+                for edge in path.windows(2) {
+                    let [(a, b), (d, e)] =
+                        [edge[0], edge[1]].map(|(u, v)| (x + u * (w - stem), 3. + v * (12. - bar)));
+                    if y != 0 {
+                        // BLOCK and MISS use a softer, round-ended cut.
+                        // Sweep an elliptical nib along each centreline.
+                        let phi = ((e - b) / bar).atan2((d - a) / stem);
+                        let mut shape = Vec::with_capacity(14);
+                        for (i, (px, py)) in [(d, e), (a, b)].into_iter().enumerate() {
+                            for j in 0..=6 {
+                                let angle =
+                                    phi + std::f32::consts::PI * (i as f32 - 0.5 + j as f32 / 6.);
+                                shape.push((
+                                    px + stem * 0.5 * (1. + angle.cos()),
+                                    py + bar * 0.5 * (1. + angle.sin()),
+                                ));
+                            }
+                        }
+                        strokes.push(shape);
+                        continue;
+                    }
+                    let (left, right) = (a.min(d), a.max(d) + stem);
+                    let (top, base) = (b.min(e), b.max(e) + bar);
+                    let points = if a == d || b == e {
+                        vec![(left, top), (right, top), (right, base), (left, base)]
+                    } else {
+                        // Sweep a nib along a diagonal.
+                        let half = 0.89;
+                        let dx = stem * (1. - half) * 0.5;
+                        let (l, r) = (left + dx, right - dx);
+                        let weight = stem * half;
+                        if (d - a) * (e - b) > 0. {
+                            vec![(l, top), (l + weight, top), (r, base), (r - weight, base)]
+                        } else {
+                            vec![(r - weight, top), (r, top), (l + weight, base), (l, base)]
+                        }
+                    };
+                    strokes.push(points);
+                }
+            };
+            match c {
+                'C' if y != 0 => line(&[
+                    (1., 0.22),
+                    (0.94, 0.1),
+                    (0.75, 0.),
+                    (0.26, 0.),
+                    (0.07, 0.1),
+                    (0., 0.28),
+                    (0., 0.73),
+                    (0.07, 0.9),
+                    (0.26, 1.),
+                    (0.76, 1.),
+                    (0.95, 0.9),
+                    (1., 0.78),
+                ]),
+                'C' => line(&[
+                    (1., 0.21),
+                    (1., 0.),
+                    (0., 0.),
+                    (0., 1.),
+                    (1., 1.),
+                    (1., 0.79),
+                ]),
+                'R' => {
+                    line(&[(0., 1.), (0., 0.), (1., 0.), (1., 0.47), (0., 0.47)]);
+                    line(&[(0.24, 0.47), (1., 1.)]);
+                }
+                'I' => line(&[(0., 0.), (0., 1.)]),
+                'T' => {
+                    line(&[(0., 0.), (1., 0.)]);
+                    line(&[(0.5, 0.), (0.5, 1.)]);
+                }
+                'A' => {
+                    line(&[(0., 1.), (0.46, 0.), (0.54, 0.), (1., 1.)]);
+                    line(&[(0.2, 0.6), (0.8, 0.6)]);
+                }
+                'L' => line(&[(0., 0.), (0., 1.), (1., 1.)]),
+                'B' => {
+                    line(&[
+                        (0., 0.),
+                        (0., 1.),
+                        (0.68, 1.),
+                        (0.92, 0.95),
+                        (1., 0.84),
+                        (1., 0.67),
+                        (0.9, 0.55),
+                        (0.68, 0.5),
+                        (0., 0.5),
+                    ]);
+                    line(&[
+                        (0., 0.),
+                        (0.65, 0.),
+                        (0.86, 0.07),
+                        (0.93, 0.18),
+                        (0.93, 0.34),
+                        (0.83, 0.45),
+                        (0.63, 0.5),
+                    ]);
+                }
+                'O' => line(&[
+                    (0.31, 0.),
+                    (0.7, 0.),
+                    (0.9, 0.08),
+                    (1., 0.26),
+                    (1., 0.73),
+                    (0.9, 0.92),
+                    (0.7, 1.),
+                    (0.31, 1.),
+                    (0.1, 0.92),
+                    (0., 0.73),
+                    (0., 0.26),
+                    (0.1, 0.08),
+                    (0.31, 0.),
+                ]),
+                'K' => {
+                    line(&[(0., 0.), (0., 1.)]);
+                    line(&[(1., 0.), (0.08, 0.55)]);
+                    line(&[(0.38, 0.42), (1., 1.)]);
+                }
+                'M' => line(&[(0., 1.), (0., 0.), (0.5, 0.66), (1., 0.), (1., 1.)]),
+                'S' => line(&[
+                    (0.92, 0.075),
+                    (0.74, 0.),
+                    (0.29, 0.),
+                    (0.07, 0.09),
+                    (0., 0.23),
+                    (0.07, 0.36),
+                    (0.25, 0.44),
+                    (0.79, 0.56),
+                    (0.94, 0.64),
+                    (1., 0.78),
+                    (0.94, 0.91),
+                    (0.7, 1.),
+                    (0.26, 1.),
+                    (0.03, 0.91),
+                ]),
+                '!' => {
+                    line(&[(0., 0.), (0., 0.58)]);
+                    line(&[(0., 0.98), (0., 1.)]);
+                }
+                _ => unreachable!(),
+            }
+            x += w + spacing;
+        }
+        let paths = strokes.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        self.outline([176, y, 80, 18], &paths, slope, 1.30);
+    }
+
+    fn weak(&mut self) {
         self.outline(
             [176, 19, 80, 18],
             &[
@@ -266,10 +440,21 @@ mod tests {
             pixels: vec![sentinel; 256 * 128 * S * S],
             pitch: 256 * S,
         };
-        sheet.weak();
+        sheet.notices();
+        for v in [0, 19, 38, 57] {
+            let pixels = sheet
+                .pixels
+                .chunks_exact(sheet.pitch)
+                .skip(v * S)
+                .take(18 * S)
+                .flat_map(|row| &row[176 * S..]);
+            assert!(pixels.clone().any(|p| *p == [255; 4]));
+            assert!(pixels.clone().any(|p| *p == [0, 0, 0, 255]));
+            assert!(pixels.clone().any(|p| p[3] == 0));
+        }
         for (i, &p) in sheet.pixels.iter().enumerate() {
             let (u, v) = (i % sheet.pitch / S, i / sheet.pitch / S);
-            if !(176..256).contains(&u) || !(19..37).contains(&v) {
+            if !(176..256).contains(&u) || v >= 76 || v % 19 == 18 {
                 assert_eq!(p, sentinel);
             }
         }
