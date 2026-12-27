@@ -192,6 +192,8 @@ impl Source {
     }
 }
 
+const LEGACY_SHEET: &str = "Fonts/Demonica-Noto-v1.png";
+
 // F7 and F8 can be pressed during a save. Prepare both states before
 // publishing a change so neither shortcut has to touch the filesystem.
 #[derive(Default)]
@@ -244,7 +246,7 @@ impl Mounts {
                 let entry = src.entry.as_ref();
                 mounts.live.bind(&src.root, entry, pack);
                 let base = entry.map_or_else(|| src.root.clone(), |e| e.folder(&src.root));
-                mounts.pack_labels = pack.counts_in(&base.join(crate::hd_font::SHEET)).0 != 0;
+                mounts.pack_labels = pack.counts_in(&base.join(LEGACY_SHEET)).0 != 0;
             }
         }
         Ok(mounts)
@@ -267,8 +269,12 @@ impl Artwork {
     pub fn font_enabled(&self) -> bool {
         self.redux.plain.is_some()
     }
+    pub fn native_titles(&self) -> bool {
+        self.font_enabled() && !self.mods
+    }
     pub fn hd_labels(&self) -> bool {
-        self.font_enabled() || (self.mods && self.active().pack_labels)
+        // Only legacy Noto packs use the host pen. The built-in masks retain the ROM metrics.
+        !self.font_enabled() && self.mods && self.active().pack_labels
     }
     pub fn current(&self) -> Art {
         self.art
@@ -289,7 +295,7 @@ impl Artwork {
             let folder = tempfile::tempdir()?;
             fs::create_dir(folder.path().join("Fonts"))?;
             fs::create_dir(folder.path().join("Interface"))?;
-            crate::hd_font::write(&Title::load(&self.game_path)?, |name, bytes| {
+            crate::hd_font::write(&Title::load(&self.game_path)?, false, |name, bytes| {
                 fs::write(folder.path().join(name), bytes)?;
                 Ok(())
             })?;
@@ -531,7 +537,8 @@ mod tests {
 
     #[test]
     fn label_metrics_follow_the_mounted_sheet() -> Result<()> {
-        use crate::{hd_font::SHEET, packs::textures};
+        use crate::packs::textures;
+        const SHEET: &str = LEGACY_SHEET;
         let dir = tempfile::tempdir()?;
         let root = dir.path().join("profile");
         let source = dir.path().join("example");
@@ -587,7 +594,7 @@ mod tests {
         };
         let mut gpu = Gpu::new();
         let mut live = Artwork::open(&options, &game, dir.path())?;
-        assert!(live.font_enabled() && live.hd_labels());
+        assert!(live.font_enabled() && !live.hd_labels());
         assert!(live.selected().is_some());
         live.apply(&mut gpu)?;
         live.switch(&mut gpu, true, true)?;

@@ -24,7 +24,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --with-mods        Use installed packages during a diagnostic run
   --manage-mods      Open Mod packages before playing
   --safe-mode        Skip installed mods, packs, HD text and loose file overrides
-  --hd-font          Use HD English text from your US game (Vulkan)
+  --hd-font          Use HD game fonts and HUD artwork (Vulkan)
   --textures PATH    Texture folder (F7 toggles). With --prepare, install ZIP or folder
   --fullscreen       Open fullscreen
   --windowed         Open in a window

@@ -225,7 +225,7 @@ mod tests {
     }
 
     #[test]
-    fn english_font_is_optional_and_skipped_in_safe_mode() -> Result<()> {
+    fn game_fonts_are_optional_and_skipped_in_safe_mode() -> Result<()> {
         let mut o = Options::default();
         configure(&mut o, &[], &DocumentMut::new())?;
         assert!(!o.hd_font);

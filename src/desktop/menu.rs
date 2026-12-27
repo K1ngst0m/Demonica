@@ -23,7 +23,7 @@ enum Item {
     Money,
     Resolution,
     Interpolation,
-    EnglishFont,
+    Fonts,
     Inset,
     Dungeon,
     Window,
@@ -36,7 +36,7 @@ enum Item {
     Session,
 }
 use Item::{
-    Art as Portraits, Backups, Campaign as Rules, Card, Controls, Dungeon, EnglishFont, Exp, Inset,
+    Art as Portraits, Backups, Campaign as Rules, Card, Controls, Dungeon, Exp, Fonts, Inset,
     Interpolation, Language, Mods, Money, Packs, Resolution, Resume, Session, Volume, Window,
 };
 const ROWS: [Item; 19] = [
@@ -48,7 +48,7 @@ const ROWS: [Item; 19] = [
     Money,
     Resolution,
     Interpolation,
-    EnglishFont,
+    Fonts,
     Inset,
     Dungeon,
     Window,
@@ -89,8 +89,7 @@ fn step(v: u32, by: i32, n: u32) -> u32 {
 
 impl Item {
     fn bypassed(self, o: &Options) -> bool {
-        o.safe_mode
-            && (matches!(self, Mods | EnglishFont) || (self == Packs && o.textures.is_none()))
+        o.safe_mode && (matches!(self, Mods | Fonts) || (self == Packs && o.textures.is_none()))
     }
 
     fn slider(self) -> bool {
@@ -257,8 +256,8 @@ impl Menu {
                         .into(),
                         false,
                     ),
-                    EnglishFont => (
-                        "English font",
+                    Fonts => (
+                        "Game fonts",
                         if art.font_enabled() {
                             "HD"
                         } else {
@@ -378,7 +377,7 @@ impl Menu {
             Resolution => "Higher values improve 3D detail and increase GPU usage.",
             Interpolation if self.interpolation.is_none() => "Frame interpolation requires shared Vulkan.",
             Interpolation => "Smooth camera, battle and menu motion. Uses more GPU power.",
-            EnglishFont => "HD overrides matching font textures. Use Vulkan and 2× resolution or higher.",
+            Fonts => "HD overrides matching font textures. Use Vulkan and 2× resolution or higher.",
             Inset => "Choose the walking view in immersive mode. You can still open the full map.",
             Dungeon => "Fit the dungeon to the window in immersive mode. Battles and menus stay at 5:3.",
             Window => "Automatic uses fullscreen on Steam Deck or in Big Picture.",
@@ -625,7 +624,7 @@ impl Menu {
                     *current = !*current;
                 }
             }
-            EnglishFont => art.toggle_font(&self.root, &mut system.gpu)?,
+            Fonts => art.toggle_font(&self.root, &mut system.gpu)?,
             Exp | Money | Resolution => {
                 let (field, key, n) = match item {
                     Exp => (&mut self.exp, "exp", 8),
@@ -828,12 +827,8 @@ impl Desktop {
         s: &mut System,
         art: &mut Artwork,
     ) -> Result<bool> {
-        use draw::{H, W};
-        let mut paint = draw::Paint::new(s.title.as_ref())?;
         let creator = self.canvas.texture_creator();
-        let mut texture =
-            creator.create_texture_streaming(PixelFormat::RGBA32, W as u32, H as u32)?;
-        texture.set_scale_mode(sdl3::render::ScaleMode::Linear);
+        let mut panel = draw::Panel::new(&creator, s.title.as_ref(), self.canvas.output_size()?)?;
         let mut redraw = true;
         let mut offset = 0usize;
         let mut displayed = 0;
@@ -858,6 +853,11 @@ impl Desktop {
             if updated.elapsed().as_millis() >= 150
                 && m.manager.as_ref().is_some_and(textures::Manager::reading)
             {
+                redraw = true;
+            }
+            let output = self.canvas.output_size()?;
+            if panel.resized(output) {
+                panel = draw::Panel::new(&creator, s.title.as_ref(), output)?;
                 redraw = true;
             }
             if redraw {
@@ -893,24 +893,15 @@ impl Desktop {
                     .min(m.row)
                     .max((m.row + 1).saturating_sub(displayed));
                 let visible = &rows[offset..offset + displayed];
-                texture.update(
-                    None,
-                    paint.draw(
-                        &m.lang,
-                        title,
-                        &status,
-                        visible,
-                        m.row - offset,
-                        &m.hint(o, art),
-                    ),
-                    W * 4,
+                panel.present(
+                    &mut self.canvas,
+                    &m.lang,
+                    title,
+                    &status,
+                    visible,
+                    m.row - offset,
+                    &m.hint(o, art),
                 )?;
-                let (x, y, k) = viewport(self.canvas.output_size()?);
-                self.canvas.set_draw_color(Color::RGB(0, 0, 0));
-                self.canvas.clear();
-                self.canvas
-                    .copy(&texture, None, FRect::new(x, y, k * 400., k * 240.))?;
-                self.canvas.present();
                 redraw = false;
             }
             let Some(ev) = self.events.poll_event() else {

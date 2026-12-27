@@ -2,6 +2,7 @@
 //! the actual glyphs, UVs, tints, gauges and animated effects. Never change guest
 //! vertex buffers. Coordinates below are in the title's 400 x 240 design space.
 pub mod hits;
+pub mod ink;
 mod lettering;
 pub mod motion;
 mod rewards;
@@ -93,6 +94,11 @@ pub struct Hud {
     pub credit_footer: bool,
     panorama_texture: u32,
     pen: Option<lettering::Pen>,
+    ink: bool,
+    readback: bool,
+    hd_titles: bool,
+    config: bool,
+    journal_heading: bool,
     fusion_moon: bool,
     seen: bool,
     docked: bool,
@@ -108,14 +114,24 @@ thread_local! {
 pub struct Field {
     pub visible: Hud,
     pub hits: hits::Hits,
+    pub ink: ink::Ink,
     pending: Option<Hud>,
     address: u32,
     lab_return: u8,
 }
 
 impl Field {
-    pub fn begin(&self, gpu: &mut Gpu, style: Style, hd_labels: bool, viewport: Viewport) {
+    pub fn begin(
+        &mut self,
+        gpu: &mut Gpu,
+        style: Style,
+        hd_labels: bool,
+        ink: bool,
+        titles: bool,
+        viewport: Viewport,
+    ) {
         self.hits.begin();
+        self.ink.begin();
         motion::begin(gpu);
         let viewport = if style == Style::Immersive {
             viewport
@@ -129,6 +145,9 @@ impl Field {
             style,
             rewards: previous.rewards.next(),
             prior_labels: previous.labels,
+            hd_titles: titles,
+            readback: !gpu.shows_directly(),
+            ink: ink && style == Style::Immersive,
             pen: (hd_labels && style == Style::Immersive).then(lettering::Pen::default),
             docked,
             ..Default::default()
@@ -160,11 +179,13 @@ impl Field {
                     self.lab_return = 0;
                 }
                 self.hits.present();
+                self.ink.present(ready.readback);
                 self.visible = ready
             }
         }
         if batch.seen {
             self.hits.submit();
+            self.ink.submit();
             self.pending = Some(batch)
         }
     }
@@ -299,6 +320,14 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
                     state.action_members |= 1 << i;
                 }
             }
+            if state.ink
+                && layer == 155
+                && dim == 0x800040
+                && [x, y, right, bottom] == [128., 0., 192., 10.]
+                && v[0][2][1] == 54. / 64.
+            {
+                state.config = true;
+            }
             if state.mission && state.style == Style::Immersive {
                 // The OBJECTIVE header distinguishes the journal from a
                 // document, a notice or the mission menu behind a prompt.
@@ -307,6 +336,14 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
                     state.mission_rows = true;
                 } else if state.mission_rows {
                     journal_row(layer, dim, v);
+                    if state.ink
+                        && matches!(layer, 154 | 155)
+                        && ((30. ..255.).contains(&x)
+                            || (state.hd_titles && x == 255. && right == 303.))
+                        && (17. ..186.).contains(&y)
+                    {
+                        ink::record(true, r, v);
+                    }
                 }
             }
             if layer == 45
@@ -317,6 +354,17 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
                 if let Some(pen) = &mut state.pen {
                     pen.label(v, 16., 304.);
                 }
+            }
+            if state.ink
+                && dim == 0x4000100
+                && ((layer == 45 && matches!(y, 189. | 203.) && (16. ..304.).contains(&x))
+                    || (state.config && layer == 155 && y >= 20. && bottom <= 188.)
+                    // In the equipment table the name column ends before
+                    // the numeric deltas, hit count and affinity marks.
+                    || (state.equipment && layer == 155 && (34. ..155.).contains(&x)
+                        && (27. ..188.).contains(&y) && (y-27.)%18.==0.))
+            {
+                ink::record(true, r, v);
             }
             hits::record(r, layer, v);
             if layer == 155 && dim == 0x1000080 && state.rewards.showing {
@@ -386,6 +434,15 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
         state.mission = true;
     }
     if layer == 42 {
+        // The heading is submitted before the journal body. Identify
+        // the Client strip locally, without using the last frame's page.
+        if state.ink
+            && dim == 0x2000100
+            && [x, y, right, bottom] == [14., 33., 54., 47.]
+            && v[0][2][0] == 372. / 512.
+        {
+            state.journal_heading = true;
+        }
         // The lesson slides in horizontally above the still-live item list.
         if dim == 0x2000100 && y == 30. && bottom == 218. && right - x == 368. {
             state.tutorial = true;
@@ -459,9 +516,31 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
         } else if state.skill_panel {
             place(v, 307., 87., 331., 81., 0.62);
         }
+        if state.ink
+            && (state.skill_panel || state.equipment)
+            && ((x >= 244. && dim == 0x4000100 && bottom - y == 14.)
+                || (state.hd_titles && x == 232. && right == 312. && matches!(y, 88. | 124.)))
+        {
+            ink::record(false, r, v);
+        }
     }
     if state.viewport != Viewport::default() {
         state.viewport.hud(layer, dim, v);
+    }
+    if state.ink
+        && r[REG_TEXTURE0_FORMAT] == 11
+        && ((layer == 35 && matches!(dim, 0x1000200 | 0x800100) && y >= 160. && bottom <= 244.)
+            || (layer == 42 && dim == 0x1000040 && state.mission && y >= 85. && bottom <= 218.)
+            || (layer == 42
+                && state.journal_heading
+                && matches!((dim, y), (0x1000040, 11.) | (0x4000100, 33. | 53.)))
+            || (layer == 52 && state.stats && dim == 0x1000040 && (11. ..=13.).contains(&y))
+            || (layer == 43 && state.party && dim == 0x800400 && y == 199.)
+            || (layer == 155
+                && state.rewards.showing
+                && (matches!((dim, y), (0x800400, 38.) | (0x4000100, 185.)))))
+    {
+        ink::record(false, r, v);
     }
     if state.style == Style::Immersive || !state.search || state.scanning {
         return;

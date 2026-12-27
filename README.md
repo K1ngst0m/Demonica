@@ -41,7 +41,7 @@ Hold for 2× speed by default. In **Controls & fast-forward** or RecompLauncher,
 
 ### Settings and saves
 
-System Config and RecompLauncher share display, volume and battle rewards (1×–8×). At 2× or higher, **English font → HD** adds sharper English text and builds high-resolution HUD numbers, battle labels and results from your copy of Redux. Custom UI textures take priority over the built-in HUD sheets. For yellow changes, save first, then choose **Restart or quit → Apply and restart**.
+System Config and RecompLauncher share display, volume and battle rewards (1×–8×). **Game fonts → HD** (Vulkan, 2× or higher recommended) refines the six font sheets and HUD lettering from your US game. In immersive mode, selected English text uses the bundled Noto Sans at window resolution, fitted to the original layout. Dialogue still appears one letter at a time. Custom UI textures take priority over the built-in HUD sheets. For yellow changes, save first, then choose **Restart or quit → Apply and restart**.
 
 **Dungeon view** fits the 3D view to your window from 16:10 to 21:9 in immersive mode. Choose **Original 5:3** to keep the original framing. **Frame interpolation** smooths cameras, battles and menus on shared Vulkan. It starts on for new profiles. You can switch it off in Display to reduce GPU load. Sprite frames and movies keep their original timing. For recorded inputs, use `--interpolation` to enable it.
 
@@ -75,4 +75,4 @@ cd Demonica
 cargo run --release --locked
 ```
 
-To sharpen HUD artwork and keep the original font, run `cargo run --release --example hd-font -- game.3ds HUD.zip --ui-only` with your US game. Drop the ZIP on the window and leave **English font** at **Game or pack**.
+To sharpen HUD artwork and keep the original font, run `cargo run --release --example hd-font -- game.3ds HUD.zip --ui-only` with your US game. Drop the ZIP on the window and leave **Game fonts** at **Game or pack**.

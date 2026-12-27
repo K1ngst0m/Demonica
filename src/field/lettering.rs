@@ -2,9 +2,16 @@
 //! Position only independent status labels and two-line help fields. The
 //! game still owns word wrapping, prompts, text animation and the cursor.
 use super::Vertex;
-use crate::hd_font::{CAP, FACE, FIRST, LETTERS, MARGIN, PERIOD};
 use ab_glyph::{Font, FontRef, ScaleFont};
 use std::sync::OnceLock;
+
+// Only for previously exported Noto packs. Native masks use guest layout.
+const FACE: &[u8] = include_bytes!("../../assets/NotoSans-SemiBold.ttf");
+const CAP: f32 = 8.4;
+const MARGIN: f32 = 0.1;
+const LETTERS: &str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const FIRST: usize = 305;
+const PERIOD: usize = 162;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Pen {

@@ -222,6 +222,7 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
         let mut video_page = "";
         let mut pages = view::PageFlow::default();
         let mut previous_picture = None;
+        field::ink::Ink::clear_pages();
         let mut field = field::Field::default();
         let mut lower = field::motion::Lower::default();
         let mut motion = view::motion::Motion::default();
@@ -288,12 +289,20 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                 } else {
                     field::Viewport::default()
                 };
-                field.begin(&mut s.gpu, style, art.hd_labels(), viewport)
+                field.begin(
+                    &mut s.gpu,
+                    style,
+                    art.hd_labels(),
+                    art.font_enabled(),
+                    art.native_titles(),
+                    viewport,
+                )
             }
             let outcome = s.run_frame();
             let times = start.map(|t| (t, std::time::Instant::now()));
             if !o.console {
                 field.finish(s.gpu.framebuffers[0].address_left());
+                field.ink.identify(&s.memory.phys.fcram);
                 let enabled = menu
                     .as_ref()
                     .map_or(o.interpolation, |m| m.interpolation.unwrap_or(false));
@@ -361,6 +370,20 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                 } else {
                     bottom
                 };
+                if field.ink.has_text() {
+                    let vp = if let Some(d) = &desktop {
+                        desktop::viewport(d.canvas.output_size()?)
+                    } else {
+                        (
+                            (o.size.0 as f32 - 1200.) * 0.5,
+                            (o.size.1 as f32 - 720.) * 0.5,
+                            3.,
+                        )
+                    };
+                    field
+                        .ink
+                        .compose(&mut plan, vp, [s.shows_between(), lower.between && sample]);
+                }
                 if filming && o.trace && plan.page != video_page {
                     println!("display={frame} page={}", plan.page);
                     video_page = plan.page;

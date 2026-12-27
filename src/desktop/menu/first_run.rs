@@ -1,7 +1,7 @@
 //! Controller-friendly first launch and recovery when a system dialog fails.
 use super::*;
 use crate::setup::{Choice, GamePrompt};
-use draw::{Paint, H, W};
+use draw::{Panel, H, W};
 
 const REJECTED: &str = "Cannot open this file. Choose another US copy.";
 
@@ -45,7 +45,7 @@ pub(crate) fn pick_game<T>(
     let sdl = sdl3::init()?;
     let video = sdl.video()?;
     let mut window = video.window("Demonica", W as u32, H as u32);
-    window.position_centered().resizable();
+    window.position_centered().resizable().high_pixel_density();
     if o.open_fullscreen() {
         window.fullscreen();
     }
@@ -53,9 +53,7 @@ pub(crate) fn pick_game<T>(
     // No ROM or renderer settings are needed to display the picker.
     let mut canvas = sdl3::render::create_renderer(window, None)?;
     let creator = canvas.texture_creator();
-    let mut texture = creator.create_texture_streaming(PixelFormat::RGBA32, W as u32, H as u32)?;
-    texture.set_scale_mode(sdl3::render::ScaleMode::Linear);
-    let mut paint = Paint::new(None)?;
+    let mut panel = Panel::new(&creator, None, canvas.output_size()?)?;
     let mut events = sdl.event_pump()?;
     let pads = sdl.gamepad().ok();
     let connect = || {
@@ -75,7 +73,7 @@ pub(crate) fn pick_game<T>(
         _ => help,
     });
     let classic = o.campaign == Campaign::ClassicPreview;
-    loop {
+    'picker: loop {
         let (mut rows, fallback) = if let Some(browser) = &browser {
             let rows: Vec<_> = browser
                 .rows()
@@ -114,16 +112,11 @@ pub(crate) fn pick_game<T>(
         } else {
             note.clone()
         };
-        texture.update(
-            None,
-            paint.draw(&lang, title, format, &rows, selected, &hint),
-            W * 4,
-        )?;
-        let (x, y, k) = viewport(canvas.output_size()?);
-        canvas.set_draw_color(Color::RGB(0, 0, 0));
-        canvas.clear();
-        canvas.copy(&texture, None, FRect::new(x, y, k * 400., k * 240.))?;
-        canvas.present();
+        let output = canvas.output_size()?;
+        if panel.resized(output) {
+            panel = Panel::new(&creator, None, output)?;
+        }
+        panel.present(&mut canvas, &lang, title, format, &rows, selected, &hint)?;
         let action = loop {
             let ev = if focus.waiting_for_keys(canvas.window()) {
                 let Some(ev) = events.wait_event_timeout(std::time::Duration::from_millis(12))
@@ -134,6 +127,15 @@ pub(crate) fn pick_game<T>(
             } else {
                 events.wait_event()
             };
+            if matches!(
+                ev,
+                Event::Window {
+                    win_event: sdl3::event::WindowEvent::PixelSizeChanged(..),
+                    ..
+                }
+            ) {
+                continue 'picker;
+            }
             if !focus.accepts(canvas.window(), &ev) {
                 continue;
             }

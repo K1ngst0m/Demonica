@@ -125,7 +125,7 @@ pub(super) const LOCAL: &[(&str, &str, &str)] = &[
     ("Choose the walking view in immersive mode. You can still open the full map.", "没入モードの移動中の表示を変更します。非表示でも全体マップを開けます。", "设置沉浸模式下行走时的小地图范围。关闭后仍可打开完整地图。"),
     ("Frame interpolation requires shared Vulkan.", "フレーム補間には Vulkan のデバイス共有が必要です。", "补帧需要共享 Vulkan 设备。"),
     ("Smooth camera, battle and menu motion. Uses more GPU power.", "カメラや戦闘、メニューの動きを滑らかにします。GPU の負荷が上がります。", "让镜头、战斗和菜单动画更流畅。会增加显卡负载。"),
-    ("English font", "英語フォント", "英文字体"),
+    ("Game fonts", "フォント", "游戏字体"),
     ("Game or pack", "標準またはパック", "原版或贴图包"),
     ("HD", "高精細", "高清"),
     ("HD overrides matching font textures. Use Vulkan and 2× resolution or higher.", "パックより高精細フォントが優先されます。Vulkan が必要です。解像度は 2× 以上を推奨します。", "高清字体优先于贴图包内的同款字体。需要 Vulkan，建议使用 2× 或更高分辨率。"),

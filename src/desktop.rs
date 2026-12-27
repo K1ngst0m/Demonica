@@ -80,7 +80,7 @@ pub struct Desktop {
     shared_frames: u64,
     _sdl: sdl3::Sdl,
 }
-fn viewport(size: (u32, u32)) -> (f32, f32, f32) {
+pub(crate) fn viewport(size: (u32, u32)) -> (f32, f32, f32) {
     let dst = presenter::viewport(size, 400. / 240.);
     (dst.x, dst.y, dst.h / 240.)
 }

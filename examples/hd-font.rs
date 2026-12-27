@@ -22,21 +22,9 @@ fn main() -> Result<()> {
     let tmp = tempfile::NamedTempFile::new_in(output.parent().unwrap_or(Path::new(".")))?;
     let mut zip = ZipWriter::new(tmp);
     let settings = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-    hd_font::write(&game, |name, bytes| {
-        if ui_only && name.starts_with("Fonts/") {
-            return Ok(());
-        }
+    hd_font::write(&game, ui_only, |name, bytes| {
         zip.start_file(name, settings)?;
-        if ui_only && name == "pack.json" {
-            let mut manifest: serde_json::Value = serde_json::from_slice(bytes)?;
-            manifest["textures"]
-                .as_object_mut()
-                .ok_or("Invalid texture map")?
-                .retain(|_, path| path.as_str().is_some_and(|s| s.starts_with("Interface/")));
-            serde_json::to_writer_pretty(&mut zip, &manifest)?;
-        } else {
-            zip.write_all(bytes)?;
-        }
+        zip.write_all(bytes)?;
         Ok(())
     })?;
     zip.finish()?.persist_noclobber(output)?;

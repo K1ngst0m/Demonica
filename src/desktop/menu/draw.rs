@@ -1,5 +1,5 @@
 //! Use the cartridge's scanlines, message backdrop and selection diamonds.
-//! Text is drawn at the window's logical resolution. No game assets are bundled.
+//! Text is drawn at the drawable resolution. No game assets are bundled.
 use super::{Line, Result};
 use ab_glyph::{point, Font, FontRef, ScaleFont};
 use zakuro_fs::Title;
@@ -85,7 +85,90 @@ impl Fonts {
         (text, "")
     }
 }
-pub(super) struct Paint {
+// Hit tests, wrapping, bevels and the cartridge artwork use one logical
+// grid. Only the rasterizer works in drawable pixels. Window coordinates
+// can be in points even when the SDL renderer is using a Retina backing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Raster {
+    width: usize,
+    height: usize,
+}
+impl Raster {
+    fn for_output(output: (u32, u32)) -> Self {
+        let (_, _, k) = super::viewport(output);
+        // Bound the backing store when spanning multiple monitors.
+        let k = k.clamp(1., 18.);
+        Self {
+            width: (k * 400.).round() as usize,
+            height: (k * 240.).round() as usize,
+        }
+    }
+    fn x(self, x: usize) -> usize {
+        (x * self.width + W / 2) / W
+    }
+    fn y(self, y: usize) -> usize {
+        (y * self.height + H / 2) / H
+    }
+}
+
+pub(super) struct Panel<'a> {
+    paint: Paint,
+    texture: super::Texture<'a>,
+}
+impl<'a> Panel<'a> {
+    pub fn new(
+        creator: &'a super::TextureCreator<super::WindowContext>,
+        game: Option<&Title>,
+        output: (u32, u32),
+    ) -> Result<Self> {
+        let raster = Raster::for_output(output);
+        let mut texture = creator.create_texture_streaming(
+            super::PixelFormat::RGBA32,
+            raster.width as u32,
+            raster.height as u32,
+        )?;
+        texture.set_scale_mode(sdl3::render::ScaleMode::Linear);
+        Ok(Self {
+            texture,
+            paint: Paint::new(game, raster)?,
+        })
+    }
+
+    pub fn resized(&self, output: (u32, u32)) -> bool {
+        self.paint.raster != Raster::for_output(output)
+    }
+
+    pub fn present(
+        &mut self,
+        canvas: &mut super::WindowCanvas,
+        lang: &super::language::Language,
+        title: &str,
+        status: &str,
+        rows: &[Line],
+        selected: usize,
+        help: &str,
+    ) -> Result<()> {
+        let r = self.paint.raster;
+        self.texture.update(
+            None,
+            self.paint.draw(lang, title, status, rows, selected, help),
+            r.width * 4,
+        )?;
+        let (x, y, k) = super::viewport(canvas.output_size()?);
+        canvas.set_draw_color(super::Color::RGB(0, 0, 0));
+        canvas.clear();
+        canvas.copy(
+            &self.texture,
+            None,
+            super::FRect::new(x.round(), y.round(), (k * 400.).round(), (k * 240.).round()),
+        )?;
+        canvas.present();
+        Ok(())
+    }
+}
+
+struct Paint {
+    raster: Raster,
     fonts: Fonts,
     base: Vec<u8>,
     parent: Vec<u8>,
@@ -93,12 +176,13 @@ pub(super) struct Paint {
     window: Option<Vec<u8>>,
 }
 impl Paint {
-    pub fn new(game: Option<&Title>) -> Result<Self> {
+    fn new(game: Option<&Title>, raster: Raster) -> Result<Self> {
         let mut p = Self {
             fonts: Fonts::new()?,
+            raster,
             base: vec![],
             parent: vec![],
-            pixels: vec![0; W * H * 4],
+            pixels: vec![0; raster.width * raster.height * 4],
             window: game.and_then(|game| sheet(game, "Tex/stex/M_window/m_window001.cmp", true)),
         };
         p.rect(0, 0, W, H, 0x0b1f3b);
@@ -117,17 +201,20 @@ impl Paint {
         Ok(p)
     }
     fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, c: u32) {
-        for line in self.pixels.chunks_exact_mut(4 * W).skip(y).take(h) {
+        let r = self.raster;
+        let (w, h) = (r.x(x + w) - r.x(x), r.y(y + h) - r.y(y));
+        let (x, y) = (r.x(x), r.y(y));
+        for line in self.pixels.chunks_exact_mut(4 * r.width).skip(y).take(h) {
             for px in line[4 * x..4 * (x + w)].chunks_exact_mut(4) {
                 px.copy_from_slice(&(c << 8 | 255).to_be_bytes());
             }
         }
     }
     fn over(&mut self, x: usize, y: usize, c: [u8; 4]) {
-        if x >= W || y >= H {
+        if x >= self.raster.width || y >= self.raster.height {
             return;
         }
-        let at = (y * W + x) * 4;
+        let at = (y * self.raster.width + x) * 4;
         let a = u32::from(c[3]);
         for (out, b) in self.pixels[at..at + 3].iter_mut().zip(c) {
             *out = ((u32::from(b) * a + u32::from(*out) * (255 - a) + 127) / 255) as u8;
@@ -143,9 +230,11 @@ impl Paint {
                     (sx + ix) as u32,
                     (sy + iy) as u32,
                 );
-                for j in 0..3 {
-                    for i in 0..3 {
-                        self.over(x + ix * 3 + i, y + iy * 3 + j, c);
+                let r = self.raster;
+                let (x, y) = (x + ix * 3, y + iy * 3);
+                for j in r.y(y)..r.y(y + 3) {
+                    for i in r.x(x)..r.x(x + 3) {
+                        self.over(i, j, c);
                     }
                 }
             }
@@ -161,9 +250,10 @@ impl Paint {
             let adv = fonts.advance(ch, size);
             let stop = clipped && at + adv + fonts.advance('…', size) > right;
             let symbol = if stop { '…' } else { ch };
-            let f = fonts.font(symbol).as_scaled(size);
+            let scale = self.raster.height as f32 / H as f32;
+            let f = fonts.font(symbol).as_scaled(size * scale);
             let mut g = f.scaled_glyph(symbol);
-            g.position = point(at, baseline as f32);
+            g.position = point(at * scale, self.raster.y(baseline) as f32);
             if let Some(out) = f.outline_glyph(g) {
                 let b = out.px_bounds();
                 out.draw(|i, j, a| {
@@ -319,7 +409,9 @@ impl Paint {
         } else if dy > 0 {
             let end = note + 116;
             self.rect(0, end - 3, W, 3, 0x398ff0);
-            let stride = 4 * W;
+            let stride = 4 * self.raster.width;
+            let dy = self.raster.y(dy);
+            let end = self.raster.y(end).min(self.raster.height - dy);
             self.pixels.copy_within(..end * stride, dy * stride);
             self.pixels[..dy * stride].copy_from_slice(&self.parent[..dy * stride]);
             let start = (dy + end) * stride;
@@ -333,6 +425,42 @@ impl Paint {
 mod tests {
     use super::*;
     use crate::desktop::menu::language::{Language, LOCAL};
+    #[test]
+    fn menu_uses_physical_pixels_but_preserves_logical_row_hits() -> Result<()> {
+        let lang = Language::new("en");
+        let rows = vec![
+            Line::Setting("Game fonts".into(), "HD".into(), false),
+            Line::Setting("Back".into(), String::new(), false),
+        ];
+        for (output, viewport) in [
+            ((960, 540), (900, 540)),
+            ((1200, 720), (1200, 720)),
+            ((1280, 800), (1280, 768)),
+            ((1366, 768), (1280, 768)),
+            ((1500, 900), (1500, 900)),
+            ((1920, 1080), (1800, 1080)),
+            ((3840, 2160), (3600, 2160)),
+        ] {
+            let r = Raster::for_output(output);
+            assert_eq!((r.width, r.height), viewport);
+            assert_eq!((r.x(W), r.y(H)), viewport);
+            let mut p = Paint::new(None, r)?;
+            let pixels = p.draw(&lang, "SYSTEM CONFIG", "Redux", &rows, 0, "");
+            assert_eq!(pixels.len(), 4 * r.width * r.height);
+            let pixels = p.draw(&lang, "SELECT REDUX GAME", "Redux", &rows, 1, "");
+            let y = first_row(2) + step(2) + step(2) / 2;
+            let [left, top] = [
+                (output.0 as usize - r.width) / 2,
+                (output.1 as usize - r.height) / 2,
+            ];
+            let selected = (r.y(y) * r.width + r.x(500)) * 4;
+            assert_eq!(&pixels[selected..selected + 4], &[0, 0, 0, 255]);
+            let row =
+                super::super::point_row(output, (left + r.x(500)) as f32, (top + r.y(y)) as f32, 2);
+            assert_eq!(row.map(|r| r.0), Some(1));
+        }
+        Ok(())
+    }
     #[test]
     fn localized_menu_and_pack_labels_fit_the_embedded_faces() -> Result<()> {
         let fonts = Fonts::new()?;

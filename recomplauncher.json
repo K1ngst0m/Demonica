@@ -232,9 +232,9 @@
     },
     {
       "id": "hd_font",
-      "label": "English font",
+      "label": "Game fonts",
       "group": "Display",
-      "help": "HD uses your US game for text and HUD artwork. It overrides matching fonts but keeps custom HUD textures. Requires Vulkan. Recommended at 2× or higher.",
+      "help": "HD refines US game fonts and HUD artwork and draws selected English text at window resolution in immersive mode. It keeps custom HUD textures. Requires Vulkan. Recommended at 2× or higher.",
       "choices": [
         {"label": "Game or pack", "set": {"hd_font": "false"}},
         {"label": "HD", "set": {"hd_font": "true"}}
