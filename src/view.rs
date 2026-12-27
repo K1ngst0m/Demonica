@@ -4,6 +4,7 @@ use crate::field::{Hud, Minimap, Style, FIELD_W, SOURCE_W};
 use std::sync::Arc;
 use zakuro_core::Screen;
 
+mod action;
 mod choices;
 mod combat;
 mod fusion;
@@ -53,6 +54,7 @@ pub struct Part {
     pub active: bool,
 }
 pub struct Layout {
+    action_slots: u8,
     pub rims: Vec<Screen>,
     groups: Vec<panel::Group>,
     pub orders: Option<Screen>,
@@ -156,6 +158,7 @@ impl Layout {
             page,
             map_back: false,
             scroll_hint: false,
+            action_slots: 0,
             rims: Vec::new(),
             groups: Vec::new(),
             painted: None,
@@ -277,7 +280,15 @@ impl Layout {
     fn arrange(&mut self, g: Grid<'_>, hud: Hud) {
         // Upper screen texture/layer pair disambiguates the fusion program
         // from a white flash, an idle lower grid and command transitions.
-        if hud.action_members != 0 && hud.search && !hud.dialogue && !g.talking() {
+        if hud.cards.entering && hud.search && hud.action_members == 0 && !hud.dialogue {
+            self.add(false, TOP, 0., 0., 1.);
+        } else if hud.action_members != 0
+            && hud.search
+            && !hud.dialogue
+            // Only the protagonist can TALK. A demon's Co-Op flash can
+            // briefly turn the empty first command into a white bubble.
+            && (hud.cards.actor & !1 != 0 || !g.talking())
+        {
             // A full-screen hit flash can pass both the name keyboard
             // and the magenta result header probes on the lower LCD.
             self.page = "action";
@@ -762,6 +773,7 @@ mod tests {
             page: "field",
             map_back: false,
             scroll_hint: false,
+            action_slots: 0,
             rims: Vec::new(),
             groups: Vec::new(),
             painted: None,

@@ -45,14 +45,16 @@ impl Grid<'_> {
 }
 impl Layout {
     pub(super) fn vitals(&mut self, members: u8) {
-        // Party sprites can span multiple columns. Keep only the native
-        // name, active border and HP/MP gauges, below the move banner.
-        let slots = (0..4).filter(|i| members & (1 << i) != 0);
-        let left = 200. - slots.clone().count() as f32 * 36.;
-        for (n, i) in slots.enumerate() {
+        // Keep a live name and gauges even on an ambush with no prior
+        // command page. PageFlow can add matching portraits at the same slots.
+        self.action_slots = members;
+        for i in 0..4 {
+            let Some(center) = self.action_center(i) else {
+                continue;
+            };
             self.badge(
                 [2. + 79. * i as f32, 14., 79., 25.],
-                left + 72. * n as f32,
+                center - 36.,
                 217.5,
                 0.9,
             );
@@ -77,14 +79,9 @@ impl Layout {
         let (mut u, mut v) = (1, 1);
         for g in glyphs {
             let (slot, x, y) = g.anchor();
-            let Some(card) = self
-                .parts
-                .iter()
-                .find(|p| p.lower && !p.order && p.source[0] == (2 + slot * 79) as f32)
-            else {
+            let Some(center) = self.action_center(slot) else {
                 continue;
             };
-            let center = card.dest[0] + 36.;
             if u + g.w + 1 > 320 {
                 u = 1;
                 v += 22;

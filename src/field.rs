@@ -1,6 +1,7 @@
 //! Redux field presentation. Mido gives us the ephemeral PICA vertices, including
 //! the actual glyphs, UVs, tints, gauges and animated effects. Never change guest
 //! vertex buffers. Coordinates below are in the title's 400 x 240 design space.
+mod cards;
 pub mod hits;
 pub mod ink;
 mod lettering;
@@ -76,6 +77,7 @@ pub struct Hud {
     labels: [u8; 4],
     prior_labels: [u8; 4],
     pub action_members: u8,
+    pub(crate) cards: cards::Cards,
     pub scanning: bool,
     pub prompt: bool,
     pub dialogue: bool,
@@ -320,6 +322,9 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
         && bottom - y == (dim & 0xffff) as f32;
     match r[REG_FRAMEBUFFER_DIMENSIONS] {
         BOTTOM => {
+            if state.style == Style::Immersive && matches!(layer, 41 | 243) {
+                state.cards.record(layer, dim, v);
+            }
             // The four HP rails are 79px apart. Only the long action
             // cards draw them at y=33, and empty columns have no rail.
             if layer == 243 && dim == 0x800080 && [y, right - x, bottom] == [33., 38., 39.] {

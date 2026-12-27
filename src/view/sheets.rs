@@ -1480,6 +1480,7 @@ pub struct PageFlow {
     journal: Option<u64>,
     camp: Option<u64>,
     orders: super::orders::Orders,
+    team: super::action::Team,
     reward: bool,
     file: Option<(Screen, usize, u64)>,
 }
@@ -1505,6 +1506,7 @@ impl PageFlow {
             self.reward = false;
         }
         self.orders.advance(plan, &grid, frame, hud);
+        self.team.advance(plan, &grid, frame, hud);
         if self.file.as_ref().is_some_and(|(source, _, last)| {
             frame > *last + 24 || source.1 != bottom.1 || source.2 != bottom.2
         }) {
