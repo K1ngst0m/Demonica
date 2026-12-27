@@ -523,7 +523,7 @@ impl Menu {
         o: &Options,
         art: &mut Artwork,
         system: &mut System,
-        audio: Option<&AudioStreamOwner>,
+        audio: Option<&::mido::pacing::Output>,
         bindings: &Bindings,
     ) -> Result<bool> {
         if self.editing_mods {

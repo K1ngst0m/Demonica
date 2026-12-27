@@ -72,6 +72,12 @@ Drop a ZIP or texture folder onto the window, browse with a controller or instal
 
 In RecompLauncher, **Startup** applies on every Play. **Manage mods** (`--manage-mods`) opens the manager before gameplay. **Safe mode** (`--safe-mode`) skips installed mods, packs, loose overrides and HD text while keeping your campaign and saves. Choose **Play** to restore your setup.
 
+### Recovering from a graphics crash
+
+If the game closes unexpectedly during startup, launch it again. After an interrupted start with shared Vulkan, the next interactive launch tries a separate Vulkan device. If that start also fails, the game can try software rendering. Your saved graphics settings stay unchanged.
+
+To request the separate device directly, set the environment variable `MIDO_RENDERER=upload`. In Steam on Linux, enter `MIDO_RENDERER=upload %command%` in Launch Options. Remove the override to restore automatic selection. As a last resort, `MIDO_RENDERER=software` runs at 1×. Slow systems may skip pictures and stretch or briefly repeat audio while rendering catches up.
+
 ### Reporting a startup problem
 
 Run `demonica --logs` to open the report folder, even if the game never reaches the title screen. On Windows you can also open `%APPDATA%\Mido\reports\Demonica`. On Linux use `$XDG_DATA_HOME/Mido/reports/Demonica` (normally `~/.local/share/Mido/reports/Demonica`).

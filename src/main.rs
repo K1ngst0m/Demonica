@@ -164,6 +164,9 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                 ..Default::default()
             },
         )?;
+        if let Some(d) = desktop.as_mut() {
+            d.playback.renderer(s.gpu.draws_on_gpu());
+        }
         if let Some(donor) = &donor {
             ds::rules::verify_mount(&s, donor)?;
         }

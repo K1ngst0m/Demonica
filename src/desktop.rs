@@ -9,7 +9,6 @@ use mido::{
     presenter,
 };
 use sdl3::{
-    audio::AudioStreamOwner,
     event::Event,
     gamepad::{Axis, Button, Gamepad},
     keyboard::{Keycode, Scancode as Key},
@@ -40,7 +39,7 @@ pub struct Desktop {
     pub canvas: WindowCanvas,
     pub shared: Option<Arc<zakuro_gpu::SharedDevice>>,
     events: sdl3::EventPump,
-    audio: Option<AudioStreamOwner>,
+    audio: Option<::mido::pacing::Output>,
     pub(super) playback: Playback,
     pad: Option<Gamepad>,
     pads: Option<sdl3::GamepadSubsystem>,
