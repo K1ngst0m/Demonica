@@ -6,11 +6,11 @@ pub(super) enum Plate {
     Plain,
     Tab,
     Outlined,
-    Console,
+    Tile(super::Page, [u8; 4]),
+    Affinity(u8),
     Title,
     Neon,
     Flash,
-    Registration,
     Arrow(bool),
     Level,
     Attribute,
@@ -26,6 +26,16 @@ pub(super) struct Label {
     pub shift: f32,
 }
 
+pub(super) fn affinity(index: usize) -> Label {
+    Label {
+        text: ["Nu", "Rf", "Dr", "St", "Wk", "−", "?"][index],
+        plate: Plate::Affinity(index as u8),
+        width: 1.,
+        height: 1.,
+        shift: 0.,
+    }
+}
+
 pub(super) fn label([u, v, w, h]: [usize; 4]) -> Option<Label> {
     use Plate::*;
     // Ink width, cap height and horizontal offset from the cell centre,
@@ -36,18 +46,7 @@ pub(super) fn label([u, v, w, h]: [usize; 4]) -> Option<Label> {
         (54, 33, 16, 11) => ("HP", Plain, 15., 8.5, 0.),
         (54, 44, 18, 11) => ("MP", Plain, 17., 8.5, 0.),
         (151..=241, 99, 15, 15) if (u - 151) % 15 == 0 => {
-            let name = ["Nu", "Rf", "Dr", "St", "Wk", "−", "?"][(u - 151) / 15];
-            (
-                name,
-                Plain,
-                match name {
-                    "?" => 9.,
-                    "Wk" => 13.5,
-                    _ => 11.6,
-                },
-                9.5,
-                0.,
-            )
+            return Some(affinity((u - 151) / 15));
         }
         (221, 1..=65, 34, 16) if v % 16 == 1 => {
             let name = ["ST", "MA", "VI", "AG", "LU"][v / 16];
@@ -100,11 +99,11 @@ pub(super) fn digit([u, v, w, h]: [usize; 4], step: usize) -> Option<char> {
 impl Plate {
     pub fn draw(self, data: &mut [u8], stride: u32, [x, y, w, h]: [f32; 4], tint: [u8; 4]) {
         let (sw, sh) = match self {
-            Self::Registration => (52., 14.),
             Self::Arrow(_) => (10., 14.),
             Self::Plain
             | Self::Outlined
-            | Self::Console
+            | Self::Tile(..)
+            | Self::Affinity(_)
             | Self::Neon
             | Self::Title
             | Self::Flash => return,
@@ -137,11 +136,6 @@ impl Plate {
                         let outline = edge((6. - dy).min((u - 0.5 - dy) * 0.707));
                         let t = edge((5. - dy).min((u - 2. - dy).min(77. - dy - u) * 0.707));
                         ([9. + 15. * t, 42. + 68. * t, 85. + 135. * t], outline)
-                    }
-                    Self::Registration => {
-                        let dy = (v - 7.).abs();
-                        let d = (6.6 - dy).min((25.8 - (u - 26.).abs() - dy) * 0.707);
-                        ([255. * edge(d - 1.); 3], edge(d))
                     }
                     Self::Arrow(right) => {
                         let u = if right { 10. - u } else { u };

@@ -20,7 +20,7 @@ fn paths(c: u8) -> &'static str {
         b'L' => "000888",
         b'M' => "0800458088",
         b'N' => "08008880",
-        b'O' | b'0' => "206081876828070120",
+        b'O' => "206081876828070120",
         b'P' => "08006081836404",
         b'R' => "08006081836404 4488",
         b'S' => "816020010324648587682807",
@@ -31,18 +31,6 @@ fn paths(c: u8) -> &'static str {
         b'X' => "0088 0880",
         b'Y' => "004480 4448",
         b'Z' => "00800888",
-        b'v' => "034883",
-        b'!' => "4045 4748",
-        b'/' => "0880",
-        b'1' => "214048",
-        b'2' => "012060818364040888",
-        b'3' => "006081836424 6485876808",
-        b'4' => "300585 6068",
-        b'5' => "8000046485876808",
-        b'6' => "8160200107286887856404",
-        b'7' => "008028",
-        b'8' => "206081836424030120 2405072868878564",
-        b'9' => "0728688781602001032484",
         _ => "",
     }
 }
@@ -64,7 +52,6 @@ pub(super) fn paint(
         ),
         Plate::Neon => (0.158, label.text == "SELECT", label.text != "SELECT"),
         Plate::Flash => (0.21, false, false),
-        Plate::Console => (0.188, true, false),
         _ => return false,
     };
     let (height, width) = (h * label.height, w * label.width);
@@ -79,18 +66,6 @@ pub(super) fn paint(
     let dy = y - top + (h - height + diameter) * 0.5;
     let mut dx = x - left + (w - width) * 0.5 + w * label.shift;
     let radius = (diameter * 0.5).min(step * 0.17);
-    if label.text == "ENEMY" {
-        // The magenta ink must remain on the guest LCD until the
-        // compositor has tested for this row. Cover only the text cell.
-        for j in (y - top).floor() as usize..((y + h - top).ceil() as usize).min(rows) {
-            for i in
-                (x - left).floor() as usize..((x + w - left).ceil() as usize).min(pitch as usize)
-            {
-                let k = (j * pitch as usize + i) * 4;
-                data[k..k + 4].copy_from_slice(&[0, 0, 0, g.tint[3]]);
-            }
-        }
-    }
     let mut lines = Vec::with_capacity(50);
     for c in label.text.bytes() {
         let adv = step * advance(c);
@@ -169,7 +144,7 @@ mod tests {
     use super::*;
     #[test]
     fn complete_display_alphabet() {
-        for c in b"ACDEFGHIKLMNOPRSTUVWXYZv!/0123456789" {
+        for c in b"ACDEFGHIKLMNOPRSTUVWXYZ" {
             let strokes = paths(*c);
             assert!(!strokes.is_empty(), "missing {}", *c as char);
             for line in strokes.split_ascii_whitespace() {

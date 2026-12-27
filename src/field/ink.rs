@@ -5,6 +5,7 @@ mod captions;
 mod heading;
 mod lettering;
 mod status;
+mod tiles;
 use super::Vertex;
 use crate::view::{Layout, Part};
 use std::{cell::RefCell, sync::Arc};
@@ -74,7 +75,7 @@ enum Face {
     Digit,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Page {
     Cells(usize),
     Status,
@@ -97,6 +98,7 @@ enum Page {
 struct Batch {
     letters: Vec<Letter>,
     pages: Vec<(u32, usize, Option<Page>)>,
+    tiles: Vec<tiles::Source>,
 }
 thread_local! {static BATCH: RefCell<Batch> = RefCell::default();}
 
@@ -258,6 +260,11 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
                 let Some(label) = captions::read(page, cell, lower, &mut color) else {
                     return;
                 };
+                if let status::Plate::Tile(id, _) = label.plate {
+                    if !draw.tiles.iter().any(|s| s.page == id) {
+                        return;
+                    }
+                }
                 if label.text == "ANALYZE Lv UP!" {
                     // This replaces the blue text at the same anchor, not
                     // the progress bar, its value, or the adjacent member.
@@ -470,7 +477,8 @@ impl Ink {
     // them by their actual binding, not by the address of a particular save.
     pub fn identify(&self, ram: &[u8]) {
         BATCH.with_borrow_mut(|b| {
-            for (address, n, page) in &mut b.pages {
+            let Batch { pages, tiles, .. } = b;
+            for (address, n, page) in pages {
                 if page.is_some() {
                     continue;
                 }
@@ -511,6 +519,9 @@ impl Ink {
                     0xC808969B1DF28577 => Some(Page::Config),
                     0x9E96BFA6C0084649 => Some(Page::Fusion),
                     _ => Some(Page::Other),
+                };
+                if let Some(p) = *page {
+                    tiles::remember(tiles, p, data);
                 }
             }
         });
@@ -707,6 +718,24 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
                 (ratio, 0.5 + ratio * 0.5)
             }
             Face::Label(label) => {
+                if let status::Plate::Affinity(i) = label.plate {
+                    tiles::Source::affinities().paint(
+                        data,
+                        w,
+                        &first,
+                        [left, top],
+                        [15 * i, 0, 15, 15],
+                    );
+                    return;
+                }
+                if let status::Plate::Tile(page, cell) = label.plate {
+                    BATCH.with_borrow(|b| {
+                        if let Some(src) = b.tiles.iter().find(|s| s.page == page) {
+                            src.paint(data, w, &first, [left, top], cell);
+                        }
+                    });
+                    return;
+                }
                 if lettering::paint(data, w, &first, left, top, label) {
                     return;
                 }
@@ -822,7 +851,7 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
             if matches!(
                 letter.face,
                 Face::Label(status::Label {
-                    plate: status::Plate::Registration | status::Plate::Arrow(_),
+                    plate: status::Plate::Arrow(_),
                     ..
                 })
             ) {

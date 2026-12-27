@@ -1,4 +1,5 @@
 mod impact;
+mod target;
 use mido::Result;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Write};
@@ -43,6 +44,21 @@ struct Sheet {
     pixels: Vec<[u8; 4]>,
     pitch: usize,
     key: u64,
+}
+
+// The same seven 15x15 marks appear on the status and target sheets.
+// Keep one copy for both exporters and the immersive status overlay.
+pub(crate) fn affinity_strip() -> &'static [[u8; 4]] {
+    static STRIP: OnceLock<Vec<[u8; 4]>> = OnceLock::new();
+    STRIP.get_or_init(|| {
+        let mut sheet = Sheet {
+            pitch: 105 * S,
+            pixels: vec![[0; 4]; 105 * 15 * S * S],
+            key: 0,
+        };
+        sheet.affinities(0, 0, 0.);
+        sheet.pixels
+    })
 }
 
 impl Sheet {
@@ -337,6 +353,7 @@ fn build(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> Resu
     let mut status = Sheet::original(&atlas[128..], TextureFormat::Rgba8, 256, 256);
     status.labels(&atlas[128..], TextureFormat::Rgba8, [0, 66, 75, 35]);
     status.labels(&atlas[128..], TextureFormat::Rgba8, [0, 102, 82, 22]);
+    status.plain_affinities(151, 99);
     add("Interface/status_up001.cmp.png".into(), status)?;
     // The red and green stat deltas are a colour sheet, unlike the five
     // white numeric masks. Keep the original outlines and palette intact.
@@ -348,6 +365,18 @@ fn build(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> Resu
     let mut stats = Sheet::original(&src[128..], TextureFormat::Rgba4, 128, 64);
     stats.edges(&[3]);
     add("Interface/number006.stex.png".into(), stats)?;
+    // The moon phases and fractions use an RGBA4 plate. Preserve all
+    // original squares, including the gaps in the black outline.
+    let bytes = asset(
+        game,
+        "Tex/stex/moon/moon001.cmp",
+        "4015630c67e2548958d105b991617569ce18e336d1c907f6e9bad1b43c142703",
+    )?;
+    let atlas = crate::compression::unpack(bytes).ok_or("Invalid moon atlas")?;
+    add(
+        "Interface/moon001.cmp.png".into(),
+        Sheet::original(&atlas[128..], TextureFormat::Rgba4, 128, 128),
+    )?;
     ui_sheets(game, add)
 }
 
@@ -480,7 +509,10 @@ fn ui_sheets(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> 
         let mut labels = |rect| sheet.labels(&atlas[128..], TextureFormat::La8, rect);
         match file {
             "number003.cmp" => sheet.damage(),
-            "battle_up001.cmp" => sheet.notices(),
+            "battle_up001.cmp" => {
+                sheet.notices();
+                sheet.target();
+            }
             "levelup001.stex" => labels([0, 37, 162, 26]),
             "title_menu001.stex" => labels([12, 64, 104, 64]),
             "result001.stex" => labels([170, 10, 86, 36]),
