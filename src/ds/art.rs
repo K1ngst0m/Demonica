@@ -173,13 +173,15 @@ fn make(ds: &Cartridge, game: &Title, dir: &Path) -> Result<()> {
 struct Source {
     root: std::path::PathBuf,
     entry: Option<Entry>,
+    scale: u32,
 }
 
 impl Source {
-    fn library(root: &Path, entry: &Entry) -> Self {
+    fn library(root: &Path, entry: &Entry, scale: u32) -> Self {
         Self {
             root: root.to_owned(),
             entry: Some(entry.clone()),
+            scale,
         }
     }
 
@@ -205,7 +207,12 @@ struct Mounts {
 }
 
 impl Mounts {
-    fn open(ds: Option<&Path>, user: Option<&Source>, font: Option<&Path>) -> Result<Self> {
+    fn open(
+        ds: Option<&Path>,
+        user: Option<&Source>,
+        font: Option<&Path>,
+        warm: bool,
+    ) -> Result<Self> {
         let compose = |user: Option<&Source>| -> Result<Option<Arc<Pack>>> {
             let mut pack: Option<Pack> = None;
             // Only the generated font sheets take priority over the player's
@@ -232,6 +239,15 @@ impl Mounts {
                     base.overlay(layer);
                 } else {
                     pack = Some(layer);
+                }
+            }
+            if let (Some(src), Some(p)) = (user, pack.as_mut()) {
+                if src.entry.as_ref().is_some_and(|e| e.prewarm) {
+                    // The inactive F8 mount must not duplicate a full prefetch.
+                    // History is armed only on the initially selected art.
+                    if warm {
+                        mido::mods::prewarm::anticipate(&src.root, p, src.scale, []);
+                    }
                 }
             }
             Ok(pack.map(Arc::new))
@@ -304,11 +320,11 @@ impl Artwork {
         } else {
             None
         };
-        let redux = Mounts::open(None, user, font)?;
+        let redux = Mounts::open(None, user, font, self.art != Art::Ds)?;
         let ds = self
             .files
             .as_ref()
-            .map(|d| Mounts::open(Some(d.path()), user, font))
+            .map(|d| Mounts::open(Some(d.path()), user, font, self.art == Art::Ds))
             .transpose()?;
         Ok((redux, ds))
     }
@@ -359,7 +375,7 @@ impl Artwork {
             redux: Mounts::default(),
             ds: None,
             art: o.art,
-            allow_software: packs::managed(o),
+            allow_software: packs::managed(o) && !o.replay_pack,
             mods: false,
         };
         if o.hd_font {
@@ -375,15 +391,22 @@ impl Artwork {
             let source = Source {
                 root: path.clone(),
                 entry: None,
+                scale: 1,
             };
             art.load(Some(source), hd)
                 .map_err(|e| format!("{}: {e}", path.display()))?;
         } else if let Some(entry) = entry {
-            if let Err(e) = art.load(Some(Source::library(&root, entry)), hd) {
+            if let Err(e) = art.load(Some(Source::library(&root, entry, o.resolution)), hd) {
+                if o.replay_pack {
+                    return Err(e);
+                }
                 log::warn!("Cannot mount {}: {e}", entry.name);
                 art.load(None, hd)?;
             }
         } else {
+            if o.replay_pack {
+                return Err("No enabled texture pack in replay profile".into());
+            }
             art.load(None, hd)?;
         }
         Ok(art)
@@ -413,10 +436,31 @@ impl Artwork {
         self.active().live.counts(entry)
     }
 
+    pub fn summary(&self) -> usize {
+        let selected = self.selected();
+        mido::metrics::texture_summary(selected.as_deref());
+        if let (Some(pack), Some(src)) = (selected, &self.source) {
+            let dir = src
+                .entry
+                .as_ref()
+                .map_or_else(|| src.root.clone(), |e| e.folder(&src.root));
+            let (keys, decoded) = pack.counts_in(&dir);
+            let prewarm = src.entry.as_ref().is_some_and(|e| e.prewarm);
+            let categories = src.entry.as_ref().map(|e| {
+                e.counts
+                    .keys()
+                    .filter(|k| !e.disabled.contains(k))
+                    .collect::<Vec<_>>()
+            });
+            println!("user_texture_keys={keys} user_decoded={decoded} prewarm={prewarm} categories={categories:?}");
+            return decoded;
+        }
+        0
+    }
     pub fn reload(&mut self, root: &Path, entry: Option<&Entry>, gpu: &mut Gpu) -> Result<()> {
         let source = entry
             .filter(|e| e.selected() != 0)
-            .map(|e| Source::library(root, e));
+            .map(|e| Source::library(root, e, gpu.scale()));
         if source.is_some() && !gpu.draws_on_gpu() {
             return Err("Texture packs need Vulkan".into());
         }
@@ -502,9 +546,10 @@ mod tests {
         let user = Source {
             root: make("pack", &["0202020202020202", "0303030303030303"])?,
             entry: None,
+            scale: 1,
         };
         let hd = make("font", &["0303030303030303"])?;
-        let mounts = Mounts::open(Some(&ds), Some(&user), Some(&hd))?;
+        let mounts = Mounts::open(Some(&ds), Some(&user), Some(&hd), false)?;
         let winners = |p: &Pack| [&ds, &user.root, &hd].map(|path| p.counts_in(path).0);
         assert_eq!(winners(mounts.with_pack.as_ref().unwrap()), [1, 1, 1]);
         assert_eq!(winners(mounts.plain.as_ref().unwrap()), [2, 0, 1]);
@@ -521,10 +566,10 @@ mod tests {
             }})
             .to_string(),
         )?;
-        let ui = Mounts::open(Some(&ds), Some(&user), Some(&hd))?;
+        let ui = Mounts::open(Some(&ds), Some(&user), Some(&hd), false)?;
         assert_eq!(winners(ui.with_pack.as_ref().unwrap()), [1, 1, 2]);
         assert_eq!(winners(ui.plain.as_ref().unwrap()), [2, 0, 2]);
-        let off = Mounts::open(Some(&ds), Some(&user), None)?;
+        let off = Mounts::open(Some(&ds), Some(&user), None, false)?;
         assert_eq!(winners(off.with_pack.as_ref().unwrap()), [1, 2, 0]);
         Ok(())
     }

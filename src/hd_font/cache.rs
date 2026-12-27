@@ -1,33 +1,14 @@
 //! Persist only Demonica's generated pack. Mido reads PNGs lazily, so keep
 //! each published generation at a stable path across F7/F8 and mod reloads.
 use super::{asset, Sheet, FONTS, HOST_SHEETS, LIST, MOON, S, STATS, STATUS_UP, UI};
+pub(crate) use mido::cache::Files;
 use mido::Result;
 use sha2::{Digest, Sha256};
-use std::{
-    collections::BTreeMap,
-    fs,
-    io::BufReader,
-    path::{Path, PathBuf},
-};
-use tempfile::TempDir;
+use std::{collections::BTreeMap, fs, io::BufReader, path::Path};
 use zakuro_fs::Title;
 
 // Bump when any generator, sheet mapping or host mask changes.
 const GENERATION: &str = "hd-text-v1";
-
-pub(crate) enum Files {
-    Cached(PathBuf),
-    Temporary(TempDir),
-}
-
-impl Files {
-    pub(crate) fn path(&self) -> &Path {
-        match self {
-            Self::Cached(dir) => dir,
-            Self::Temporary(dir) => dir.path(),
-        }
-    }
-}
 
 // All supported input files have pinned digests. Check the actual RomFS
 // contents even on a hit, without hashing the entire cartridge or trusting
@@ -136,71 +117,23 @@ fn generate(game: &Title, dir: &Path) -> Result<()> {
     })
 }
 
-// Serialize publishers, never readers. If another launch finished first,
-// keep its complete generation. Only replace our own cache directory.
-fn publish(cache: &Path, dir: &Path, stage: &Path) -> Result<()> {
-    fs::write(stage.join("digest"), digest(stage)?)?;
-    let lock = fs::File::options()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(cache.join("hd-text.lock"))?;
-    lock.try_lock()?;
-    let old = tempfile::tempdir_in(cache)?;
-    if dir.try_exists()? {
-        if !dir.symlink_metadata()?.is_dir() {
-            return Err("HD cache path is not a directory".into());
-        }
-        if restore(dir).is_ok() {
-            return Ok(());
-        }
-        if !dir.join("digest").is_file()
-            && !dir.join("pack.json").is_file()
-            && dir.read_dir()?.next().is_some()
-        {
-            return Err("Unrecognized directory at HD cache path".into());
-        }
-        fs::rename(dir, old.path().join("invalid"))?;
-    }
-    fs::rename(stage, dir)?;
-    log::info!("Built HD text cache");
-    Ok(())
-}
-
 pub(crate) fn open(root: &Path, game: &Title) -> Result<Files> {
     if game.program_id() != 0x0004_0000_001c_d200 {
         return Err("Expected Strange Journey Redux (USA)".into());
     }
-    let cache = root.join("cache");
-    let dir = cache.join(GENERATION);
-    if dir.is_dir() {
-        check_sources(game)?;
-        if restore(&dir).is_ok() {
-            log::info!("Reused HD text cache");
-            return Ok(Files::Cached(dir));
-        }
-    }
-    let staging = || -> Result<TempDir> {
-        fs::create_dir_all(&cache)?;
-        let stage = tempfile::tempdir_in(&cache)?;
-        generate(game, stage.path())?;
-        Ok(stage)
-    };
-    let stage = match staging() {
-        Ok(stage) => stage,
-        Err(e) if e.is::<std::io::Error>() => {
-            log::warn!("HD text cache unavailable ({e}). Using temporary files.");
-            let temp = tempfile::tempdir()?;
-            generate(game, temp.path())?;
-            return Ok(Files::Temporary(temp));
-        }
-        Err(e) => return Err(e),
-    };
-    if let Err(e) = publish(&cache, &dir, stage.path()) {
-        log::warn!("Could not publish HD text cache ({e}). Using temporary files.");
-        return Ok(Files::Temporary(stage));
-    }
-    Ok(Files::Cached(dir))
+    mido::cache::load_or_build(
+        root,
+        GENERATION,
+        "hd-text.lock",
+        || check_sources(game),
+        restore,
+        |stage| {
+            generate(game, stage)?;
+            fs::write(stage.join("digest"), digest(stage)?)?;
+            Ok(())
+        },
+        |dir| dir.join("digest").is_file() || dir.join("pack.json").is_file(),
+    )
 }
 
 #[cfg(test)]

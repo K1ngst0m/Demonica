@@ -25,6 +25,7 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
   --manage-mods      Open Mod packages before playing
   --safe-mode        Skip installed mods, packs, HD text and loose file overrides
   --hd-font          Use HD game fonts and HUD artwork (Vulkan)
+  --replay-pack      Benchmark an enabled library pack in an isolated replay profile
   --textures PATH    Texture folder (F7 toggles). With --prepare, install ZIP or folder
   --fullscreen       Open fullscreen
   --windowed         Open in a window
@@ -53,6 +54,8 @@ pub struct Options {
     pub saves: Option<crate::backups::Command>,
     pub boost: crate::boost::Boost,
     pub speed: crate::desktop::speed::Config,
+    pub effects: crate::display::Effects,
+    pub anisotropy: bool,
     pub campaign: Campaign,
     pub campaign_explicit: bool,
     pub art: Art,
@@ -85,6 +88,7 @@ pub struct Options {
     pub safe_mode: bool,
     pub hd_font: bool,
     pub textures: Option<PathBuf>,
+    pub replay_pack: bool,
     pub frames: u64,
     pub dump_lcd: bool,
     pub dump: BTreeSet<u64>,
@@ -148,6 +152,7 @@ impl Options {
                 "--data" => o.data = Some(value()?.into()),
                 "--mod" => o.package = Some(value()?.into()),
                 "--hd-font" => o.hd_font = true,
+                "--replay-pack" => o.replay_pack = true,
                 "--textures" => o.textures = Some(value()?.into()),
                 "--backup" | "--list-backups" | "--restore" => {
                     use crate::backups::Command;
@@ -218,6 +223,18 @@ impl Options {
         }
         if o.safe_mode && (o.with_mods || o.prepare) {
             return Err("Choose either safe mode or mod loading".into());
+        }
+        if o.replay_pack
+            && (o.replay.is_none()
+                || o.data.is_none()
+                || o.frames == u64::MAX
+                || o.safe_mode
+                || o.console
+                || o.textures.is_some()
+                || o.prepare
+                || o.take_over.is_some())
+        {
+            return Err("--replay-pack requires a bounded --raw-replay with isolated --data and no other texture source".into());
         }
         if o.volume > 100 {
             return Err("Use --volume 0..100".into());
@@ -336,23 +353,24 @@ impl Options {
         Ok(Self::standalone_root()?.join(self.campaign.id()))
     }
     pub(crate) fn standalone_root() -> Result<PathBuf> {
-        let path = |k: &str| env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-        let base = if cfg!(windows) {
-            path("APPDATA").or_else(|| path("LOCALAPPDATA"))
-        } else {
-            path("XDG_DATA_HOME")
+        // Keep the existing macOS location for installed profiles.
+        let base = if cfg!(target_os = "macos") {
+            env::var_os("XDG_DATA_HOME")
+                .map(PathBuf::from)
                 .filter(|p| p.is_absolute())
-                .or_else(|| path("HOME").map(|h| h.join(".local/share")))
+                .or_else(|| {
+                    env::var_os("HOME")
+                        .filter(|h| !h.is_empty())
+                        .map(|h| PathBuf::from(h).join(".local/share"))
+                })
+        } else {
+            mido::profile::data_root()
         };
         Ok(base.ok_or("Specify --data")?.join("demonica"))
     }
 }
 
-pub fn launcher() -> Option<PathBuf> {
-    env::var_os("RECOMPLAUNCHER_DATA")
-        .filter(|p| !p.is_empty())
-        .map(PathBuf::from)
-}
+pub use mido::profile::launcher;
 
 #[cfg(test)]
 mod tests {

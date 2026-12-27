@@ -1,5 +1,5 @@
 mod bindings;
-mod focus;
+use mido::input as focus;
 mod map;
 use bindings::Bindings;
 pub mod menu;
@@ -45,6 +45,9 @@ pub struct Desktop {
     pad: Option<Gamepad>,
     pads: Option<sdl3::GamepadSubsystem>,
     deadline: Option<Instant>,
+    cadence: pacing::Cadence,
+    fifo: bool,
+    unpaced: bool,
     fast: FastForward,
     focus: focus::Focus,
     pub settings: bool,
@@ -79,6 +82,7 @@ pub struct Desktop {
     last: Option<Layout>,
     frames: u64,
     shared_frames: u64,
+    effects: crate::display::Effects,
     _sdl: sdl3::Sdl,
 }
 pub(crate) fn viewport(size: (u32, u32)) -> (f32, f32, f32) {
@@ -111,7 +115,20 @@ impl Desktop {
         let (mut canvas, shared) =
             renderer.canvas(video.current_video_driver(), !o.console, window)?;
         let mut fifo = false;
-        pacing::configure(&mut canvas, video.current_video_driver(), &mut fifo, false);
+        let unpaced = o.replay.is_some()
+            && o.frames != u64::MAX
+            && o.take_over.is_none()
+            && std::env::var_os("DEMONICA_UNPACED").as_deref() == Some("1".as_ref());
+        let mut cadence = pacing::configure(
+            &mut canvas,
+            video.current_video_driver(),
+            &mut fifo,
+            unpaced,
+        );
+        cadence.sampling(
+            std::env::var_os("DEMONICA_SAMPLING").as_deref(),
+            o.replay.is_none() && o.interpolation && pacing::prefer_ramp(),
+        );
         let mut playback = Playback::default();
         let audio = playback
             .open_audio(&sdl)
@@ -129,6 +146,9 @@ impl Desktop {
             pad: None,
             pads: sdl.gamepad().ok(),
             deadline: None,
+            cadence,
+            fifo,
+            unpaced,
             fast: FastForward::new(o.speed),
             focus: focus::Focus::default(),
             settings: false,
@@ -167,21 +187,14 @@ impl Desktop {
             last: None,
             frames: 0,
             shared_frames: 0,
+            effects: o.effects,
             _sdl: sdl,
         };
         d.connect();
         Ok(d)
     }
     fn connect(&mut self) {
-        if self.pad.as_ref().is_some_and(Gamepad::connected) {
-            return;
-        }
-        self.pad = self.pads.as_ref().and_then(|pads| {
-            pads.gamepads()
-                .ok()?
-                .into_iter()
-                .find_map(|id| pads.open(id).ok())
-        });
+        mido::input::reconnect(self.pads.as_ref(), &mut self.pad);
     }
     fn release_inputs(&mut self) {
         self.rearm = true;
@@ -357,6 +370,8 @@ impl Desktop {
             if self.fast.ratio() > 1. {
                 self.deadline = None;
             }
+            self.cadence.pending = 0;
+            self.cadence.recovery = std::time::Duration::ZERO;
             self.playback.reset_clock();
             if let Some(stream) = &self.audio {
                 pacing::set_frequency(
@@ -787,6 +802,15 @@ impl Desktop {
         }
     }
 
+    pub fn request_sample(&mut self, gpu: &mut zakuro_gpu::Gpu) {
+        self.playback.started = Some(Instant::now());
+        if self.shared.is_some() && gpu.interpolates() {
+            self.cadence.request_sample(gpu, self.fast.ratio() > 1.);
+        } else if self.cadence.pending != 0 {
+            self.cadence.pending = 0;
+            gpu.display_phase(None, Some(false));
+        }
+    }
     pub fn audio(&mut self, samples: &[[i16; 2]]) -> Result<()> {
         if let Some(stream) = &self.audio {
             let speed = self.fast.audio_rate(stream, self.playback.target())?;
@@ -807,7 +831,7 @@ impl Desktop {
         if !self.fast.present(path.is_some()) {
             return Ok(());
         }
-        let top_size = (400 * s.gpu.scale(), 240 * s.gpu.scale());
+
         // Reuse the prior textures without a GPU readback. Only the
         // drawing rectangles survive the swap, with all hits disabled.
         let hold = plan.hold_menu();
@@ -820,6 +844,50 @@ impl Desktop {
                 }
             }
         }
+        self.paint(s, creator, layers, bottom, &plan, hold, path)?;
+        // The extra top sample has no new HID or guest tick. Keep the
+        // lower LCD, host motion and hit regions of the same presentation.
+        if !hold
+            && layers.native
+            && self.cadence.pending != 0
+            && self.fast.ratio() == 1.
+            && s.gpu.next_sample()
+        {
+            if let Some(deadline) = &mut self.deadline {
+                *deadline += self.cadence.consume();
+            }
+            self.paint(s, creator, layers, bottom, &plan, false, None)?;
+        }
+        self.last = Some(plan);
+        if !self.unpaced {
+            let fast = self.fast.ratio() > 1.;
+            let step = if fast {
+                pacing::STEP
+            } else {
+                self.cadence.advance()
+                    + self
+                        .cadence
+                        .recover(pacing::prebuffer_surplus(self.playback.reserve))
+            };
+            if let Some(deadline) = &mut self.deadline {
+                *deadline += step;
+            }
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint<'a>(
+        &mut self,
+        s: &mut System,
+        creator: &'a TextureCreator<WindowContext>,
+        layers: &mut Layers<'a>,
+        bottom: &Screen,
+        plan: &Layout,
+        hold: bool,
+        path: Option<&Path>,
+    ) -> Result<()> {
+        let top_size = (400 * s.gpu.scale(), 240 * s.gpu.scale());
         let mut native = hold && layers.native;
         if !hold && self.shared.is_some() {
             let target = presenter::target(
@@ -840,10 +908,10 @@ impl Desktop {
                 gap: 0.,
                 column_gap: [0.; 2],
                 opacity: 1.,
-                style: 0,
-                mask: 0,
-                gain: 1.,
-                sharpness: 0.,
+                style: self.effects.style,
+                mask: self.effects.mask,
+                gain: self.effects.gain as f32 / 10.,
+                sharpness: self.effects.sharpness as f32 / 100.,
             };
             if let Some(bytes) = s.display_top(&params)? {
                 if !bytes.is_empty() {
@@ -931,23 +999,40 @@ impl Desktop {
             });
             crate::save(path, &(Arc::new(rgba), w, h))?;
         }
-        self.last = Some(plan);
         let now = Instant::now();
-        let target = self.deadline.unwrap_or(now);
-        if now < target {
+        let mut target = self.deadline.unwrap_or(now);
+        if !self.unpaced && now < target {
             std::thread::sleep(target - now)
         }
         let submit = Instant::now();
         self.canvas.present();
+        let fast = self.fast.ratio() > 1.;
+        let spare = pacing::prebuffer_surplus(self.playback.reserve);
+        #[cfg(target_os = "linux")]
+        if !fast {
+            self.cadence
+                .align_submit(&self.canvas, &mut target, self.frames < 24, spare);
+        }
         let done = Instant::now();
         self.playback.record_present(now, submit, done);
-        self.deadline = Some(
-            if done.saturating_duration_since(target) > pacing::STEP * 4 {
-                done
-            } else {
-                target
-            } + pacing::STEP,
-        );
+        if let Some(started) = self.playback.started.take().filter(|_| !fast) {
+            if self.fifo {
+                target = self
+                    .cadence
+                    .fifo_deadline(&self.playback, target, started, submit, done);
+            }
+            let work = now.saturating_duration_since(started);
+            if self.cadence.period.is_some() {
+                self.cadence.budget.observe(work);
+            }
+            self.playback.observe(work + done.duration_since(submit));
+            self.playback.prepare(work);
+        }
+        if done.saturating_duration_since(target) > pacing::STEP * 4 {
+            target = done;
+            self.cadence.recovery = std::time::Duration::ZERO;
+        }
+        self.deadline = Some(target);
         self.frames += 1;
         Ok(())
     }

@@ -4,7 +4,7 @@
 use super::{header, path, Campaign, Slot, SLOT_SIZE};
 use mido::{saves, Result};
 use std::{
-    env, fs,
+    fs,
     io::{ErrorKind, Read},
     path::{Path, PathBuf},
 };
@@ -12,21 +12,6 @@ use tempfile::TempDir;
 
 const CART: &str = "title/00040000/001cd200/data/00000001";
 const SD: &str = "extdata/00000000/00001CD2/user/sj";
-
-fn ids(parent: &Path) -> impl Iterator<Item = PathBuf> {
-    fs::read_dir(parent)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let id = entry.file_name();
-            let name = id.to_str()?;
-            (name.len() == 32
-                && name.bytes().all(|b| b.is_ascii_hexdigit())
-                && entry.file_type().ok()?.is_dir())
-            .then(|| entry.path())
-        })
-}
 
 // Citra's title directory and the extdata ID can have opposite case on
 // Linux. Never guess if there are two different archives for the same ID.
@@ -55,50 +40,20 @@ fn archive(root: &Path, name: &str) -> Result<Option<PathBuf>> {
     Ok(Some(p))
 }
 
-fn scan(cards: &Path, out: &mut Vec<PathBuf>) {
-    for profile in ids(cards).flat_map(|p| ids(&p)) {
-        if [CART, SD]
-            .iter()
-            .any(|dir| archive(&profile, dir).ok().flatten().is_some())
-        {
-            out.push(profile);
-        }
-    }
+fn has_archives(p: &Path) -> bool {
+    [CART, SD]
+        .iter()
+        .any(|dir| archive(p, dir).ok().flatten().is_some())
 }
-
 fn emulators() -> Vec<PathBuf> {
-    let mut bases: Vec<_> = ["XDG_DATA_HOME", "APPDATA"]
-        .into_iter()
-        .filter_map(env::var_os)
-        .filter(|p| !p.is_empty())
-        .map(PathBuf::from)
-        .collect();
-    if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
-        for sub in [
-            ".local/share",
-            "Library/Application Support",
-            ".var/app/org.citra_emu.citra/data",
-            ".var/app/org.azahar_emu.Azahar/data",
-        ] {
-            bases.push(home.join(sub));
-        }
-    }
-    let mut found = vec![];
-    for base in bases {
-        for app in ["citra-emu", "azahar-emu", "Citra", "Azahar"] {
-            scan(&base.join(app).join("sdmc/Nintendo 3DS"), &mut found);
-        }
-    }
-    found.sort();
-    found.dedup();
-    found
+    saves::emulators(has_archives)
 }
 
 fn locate_emulators(folder: &Path) -> Result<Vec<PathBuf>> {
     let folder = folder.canonicalize()?;
     let mut found = vec![];
     for suffix in ["sdmc/Nintendo 3DS", "Nintendo 3DS", ""] {
-        scan(&folder.join(suffix), &mut found);
+        saves::scan_profiles(&folder.join(suffix), &mut found, has_archives);
     }
     for profile in folder.ancestors().take(6) {
         let rel = folder

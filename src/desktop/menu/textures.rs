@@ -1,24 +1,15 @@
 //! Controller and pointer navigation for Mido's texture library.
 //! Only the main thread commits an installation, after explicit confirmation.
 use super::{language::Language, Artwork, Browser, Line, Pick, Result};
-use crate::packs::textures::{stage, Entry, Library, Staged};
+use crate::packs::textures::{Entry, ImportJob, Library, Staged};
 use mido::mods::transaction::Batch;
-use std::{
-    path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        mpsc, Arc,
-    },
-};
+use std::path::{Path, PathBuf};
 use zakuro_gpu::Gpu;
 
 enum Page {
     Library,
     Browse(Browser),
-    Reading(
-        mpsc::Receiver<std::result::Result<Staged, String>>,
-        Arc<AtomicUsize>,
-    ),
+    Reading(ImportJob),
     Confirm(Staged),
     Edit(usize),
     Remove(usize),
@@ -133,10 +124,10 @@ impl Manager {
                     .replace("{total}", &p.counts.values().sum::<usize>().to_string());
             }
             Page::Browse(b) => return lang.path(b.hint()),
-            Page::Reading(_, n) => {
+            Page::Reading(n) => {
                 return lang
                     .text("Checking files ({n})")
-                    .replace("{n}", &n.load(Ordering::Relaxed).to_string())
+                    .replace("{n}", &n.count().to_string())
             }
             Page::Confirm(s) if self.library.existing(&s.entry).is_some() => {
                 "Replace the installed copy and keep its category settings."
@@ -181,22 +172,7 @@ impl Manager {
     }
 
     pub fn read(&mut self, root: PathBuf, source: PathBuf) -> Result<()> {
-        let (tx, rx) = mpsc::channel();
-        let count = Arc::new(AtomicUsize::new(0));
-        let progress = Arc::downgrade(&count);
-        std::thread::Builder::new()
-            .name("texture-import".into())
-            .spawn(move || {
-                let result = stage(&root, &source, |n| {
-                    let Some(p) = progress.upgrade() else {
-                        return false;
-                    };
-                    p.store(n, Ordering::Relaxed);
-                    true
-                });
-                let _ = tx.send(result.map_err(|err| err.to_string()));
-            })?;
-        self.page = Page::Reading(rx, count);
+        self.page = Page::Reading(ImportJob::start(root, source)?);
         Ok(())
     }
 
@@ -205,14 +181,10 @@ impl Manager {
     }
 
     pub fn poll(&mut self) -> Option<Result<()>> {
-        let Page::Reading(rx, _) = &self.page else {
+        let Page::Reading(job) = &mut self.page else {
             return None;
         };
-        let result = match rx.try_recv() {
-            Err(mpsc::TryRecvError::Empty) => return None,
-            Err(_) => Err("Import interrupted".into()),
-            Ok(result) => result,
-        };
+        let result = job.poll()?;
         self.page = Page::Library;
         Some(
             result

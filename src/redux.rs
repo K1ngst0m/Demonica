@@ -4,7 +4,7 @@ use crate::{boost::Boost, campaign::Campaign, ds};
 use mido::Result;
 use sha2::{Digest, Sha256};
 use std::path::Path;
-use zakuro_core::{loader, recompiled::Library, Config, System};
+use zakuro_core::{loader, Config, System};
 use zakuro_fs::Title;
 
 pub const USA: u64 = 0x0004_0000_001c_d200;
@@ -70,19 +70,7 @@ pub fn boot(
         Default::default(),
         |_, _| {},
     );
-    let entries = image.entries.len();
-    if entries == 0 || !image.entries.windows(2).all(|p| p[0].0 < p[1].0) {
-        return Err("Invalid AOT entries".into());
-    }
-    let mut lib = Library::direct(
-        image
-            .into_loaded_exec()?
-            .with_overrides(hooks)
-            .with_plugin_state(boost.state()),
-    );
-    if lib.check(&mut s.memory) != 0 {
-        return Err("Mismatched AOT image".into());
-    }
+    let (lib, entries) = mido::bind_image(image, hooks, boost.state(), &mut s.memory)?;
     println!(
         "backend=direct abi={} entries={entries} hardware={} resolution={}",
         recomp_abi::ABI,

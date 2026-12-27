@@ -58,13 +58,7 @@ impl Default for Bindings {
         }
     }
 }
-fn assign<T: Eq>(items: &mut [T], i: usize, to: T) {
-    if let Some(j) = items.iter().position(|v| *v == to) {
-        items.swap(i, j)
-    } else {
-        items[i] = to;
-    }
-}
+use mido::assign;
 impl Bindings {
     pub fn key(&mut self, i: usize, k: Key) -> bool {
         if i >= COUNT

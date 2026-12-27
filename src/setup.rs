@@ -3,16 +3,11 @@ use crate::{ds::Cartridge, options::Options, redux};
 use mido::Result;
 use std::{
     fs,
-    io::Write,
     path::{Path, PathBuf},
 };
 
 pub(crate) fn atomic(data: &Path, name: &str, content: &str) -> Result<()> {
-    fs::create_dir_all(data)?;
-    let mut f = tempfile::NamedTempFile::new_in(data)?;
-    f.write_all(content.as_bytes())?;
-    f.as_file().sync_all()?;
-    f.persist(data.join(name))?;
+    mido::mods::transaction::stage_text(data, content)?.persist(data.join(name))?;
     Ok(())
 }
 
@@ -107,10 +102,7 @@ pub fn game(o: &mut Options) -> Result<Option<Game>> {
     let (path, code) = if let Some(path) = &o.game {
         let code = redux::verify(path).inspect_err(|e| {
             if o.prepare {
-                println!(
-                    "wrong-input game {}",
-                    e.to_string().replace(['\n', '\r'], " ")
-                );
+                mido::profile::wrong_input("game", &e);
             }
         })?;
         (path.clone(), code)
@@ -175,10 +167,7 @@ pub fn game(o: &mut Options) -> Result<Option<Game>> {
             .transpose()
             .inspect_err(|e| {
                 if o.prepare {
-                    println!(
-                        "wrong-input ds {}",
-                        e.to_string().replace(['\n', '\r'], " ")
-                    );
+                    mido::profile::wrong_input("ds", &e);
                 }
             })?
     };
@@ -186,7 +175,7 @@ pub fn game(o: &mut Options) -> Result<Option<Game>> {
     // Point the Launcher to the optional DS input that this profile needs.
     if ds.is_none() && o.needs_ds() {
         let reason = "Choose the original US Strange Journey .nds file, or switch both Campaign and Artwork to Redux.";
-        println!("wrong-input ds {reason}");
+        mido::profile::wrong_input("ds", reason);
         return Err(reason.into());
     }
     if o.prepare {
@@ -197,10 +186,7 @@ pub fn game(o: &mut Options) -> Result<Option<Game>> {
         let mut batch = mido::mods::transaction::Batch::new(&root);
         if let Some(path) = &o.textures {
             crate::packs::textures::install_into(&root, path, &mut batch).inspect_err(|e| {
-                println!(
-                    "wrong-input textures {}",
-                    e.to_string().replace(['\r', '\n'], " ")
-                );
+                mido::profile::wrong_input("textures", &e);
             })?;
         }
         if let Some(archive) = &o.package {
@@ -217,22 +203,11 @@ pub fn game(o: &mut Options) -> Result<Option<Game>> {
                 };
                 crate::packages::Options::new(o, &path, &data, donor)?.install(archive, &mut batch)
             };
-            install().inspect_err(|e| {
-                println!(
-                    "wrong-input mod {}",
-                    e.to_string().replace(['\n', '\r'], " ")
-                )
-            })?;
+            install().inspect_err(|e| mido::profile::wrong_input("mod", &e))?;
         }
-        let mut receipt = tempfile::NamedTempFile::new_in(&root)?;
-        serde_json::to_writer(
-            receipt.as_file_mut(),
-            &serde_json::json!({
-                "campaign": o.campaign.id(), "usa": redux::CODE, "version": env!("CARGO_PKG_VERSION")
-            }),
-        )?;
-        receipt.as_file().sync_all()?;
-        batch.publish(&root.join("setup.json"), receipt)?;
+        batch.receipt(serde_json::json!({
+            "campaign": o.campaign.id(), "usa": redux::CODE, "version": env!("CARGO_PKG_VERSION")
+        }))?;
         batch.finish()?;
         println!("progress 1 Ready");
     } else if let Some(data) = remember {

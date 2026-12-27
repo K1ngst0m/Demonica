@@ -1,17 +1,11 @@
 //! Launcher and standalone preferences. Recordings always use explicit flags.
 use crate::{campaign::Campaign, options::Options};
 use mido::Result;
-use std::{ffi::OsString, fs, io::ErrorKind, path::Path};
+use std::{ffi::OsString, fs, path::Path};
 use toml_edit::DocumentMut;
 
 pub fn read(root: &Path) -> Result<DocumentMut> {
-    match fs::read_to_string(root.join("settings.toml")) {
-        Ok(s) => s
-            .parse()
-            .map_err(|e| format!("Cannot read settings.toml: {e}").into()),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(DocumentMut::new()),
-        Err(e) => Err(e.into()),
-    }
+    mido::profile::read_settings(root)
 }
 
 pub fn apply(o: &mut Options, args: &[OsString]) -> Result<()> {
@@ -90,6 +84,13 @@ fn configure(o: &mut Options, args: &[OsString], prefs: &DocumentMut) -> Result<
             .ok_or("Use fit_dungeon = true or false in settings.toml")?;
     }
     o.speed = crate::desktop::speed::Config::read(prefs);
+    if !o.safe_mode {
+        o.effects = crate::display::Effects::read(prefs);
+        o.anisotropy = prefs
+            .get("anisotropy")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+    }
     if !explicit("--exp") {
         o.boost.exp = number("exp", 1, 1, 8)?;
     }
@@ -386,15 +387,12 @@ pub fn stage_text_locale(
     new: &str,
     batch: &mut mido::mods::transaction::Batch,
 ) -> Result<()> {
-    use std::io::Write;
     let mut prefs = read(root)?;
     if text_locale(&prefs) != old {
         return Err("Game text changed on disk. Reopen the game first.".into());
     }
     replace(&mut prefs, "text_locale", toml_edit::value(new));
-    let mut tmp = tempfile::NamedTempFile::new_in(root)?;
-    tmp.write_all(prefs.to_string().as_bytes())?;
-    tmp.as_file().sync_all()?;
+    let tmp = mido::mods::transaction::stage_text(root, &prefs.to_string())?;
     batch.publish(&root.join("settings.toml"), tmp)
 }
 

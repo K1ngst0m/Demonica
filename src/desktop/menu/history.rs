@@ -45,8 +45,7 @@ pub(super) struct History {
     message: Option<&'static str>,
 }
 fn date(id: &str) -> String {
-    id.split_once('-')
-        .and_then(|(ns, _)| ns.parse::<u64>().ok())
+    mido::saves::timestamp(id)
         .and_then(|n| chrono::DateTime::from_timestamp((n / 1_000_000_000) as i64, 0))
         .map(|utc| {
             utc.with_timezone(&chrono::Local)

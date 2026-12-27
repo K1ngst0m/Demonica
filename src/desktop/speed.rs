@@ -137,9 +137,7 @@ impl FastForward {
         if !self.active {
             return true;
         }
-        let draw = self.phase < 10 || required;
-        self.phase = (self.phase + 10) % self.config.rate as u8;
-        draw
+        pacing::fast_picture(&mut self.phase, self.config.rate as u8) || required
     }
 }
 

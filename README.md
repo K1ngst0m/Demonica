@@ -45,6 +45,8 @@ System Config and RecompLauncher share display, volume and battle rewards (1Ã—â€
 
 The first time you turn on HD, Demonica builds about 40 MiB of font and HUD textures locally. Redux and Classic share this cache under `cache/hd-text-v1` in the settings folder. Demonica checks the cache on use and rebuilds it if damaged. If it can't save the cache, it uses temporary files for that session. To rebuild it manually, close the game and delete only `cache/hd-text-v1`. Your saves and installed packs stay in their own folders.
 
+Choose **Display style** in RecompLauncher or set `filter = "lcd"` or `filter = "crt"` in `settings.toml` before starting the game. The default is `"off"`. On Vulkan, `filter_scene` and `filter_actors` default to true and `filter_ui` to false. They apply to recognized game textures. PC menus and separately drawn touch panels stay clear. Set `filter_gain` from 10 to 13 and `sharpness` from 0 to 100. Set `anisotropy = true` to try sharper angled surfaces.
+
 **Dungeon view** fits the 3D view to your window from 16:10 to 21:9 in immersive mode. Choose **Original 5:3** to keep the original framing. **Frame interpolation** smooths cameras, battles and menus on shared Vulkan. It starts on for new profiles. You can switch it off in Display to reduce GPU load. Sprite frames and movies keep their original timing. For recorded inputs, use `--interpolation` to enable it.
 
 Use **Minimap** to see nearby paths, keep a wider overview or hide it. M or RT opens the full map while walking. In immersive mode, using a controller hides the map buttons. Touch the screen, move the mouse or use the keyboard to bring them back.

@@ -31,6 +31,8 @@ fn save(path: &Path, (rgba, width, height): &zakuro_core::Screen) -> Result<()> 
 }
 mod desktop;
 mod desktop_choice;
+#[path = "../engine/adapters/display.rs"]
+mod display;
 mod options;
 mod packages;
 mod packs;
@@ -180,6 +182,14 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
         }
         art.apply(&mut s.gpu)?;
         let direct = s.gpu.shows_directly();
+        if direct && desktop.is_some() && !o.console {
+            s.gpu.compose_top_transfers();
+            if o.anisotropy {
+                s.gpu.enable_anisotropy();
+            }
+            o.effects
+                .install(&mut s, include_str!("../profiles/usa.layers"));
+        }
         if o.interpolation && !direct {
             if o.headless {
                 return Err("Frame interpolation requires shared Vulkan.".into());
@@ -196,12 +206,7 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
         let mut recorder = o
             .record
             .as_deref()
-            .map(|path| -> Result<Recorder> {
-                if path.try_exists()? {
-                    return Err("Recording already exists".into());
-                }
-                Ok(Recorder::create(path, clock)?)
-            })
+            .map(|path| Recorder::create_new(path, clock))
             .transpose()?;
         let cap = data.join("captures");
         if !o.dump.is_empty() {
@@ -298,6 +303,9 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                     art.native_titles(),
                     viewport,
                 )
+            }
+            if let Some(d) = desktop.as_mut().filter(|_| !priming) {
+                d.request_sample(&mut s.gpu);
             }
             let outcome = s.run_frame();
             let times = start.map(|t| (t, std::time::Instant::now()));
@@ -439,6 +447,9 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                     }
                 }
             }
+            if desktop.is_some() || o.replay_pack {
+                s.gpu.stage_replacements();
+            }
             scene.finish_frame(data, &mut s, frame)?;
         }
         if let Some(trace) = metrics {
@@ -452,6 +463,9 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
         }
         if let Some(d) = &desktop {
             d.summary()
+        }
+        if art.summary() == 0 && o.replay_pack {
+            return Err("No user textures decoded during the replay".into());
         }
         if interpolated > 0 || o.interpolation {
             println!("interpolated={interpolated}");

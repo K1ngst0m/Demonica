@@ -817,6 +817,8 @@ impl Desktop {
         let result = self.settings_loop(m, o, s, art);
         self.fast.config = m.speed;
         self.deadline = None;
+        self.cadence.pending = 0;
+        self.cadence.recovery = std::time::Duration::ZERO;
         self.release_inputs();
         result
     }

@@ -17,7 +17,7 @@ pub mod textures {
 }
 
 pub fn managed(o: &Options) -> bool {
-    o.textures.is_none() && o.replay.is_none() && !o.headless && !o.console
+    o.replay_pack || (o.textures.is_none() && o.replay.is_none() && !o.headless && !o.console)
 }
 
 pub fn lock(o: &Options, data: &Path) -> Result<Option<Session>> {
@@ -47,6 +47,23 @@ mod tests {
                 .unwrap();
             assert!(!managed(&o));
         }
+    }
+
+    #[test]
+    fn managed_replays_require_an_explicit_bounded_profile() {
+        let parse = |s: &str| Options::parse(s.split_whitespace().map(Into::into));
+        for s in [
+            "--replay-pack",
+            "--replay-pack --raw-replay a --frames 5",
+            "--replay-pack --data d --raw-replay a --frames 5 --textures other",
+            "--replay-pack --data d --raw-replay a --frames 5 --safe-mode",
+        ] {
+            assert!(parse(s).is_err(), "{s}");
+        }
+        let o = parse("--replay-pack --data d --raw-replay a --frames 5")
+            .unwrap()
+            .unwrap();
+        assert!(managed(&o));
     }
 
     #[test]
