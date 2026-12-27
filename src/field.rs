@@ -470,7 +470,10 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
             state.prompt = true
         }
         if right - x >= 400. && y >= 150. {
-            state.dialogue = true
+            state.dialogue = true;
+            if state.ink && state.stats {
+                ink::shade_status(y, v[0][1][3]);
+            }
         }
     }
     if state.stats
@@ -500,6 +503,15 @@ fn quad(_: f32, r: &[u32], vs: &ShaderUnit, v: &mut [Vertex]) {
         }
     }
     BATCH.set(state);
+    if state.ink
+        && state.hd_titles
+        && state.stats
+        && layer == 52
+        && right <= 210.
+        && matches!(dim, 0x1000100 | 0x400020)
+    {
+        ink::record(false, r, v);
+    }
     // Move only the native right-hand plate. Its three-piece background,
     // text runs, icons and pulsing highlight must have one pivot. The
     // character behind it and stat deltas keep their original size.

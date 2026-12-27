@@ -2,6 +2,7 @@
 //! still chooses each glyph, its origin, colour and clip. Draw each run
 //! immediately above its LCD slice, below the next window in the stack.
 mod heading;
+mod status;
 use super::Vertex;
 use crate::view::{Layout, Part};
 use std::{cell::RefCell, sync::Arc};
@@ -59,6 +60,8 @@ enum Face {
     Skills,
     Active,
     Done,
+    Label(status::Label),
+    Digit,
 }
 
 #[derive(Clone, Copy)]
@@ -66,6 +69,7 @@ enum Page {
     Cells(usize),
     Status,
     Journal,
+    Digits(usize),
     Other,
 }
 #[derive(Default)]
@@ -111,6 +115,11 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
         (v[0][2][0] * w as f32).round() as usize,
         (v[0][2][1] * h as f32).round() as usize,
     );
+    let cell = {
+        let du = (v[3][2][0] - v[0][2][0]) * w as f32;
+        let dt = (v[3][2][1] - v[0][2][1]) * h as f32;
+        [u, t, du.round() as usize, dt.round() as usize]
+    };
     let (face, cw, ch) = match (w, h, r[REG_TEXTURE0_FORMAT]) {
         (1024, 256, 11) => (Face::Small, 14, 15),
         (256, 64, 11) => (Face::Large, 17, 21),
@@ -126,6 +135,13 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
             1,
             1,
         ),
+        (256, 256, 0) if !lower => {
+            let Some(label) = status::label(cell) else {
+                return;
+            };
+            (Face::Label(label), 1, 1)
+        }
+        (64, 32, 5) if !lower && matches!(cell, [_, _, 7 | 8, 12]) => (Face::Digit, 1, 1),
         (256, 256, 5) if lower && u == 0 && matches!(t, 198 | 214) => {
             (if t == 198 { Face::Done } else { Face::Active }, 1, 1)
         }
@@ -159,7 +175,13 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
             }
         };
         let c = match (face, page) {
-            (Face::Equipment | Face::Skills, Page::Status)
+            (Face::Digit, Page::Digits(step)) => {
+                let Some(c) = status::digit(cell, step) else {
+                    return;
+                };
+                c
+            }
+            (Face::Equipment | Face::Skills | Face::Label(_), Page::Status)
             | (Face::Done | Face::Active, Page::Journal) => ' ',
             (_, Page::Cells(base)) if cw > 1 => {
                 let Some(c) = code(base + (t / ch) * (w as usize / cw) + u / cw) else {
@@ -178,6 +200,24 @@ pub(super) fn record(lower: bool, r: &[u32], v: &mut [Vertex]) {
         });
         for p in v {
             p[1][3] = 0.;
+        }
+    });
+}
+
+// The guest draws the dialogue shade after the status sheet. Attenuate
+// only glyphs behind it, before recording the text of the dialogue itself.
+pub(super) fn shade_status(top: f32, alpha: f32) {
+    BATCH.with_borrow_mut(|draw| {
+        for letter in &mut draw.letters {
+            if matches!(
+                letter.face,
+                Face::Digit | Face::Label(_) | Face::Small | Face::Skills | Face::Equipment
+            ) && !letter.lower
+            {
+                let [_, y, _, height] = letter.rect;
+                let overlap = ((y + height - top) / height).clamp(0., 1.);
+                letter.tint[3] = (letter.tint[3] as f32 * (1. - alpha * overlap)).round() as u8;
+            }
         }
     });
 }
@@ -247,6 +287,8 @@ impl Ink {
                     0x08B99B6BFE46009D => Some(Page::Cells(345)),
                     0x5D4D8EA8E7DC1FE3 => Some(Page::Cells(135)),
                     0x93EF549D7D19D6A6 => Some(Page::Cells(270)),
+                    0xF5247810CD4022F5 => Some(Page::Digits(7)),
+                    0x034A727CBA60AE0C => Some(Page::Digits(8)),
                     0xD88C7798B5EFA774 => Some(Page::Status),
                     0x914685CC680087B5 => Some(Page::Journal),
                     _ => Some(Page::Other),
@@ -299,7 +341,13 @@ impl Ink {
             if run.iter().any(|g| {
                 g.face == Face::Dialogue || g.face == Face::Speaker || g.face == Face::Large
             }) {
-                run.sort_by_key(|g| (g.tint[0] != 0, g.rect[1].to_bits()));
+                run.sort_by_key(|g| {
+                    (
+                        matches!(g.face, Face::Dialogue | Face::Speaker),
+                        g.tint[0] != 0,
+                        g.rect[1].to_bits(),
+                    )
+                });
             }
             let l = left.floor().max((ox + dx * k).floor());
             let t = top.floor().max((oy + dy * k).floor());
@@ -357,8 +405,10 @@ fn words(mut line: &[Letter], mut render: impl FnMut(&[Letter])) {
         while let Some(g) = line.get(end) {
             let [x, y, w, h] = line[end - 1].rect;
             let gap = g.rect[0] - x - w;
-            if matches!(first.face, Face::Speaker | Face::Dialogue)
-                || first.face != g.face
+            if matches!(
+                first.face,
+                Face::Speaker | Face::Dialogue | Face::Digit | Face::Label(_)
+            ) || first.face != g.face
                 || first.tint != g.tint
                 || g.rect[1] != y
                 || g.rect[3] != h
@@ -392,6 +442,20 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
         let [x2, _, last, _] = word.last().unwrap().rect;
         let span = x2 + last - x;
         let (ratio, base) = match first.face {
+            Face::Digit => {
+                let ratio = if first.rect[2] > height * 0.625 {
+                    0.79
+                } else {
+                    0.69
+                };
+                (ratio, 0.5 + ratio * 0.5)
+            }
+            Face::Label(label) => {
+                label
+                    .plate
+                    .draw(data, w, [x - left, y - top, span, height], first.tint);
+                (label.height, 0.5 + label.height * 0.5)
+            }
             Face::Small => (8.95 / 14., 11.5 / 14.),
             Face::Large => (10.7 / 20., 14. / 20.),
             Face::Tiny => (6.6 / 11., 8.9 / 11.),
@@ -402,25 +466,39 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
         };
         let sy = (height * ratio).round().max(1.) / cap;
         let baseline = (y + base * height).round() - top;
-        let mut caption = [first; 6];
-        let word = match first.face {
-            Face::Done | Face::Active => {
-                let name = if first.face == Face::Active {
-                    "ACTIVE"
-                } else {
-                    "DONE"
-                };
-                for (g, ch) in caption.iter_mut().zip(name.chars()) {
-                    g.c = ch
-                }
-                &caption[..name.len()]
+        let mut caption = [first; 16];
+        let name = match first.face {
+            Face::Done => "DONE",
+            Face::Active => "ACTIVE",
+            Face::Label(label) => label.text,
+            _ => "",
+        };
+        let word = if name.is_empty() {
+            word
+        } else {
+            for (g, c) in caption.iter_mut().zip(name.chars()) {
+                g.c = c
             }
-            _ => word,
+            &caption[..name.chars().count()]
         };
         let advance = |g: &Letter| scaled.h_advance(f.glyph_id(g.c));
         let total = word.iter().map(advance).sum::<f32>();
-        let badge = matches!(first.face, Face::Done | Face::Active);
-        let (sx, mut cursor) = if matches!(first.face, Face::Dialogue | Face::Speaker) {
+        let badge = matches!(
+            first.face,
+            Face::Done
+                | Face::Active
+                | Face::Label(status::Label {
+                    plate: status::Plate::Outlined,
+                    ..
+                })
+        );
+        let (sx, mut cursor) = if let Face::Label(label) = first.face {
+            let fit = (span * label.width / total).min(sy * 1.20);
+            (
+                fit,
+                x - left + (span - fit * total) * 0.5 + span * label.shift,
+            )
+        } else if matches!(first.face, Face::Dialogue | Face::Speaker) {
             // These cells contain only ink. Fitting the extra bearings
             // would turn i and l into hairlines as dialogue is revealed.
             let Some(outline) = scaled.outline_glyph(scaled.scaled_glyph(first.c)) else {
@@ -454,6 +532,25 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
                 continue;
             };
             let min = g.px_bounds().min;
+            if matches!(
+                letter.face,
+                Face::Label(status::Label {
+                    plate: status::Plate::Attribute,
+                    ..
+                })
+            ) {
+                let offset = (height / 16.).round().max(1.) as i32;
+                g.draw(|i, j, cov| {
+                    let x = i as i32 + min.x as i32 + offset;
+                    let y = j as i32 + min.y as i32 + offset;
+                    if (0..w as i32).contains(&x) && (0..h as i32).contains(&y) {
+                        let start = (y as usize * w as usize + x as usize) * 4;
+                        for c in &mut data[start..start + 3] {
+                            *c = (*c as f32 * (1. - cov * 0.75)).round() as u8;
+                        }
+                    }
+                });
+            }
             g.draw(|i, j, cov| {
                 let x = i as i32 + min.x as i32;
                 let y = j as i32 + min.y as i32;
@@ -469,6 +566,16 @@ fn paint(data: &mut [u8], w: u32, h: u32, run: &[Letter], left: f32, top: f32) {
                             }
                         }
                         fill.push((start, cov));
+                        return;
+                    }
+                    if matches!(letter.face, Face::Label(_)) && data[start + 3] != 0 {
+                        // An antialiased stroke over a solid backing must
+                        // not punch a translucent hole in the plate.
+                        for c in 0..3 {
+                            let old = data[start + c] as f32;
+                            data[start + c] =
+                                (old + cov * (letter.tint[c] as f32 - old)).round() as u8;
+                        }
                         return;
                     }
                     let mut color = letter.tint;
@@ -501,6 +608,48 @@ mod tests {
             face: Face::Small,
             c,
         }
+    }
+
+    #[test]
+    fn status_values_stay_behind_the_analysis_message() {
+        let value = Letter {
+            face: Face::Digit,
+            tint: [255; 4],
+            rect: [44., 180., 7., 12.],
+            ..letter('8', 44.)
+        };
+        let hp = Letter {
+            rect: [44., 50., 7., 12.],
+            ..value
+        };
+        let mut ink = Ink::default();
+        ink.begin();
+        BATCH.with_borrow_mut(|draw| draw.letters.extend([hp, value]));
+        shade_status(166., 0.8);
+        ink.submit();
+        ink.present(false);
+        assert_eq!(ink.visible[0], hp);
+        assert_eq!(ink.visible[1].tint[3], 51);
+    }
+
+    #[test]
+    fn neutral_affinity_is_centred_in_its_own_chip() {
+        let label = status::label([226, 99, 15, 15]).unwrap();
+        let g = Letter {
+            face: Face::Label(label),
+            tint: [255; 4],
+            rect: [0., 0., 45., 45.],
+            ..letter(' ', 0.)
+        };
+        let mut data = vec![0; 45 * 45 * 4];
+        paint(&mut data, 45, 45, &[g], 0., 0.);
+        let pixels: Vec<_> = data
+            .chunks_exact(4)
+            .enumerate()
+            .filter_map(|(i, p)| (p[3] > 128).then_some(i % 45))
+            .collect();
+        let midpoint = pixels.iter().min().unwrap() + pixels.iter().max().unwrap();
+        assert!(midpoint.abs_diff(44) <= 2);
     }
 
     #[test]
