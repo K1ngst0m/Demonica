@@ -47,6 +47,51 @@ impl Sheet {
             key: texture_id(src),
         }
     }
+    // Subdivide partially covered edges along the local ink gradient.
+    // Keep solid texels exact (in particular the 5x8 digital counters).
+    // No sampling across a transparent gutter or into a neighbouring cell.
+    fn refine(&mut self) {
+        let (w, h) = (self.pitch / S, self.pixels.len() / self.pitch / S);
+        let src: Vec<_> = self
+            .pixels
+            .chunks_exact(self.pitch * S)
+            .flat_map(|row| row[..self.pitch].iter().step_by(S).copied())
+            .collect();
+        for y in 1..h - 1 {
+            for x in 1..w - 1 {
+                let i = y * w + x;
+                for c in [0, 3] {
+                    let value = src[i][c];
+                    if value == 0 || value == 255 {
+                        continue;
+                    }
+                    let slope = |a: usize, b: usize| {
+                        if c == 0 && (src[a][3] == 0 || src[b][3] == 0) {
+                            return 0;
+                        }
+                        src[b][c] as i32 - src[a][c] as i32
+                    };
+                    let (dx, dy) = (slope(i - 1, i + 1), slope(i - w, i + w));
+                    if dx.abs().max(dy.abs()) < 128 {
+                        continue;
+                    }
+                    for py in 0..S {
+                        for px in 0..S {
+                            let delta = ((2 * px as i32 - 3) * dx + (2 * py as i32 - 3) * dy) / 8;
+                            let v = (value as i32 + delta).clamp(0, 255) as u8;
+                            let pixel = &mut self.pixels[(y * S + py) * self.pitch + x * S + px];
+                            if c == 0 {
+                                pixel[..3].fill(v);
+                            } else {
+                                pixel[3] = v;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn write(&self, out: &mut impl Write) -> Result<()> {
         let mut enc = png::Encoder::new(
             out,
@@ -280,7 +325,121 @@ fn build(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> Resu
     }
     sheet.caption(&font, "MAIN MISSION", [156, 110, 100, 10], false);
     sheet.caption(&font, "EXTRA MISSION", [156, 120, 100, 10], false);
-    add("Fonts/Mission.png".to_owned(), sheet)
+    add("Fonts/Mission.png".to_owned(), sheet)?;
+    ui_sheets(game, add)
+}
+
+// These LA8 sheets hold the game's drawn lettering, including distinct
+// hit numerals, outlined notices, and the sharp and glowing LEVEL UP
+// layers. Keep the original cells and let the title animate each layer.
+fn ui_sheets(game: &Title, mut add: impl FnMut(String, Sheet) -> Result<()>) -> Result<()> {
+    const UI: &[(&str, usize, usize, &str)] = &[
+        (
+            "Tex/stex/NumberFont/number001.cmp",
+            64,
+            32,
+            "5ccdbc221a8d2304d47b60c8ed9ab1681570b6eca55c72d53a7ee16211a7e6cf",
+        ),
+        (
+            "Tex/stex/NumberFont/number002.stex",
+            64,
+            32,
+            "38330e257f46d4c3229c85b557dbcf3a307704340f13d374f77449643ba29b81",
+        ),
+        (
+            "Tex/stex/NumberFont/number003.cmp",
+            128,
+            64,
+            "73cc82b69bf1203000c94ffafefe61a670d9d3ea95f6da82a088d235cb79f7d3",
+        ),
+        (
+            "Tex/stex/NumberFont/number004.stex",
+            64,
+            32,
+            "142a0c02dc0ad2db78413eb5b4faf9e088313b43c1ee125772eb9b99f364bba4",
+        ),
+        (
+            "Tex/stex/NumberFont/number005.cmp",
+            128,
+            64,
+            "a1b9fed5e30c2b6a6aba7fcd82c996a4a7b93e73036ea1447ce8a869a513e2ba",
+        ),
+        (
+            "Tex/stex/SaveLoad/saveload.stex",
+            256,
+            128,
+            "3318fea951b4f7e1e45798645c7bd92c42512d9e16f2de37939d27598e6387e9",
+        ),
+        (
+            "Tex/stex/Status/status_low001.cmp",
+            256,
+            128,
+            "53002f5cf93e190e257bf66a006854f740bfae5311eb5247c1f7914b5b8dbb60",
+        ),
+        (
+            "Tex/stex/battle/battle_low001.cmp",
+            256,
+            128,
+            "f8832c9b11b8de7aed66a56e9d43ddf9cbfa3c197fd0d96e4c5181060568ea0e",
+        ),
+        (
+            "Tex/stex/battle/battle_up001.cmp",
+            256,
+            128,
+            "4c5560fd777a5c01ac3c48866d1ef19737fd0530d8902430006cb1726517ed26",
+        ),
+        (
+            "Tex/stex/chara_panel/chara_panel001.stex",
+            128,
+            128,
+            "5e4111d583d5a0cbac8c68a59d7542133259e7d9e768578c155ebb99900cda1e",
+        ),
+        (
+            "Tex/stex/demonica_menu/fusion001.cmp",
+            256,
+            128,
+            "9e794fc1c8c8c1f9c4c34c9d0c9a09ff1e3298460e1fbd68dd0958c203ec1352",
+        ),
+        (
+            "Tex/stex/result/levelup001.stex",
+            256,
+            64,
+            "0796437a0e40bae2fbbf80c4c050a00a2bac3f64783b5446306a25ea3c8ae995",
+        ),
+        (
+            "Tex/stex/result/result001.stex",
+            256,
+            128,
+            "edca945900e77fef41734e5d927533252c4d2cf9378b1d95549501bcc8c41cd9",
+        ),
+        (
+            "Tex/stex/scan_visor/scan_visor001.cmp",
+            128,
+            128,
+            "ef114ff4626ff27a8a4f9f8b2a5749f8df8ad6002c20d3873693f0cf5dd3eece",
+        ),
+        (
+            "Tex/stex/search_gauge/search_gauge001.cmp",
+            128,
+            64,
+            "791c92f8e0bf79308eaca47cd43238c472df115b7632ea801e74bdb76267e7ac",
+        ),
+    ];
+    for &(name, w, h, digest) in UI {
+        let bytes = asset(game, name, digest)?;
+        let decoded;
+        let atlas = if name.ends_with(".cmp") {
+            decoded = crate::compression::unpack(bytes).ok_or("Invalid UI atlas")?;
+            &decoded[..]
+        } else {
+            bytes
+        };
+        let mut sheet = Sheet::original(&atlas[128..], TextureFormat::La8, w, h);
+        sheet.refine();
+        let file = name.rsplit('/').next().unwrap();
+        add(format!("Interface/{file}.png"), sheet)?;
+    }
+    Ok(())
 }
 
 /// Emit the same pack for a running game and a player-exported ZIP.
@@ -302,4 +461,37 @@ pub fn write(game: &Title, mut add: impl FnMut(&str, &[u8]) -> Result<()>) -> Re
         "pack.json",
         &serde_json::to_vec_pretty(&serde_json::json!({"textures":files}))?,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn solid_strokes_and_clear_gutters_survive_edge_refinement() {
+        let pitch = 5 * S;
+        let mut sheet = Sheet {
+            pixels: vec![[0; 4]; pitch * pitch],
+            pitch,
+            key: 0,
+        };
+        for y in 0..pitch {
+            for x in 2 * S..pitch {
+                sheet.pixels[y * pitch + x] = [255, 255, 255, if x < 3 * S { 128 } else { 255 }];
+            }
+        }
+        let before = sheet.pixels.clone();
+        sheet.refine();
+        let row = 2 * S * pitch;
+        assert_eq!(&sheet.pixels[row..row + 2 * S], &before[row..row + 2 * S]);
+        assert_eq!(
+            &sheet.pixels[row + 3 * S..row + pitch],
+            &before[row + 3 * S..row + pitch]
+        );
+        let edge = &sheet.pixels[row + 2 * S..row + 3 * S];
+        assert!(edge.windows(2).all(|p| p[0][3] < p[1][3]));
+        assert_eq!(
+            edge.iter().map(|p| u32::from(p[3])).sum::<u32>(),
+            128 * S as u32
+        );
+    }
 }

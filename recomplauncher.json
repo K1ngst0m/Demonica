@@ -234,7 +234,7 @@
       "id": "hd_font",
       "label": "English font",
       "group": "Display",
-      "help": "HD uses your US game and takes priority over matching textures in packs. Requires Vulkan. Recommended at 2× resolution or higher.",
+      "help": "HD uses your US game for text and HUD artwork. It overrides matching fonts but keeps custom HUD textures. Requires Vulkan. Recommended at 2× or higher.",
       "choices": [
         {"label": "Game or pack", "set": {"hd_font": "false"}},
         {"label": "HD", "set": {"hd_font": "true"}}

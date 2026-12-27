@@ -208,11 +208,19 @@ impl Mounts {
             let mut pack: Option<Pack> = None;
             // Only the generated font sheets take priority over the player's
             // pack. A custom portrait still overrides its DS counterpart.
+            let built_in = |ui| {
+                font.and_then(|dir| {
+                    Pack::open_filtered(dir, &Default::default(), |file| {
+                        file.starts_with("Interface") == ui
+                    })
+                })
+            };
             for layer in [
+                built_in(true),
                 ds.map(|p| Pack::open(p).ok_or("Cannot read DS artwork"))
                     .transpose()?,
                 user.map(Source::open).transpose()?,
-                font.map(|p| Pack::open(p).ok_or("Cannot read HD font"))
+                font.map(|_| built_in(false).ok_or("Cannot read HD font"))
                     .transpose()?,
             ]
             .into_iter()
@@ -280,6 +288,7 @@ impl Artwork {
         if self.font_files.is_none() {
             let folder = tempfile::tempdir()?;
             fs::create_dir(folder.path().join("Fonts"))?;
+            fs::create_dir(folder.path().join("Interface"))?;
             crate::hd_font::write(&Title::load(&self.game_path)?, |name, bytes| {
                 fs::write(folder.path().join(name), bytes)?;
                 Ok(())
@@ -499,6 +508,22 @@ mod tests {
         let winners = |p: &Pack| [&ds, &user.root, &hd].map(|path| p.counts_in(path).0);
         assert_eq!(winners(mounts.with_pack.as_ref().unwrap()), [1, 1, 1]);
         assert_eq!(winners(mounts.plain.as_ref().unwrap()), [2, 0, 1]);
+        // An HD interface sheet is a fallback. A player who has
+        // replaced that sheet should still see their own version.
+        let panel = hd.join("Interface");
+        fs::create_dir(&panel)?;
+        fs::copy(hd.join("sample.png"), panel.join("field.png"))?;
+        fs::write(
+            hd.join("pack.json"),
+            serde_json::json!({"textures":{
+                "0303030303030303":"sample.png","0202020202020202":"Interface/field.png",
+                "0404040404040404":"Interface/field.png"
+            }})
+            .to_string(),
+        )?;
+        let ui = Mounts::open(Some(&ds), Some(&user), Some(&hd))?;
+        assert_eq!(winners(ui.with_pack.as_ref().unwrap()), [1, 1, 2]);
+        assert_eq!(winners(ui.plain.as_ref().unwrap()), [2, 0, 2]);
         let off = Mounts::open(Some(&ds), Some(&user), None)?;
         assert_eq!(winners(off.with_pack.as_ref().unwrap()), [1, 2, 0]);
         Ok(())

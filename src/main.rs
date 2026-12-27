@@ -2,6 +2,7 @@ mod backups;
 mod boost;
 mod campaign;
 mod capture;
+mod compression;
 mod ds;
 mod field;
 mod hd_font;
