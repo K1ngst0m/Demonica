@@ -1,12 +1,14 @@
 # Demonica
 
-> 🚧 **WIP**
+Demonica is a single-screen PC port of *Shin Megami Tensei: Strange Journey Redux* for Windows, Linux and Steam Deck, built on [Mido](https://github.com/K1ngst0m/Mido).
 
-[Masakado · Shin Megami Tensei IV](https://github.com/K1ngst0m/Masakado) · [Dagda · Shin Megami Tensei IV: Apocalypse](https://github.com/K1ngst0m/Dagda)
+https://github.com/user-attachments/assets/751eda00-fdd6-49f1-898c-2012075317c9
+
+*This one-minute teaser shows a development build with HD text. The [Nintendo DS artwork](CLASSIC.md#switching-artwork) is optional and works in both Redux and Classic preview.*
 
 <a href="https://recomplauncher.com/game/demonica"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-Demonica is a single-screen PC port of *Shin Megami Tensei: Strange Journey Redux* built on [Mido](https://github.com/K1ngst0m/Mido).
+[Masakado · Shin Megami Tensei IV](https://github.com/K1ngst0m/Masakado) · [Dagda · Shin Megami Tensei IV: Apocalypse](https://github.com/K1ngst0m/Dagda)
 
 | ![Descending through the ice caves of Antlia](media/screenshots/antlia.webp) | ![Facing Morax with a full party](media/screenshots/morax.webp) | ![Scanning for a hidden enemy in Bootes](media/screenshots/enemy-search.webp) |
 | :---: | :---: | :---: |
