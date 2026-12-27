@@ -352,45 +352,97 @@ fn result_title() -> Pen {
     p.flat((74.76, 2.8), (74.76, 16.2));
     p
 }
-fn level_up() -> Pen {
-    let mut p = Pen::new(2.07);
-    for (x, len) in [(5.14, 7.35), (14.15, 7.23), (33.77, 7.21), (42.89, 7.09)] {
-        p.flat((x, 4.06), (x, 12.51));
-        p.flat((x, 11.47), (x + len, 11.47));
-    }
-    for x in [14.15, 33.77] {
-        p.flat((x, 5.1), (x + 7.18, 5.1));
-        p.flat((x, 8.19), (x + 6.34, 8.19));
-    }
-    p.flat((22.73, 4.57), (26.28, 12.12));
-    p.flat((30.67, 4.57), (27.12, 12.12));
-    p.flat((55.8, 4.), (55.8, 9.71));
-    p.curve(
-        (55.8, 9.56),
-        &[
-            ((55.8, 11.56), (59.31, 11.56)),
-            ((62.84, 11.56), (62.84, 9.56)),
-        ],
-    );
-    p.flat((62.84, 4.), (62.84, 9.71));
-    p.flat((66.14, 4.02), (66.14, 12.57));
-    p.flat((66.17, 5.1), (70.91, 5.1));
-    p.curve(
-        (70.88, 5.1),
-        &[((72.79, 5.1), (72.79, 6.94)), ((72.79, 8.84), (70.9, 8.84))],
-    );
-    p.flat((66.14, 8.84), (71., 8.84));
-    p
+
+// This is a wide display face. The source has lighter horizontals,
+// a single flat foot on the V, and short flat spans on the U and P.
+// Use closed contours so the diagonals cannot introduce angled end caps.
+fn level_up() -> Vec<Vec<Point>> {
+    let l = |x, stem, end| {
+        vec![
+            (x, 4.),
+            (stem, 4.),
+            (stem, 11.),
+            (end, 11.),
+            (end, 12.73),
+            (x, 12.73),
+        ]
+    };
+    let e = |x, stem, end, middle| {
+        vec![
+            (x, 4.),
+            (end, 4.),
+            (end, 5.73),
+            (stem, 5.73),
+            (stem, 7.27),
+            (middle, 7.27),
+            (middle, 9.),
+            (stem, 9.),
+            (stem, 11.),
+            (end, 11.),
+            (end, 12.73),
+            (x, 12.73),
+        ]
+    };
+    let v = vec![
+        (21.75, 4.),
+        (23.84, 4.),
+        (26.78, 10.32),
+        (29.78, 4.),
+        (32., 4.),
+        (28.13, 12.48),
+        (25.55, 12.48),
+    ];
+    let mut u = vec![(54.75, 4.), (57., 4.)];
+    u.extend(super::impact::curve(
+        (57., 9.91),
+        &[((57., 11.), (58.31, 11.))],
+    ));
+    u.extend(super::impact::curve(
+        (60.44, 11.),
+        &[((61.74, 11.), (61.74, 9.91))],
+    ));
+    u.extend([(61.74, 4.), (64., 4.)]);
+    u.extend(super::impact::curve(
+        (64., 9.57),
+        &[((64., 12.73), (60.75, 12.73))],
+    ));
+    u.extend(super::impact::curve(
+        (58., 12.73),
+        &[((54.75, 12.73), (54.75, 9.57))],
+    ));
+    let mut p = vec![(65., 4.)];
+    p.extend(super::impact::curve(
+        (71.42, 4.),
+        &[((74., 4.), (74., 6.79)), ((74., 9.73), (71.42, 9.73))],
+    ));
+    p.extend([(67.27, 9.73), (67.27, 12.73), (65., 12.73)]);
+    let mut counter = vec![(67.27, 5.73)];
+    counter.extend(super::impact::curve(
+        (70.91, 5.73),
+        &[((71.74, 5.73), (71.74, 6.85)), ((71.74, 8.), (70.91, 8.))],
+    ));
+    counter.push((67.27, 8.));
+    vec![
+        l(4., 6.27, 12.2),
+        e(13., 15.27, 21.25, 20.63),
+        v,
+        e(32.73, 35., 40.92, 40.45),
+        l(41.73, 44., 49.93),
+        u,
+        p,
+        counter,
+    ]
 }
 
 impl Sheet {
     pub(super) fn result_labels(&mut self) {
-        for (cell, pen) in [
-            ([172, 10, 84, 18], result_title()),
-            ([177, 46, 78, 18], level_up()),
-        ] {
-            self.stamp(cell, |p| (-1., pen.distance(p)));
-        }
+        let title = result_title();
+        self.stamp([172, 10, 84, 18], |p| (-1., title.distance(p)));
+        let word = level_up();
+        let paths = word.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        self.stamp([177, 46, 78, 18], |p| {
+            (-1., super::impact::distance(&paths, p))
+        });
         // The analysis counters on result001 are monoline. They do not
         // use the tapered, descending figures from battle_up001.
         let mut one = Pen::new(1.5);
@@ -551,6 +603,46 @@ impl Sheet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn level_up_has_two_flat_shoulders_and_one_unbroken_foot_on_the_v() {
+        let pitch = 256 * S;
+        let mut sheet = Sheet {
+            pitch,
+            pixels: vec![[0; 4]; pitch * 128 * S],
+            key: 0,
+        };
+        sheet.result_labels();
+        // At export resolution the V lies between two E glyphs. Check
+        // its silhouette independently of the separately animated halo.
+        let row = |y: usize| {
+            let start = (46 * S + y) * pitch + 177 * S;
+            &sheet.pixels[start..start + 78 * S]
+        };
+        let strokes = |y| {
+            row(y)[21 * S + 1..32 * S + 1]
+                .windows(2)
+                .filter(|w| w[0][3] < 128 && w[1][3] >= 128)
+                .count()
+        };
+        assert_eq!(strokes(4 * S), 2);
+        assert_eq!(strokes(10 * S + 2), 1);
+        assert_eq!(strokes(12 * S + 1), 1);
+        // The final antialiased row has uniform coverage across the foot.
+        let edge = &row(12 * S + 1)[26 * S..28 * S];
+        assert!(edge[0][3] >= 230 && edge.iter().all(|p| p[3] == edge[0][3]));
+        assert!(row(12 * S)[26 * S..28 * S].iter().all(|p| p[3] == 255));
+        for y in 0..18 * S {
+            let band = row(y);
+            assert!(band[21 * S + 1..21 * S + 3]
+                .iter()
+                .chain(&band[32 * S..32 * S + 2])
+                .all(|p| p[3] == 0));
+            if !(4 * S..12 * S + 2).contains(&y) {
+                assert!(band[21 * S + 2..32 * S].iter().all(|p| p[3] == 0));
+            }
+        }
+    }
+
     #[test]
     fn the_two_affinity_rows_share_ink_and_only_one_has_a_rim() {
         let pitch = 256 * S;

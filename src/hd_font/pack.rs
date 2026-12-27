@@ -721,7 +721,7 @@ mod tests {
                 check([80, 27, 40, 16], false, 0.12);
             } else {
                 check([172, 10, 84, 18], false, 0.17);
-                check([177, 46, 78, 18], false, 0.21);
+                check([177, 46, 78, 18], false, 0.04);
                 check([84, 114, 44, 14], false, 0.20);
             }
             matched += 1;
