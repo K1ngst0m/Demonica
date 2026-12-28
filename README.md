@@ -8,11 +8,13 @@ https://github.com/user-attachments/assets/751eda00-fdd6-49f1-898c-2012075317c9
 
 [Masakado · Shin Megami Tensei IV](https://github.com/K1ngst0m/Masakado) · [Dagda · Shin Megami Tensei IV: Apocalypse](https://github.com/K1ngst0m/Dagda)
 
-| ![Descending through the ice caves of Antlia](media/screenshots/antlia.webp) | ![Facing Morax with a full party](media/screenshots/morax.webp) | ![Scanning for a hidden enemy in Bootes](media/screenshots/enemy-search.webp) |
-| :---: | :---: | :---: |
-| Exploration | Battle | Enemy Search |
-| ![Talking to Zelenin in the command room](media/screenshots/command-room.webp) | ![Deciding whether to change Pixie’s Agi into Marin Karin](media/screenshots/skill-mutation.webp) | ![Previewing Makara’s skills before fusion](media/screenshots/fusion.webp) |
-| Dialogue | Skill mutation | Demon fusion |
+| ![Deciding whether to shake Commander Gore’s hand, with his Nintendo DS portrait](media/screenshots/gore-handshake.webp) | ![A scan reveals a crystal in the ice caves of Antlia](media/screenshots/forma-scan.webp) | ![Approaching a gate on Antlia B1F with the minimap and party in view](media/screenshots/antlia-b1f.webp) | ![A Neutral Co-Op attack hits Morax’s weakness](media/screenshots/morax-co-op.webp) |
+| :---: | :---: | :---: | :---: |
+| Meeting Gore | Forma scan | Exploration | Demon Co-Op |
+| ![Facing three unidentified demons in a hall of stained glass](media/screenshots/unknown-demons.webp) | ![Mastema spreads his wings beneath a violet light](media/screenshots/mastema.webp) | ![Choosing what to ask Dantalian for during negotiations](media/screenshots/dantalian.webp) | ![Comparing sword attack power with Tadano’s current equipment](media/screenshots/equipment.webp) |
+| Unknown demons | Mastema | Negotiation | Equipment |
+| ![Previewing Rakshasa’s stats and skills before fusion](media/screenshots/rakshasa.webp) | ![Choosing a battle command against Maya](media/screenshots/maya.webp) | ![Exploring the glowing lava caverns on Horologium B1F](media/screenshots/horologium-b1f.webp) | ![Following the map through the red tunnels of Horologium B9F](media/screenshots/horologium-b9f.webp) |
+| Demon fusion | Boss battle | Horologium B1F | Horologium B9F |
 
 ## Play
 
