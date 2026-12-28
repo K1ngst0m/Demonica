@@ -54,7 +54,7 @@ enum End {
 }
 
 fn run() -> Result<()> {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let args: Vec<_> = ::mido::support::diagnostics::arguments().collect();
     // A settings restart can change campaigns. Drop the old session and its
     // library lock before resolving the new profile, just like a fresh launch.
     let mut restarting = false;
@@ -65,6 +65,9 @@ fn run() -> Result<()> {
         settings::apply(&mut o, &args)?;
         if let Some(command) = &o.saves {
             return command.run(&o.data()?, o.campaign);
+        }
+        if ::mido::support::diagnostics::enabled() {
+            ::mido::support::stage(o.campaign.id());
         }
         let Some(game) = setup::game(&mut o)? else {
             return Ok(());
@@ -127,6 +130,9 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
             packages::Active::load(p, !o.with_mods && o.record.is_none())
         })
         .transpose()?;
+    if let Some(p) = &packages {
+        p.selection.diagnose();
+    }
     let clean = o.safe_mode.then(tempfile::tempdir).transpose()?;
     let mut art = ds::art::Artwork::open(o, game, data)?;
     presenter::run_with_software(|renderer, startup| {
@@ -164,6 +170,25 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                 ..Default::default()
             },
         )?;
+        use ::mido::support::diagnostics as diag;
+        diag::display(
+            &s.gpu,
+            o.resolution,
+            o.fullscreen,
+            o.safe_mode,
+            o.volume,
+            o.mute,
+        );
+        diag::language("ui", &o.menu_language);
+        diag::facts(&[
+            ("filter", o.effects.style as u64),
+            ("filter_layers", o.effects.mask as u64),
+            ("hd_font", o.hd_font as u64),
+            ("ds_art", (o.art == ds::art::Art::Ds) as u64),
+            ("ds_present", game.ds.is_some() as u64),
+            ("exp", o.boost.exp as u64),
+            ("macca", o.boost.macca as u64),
+        ]);
         if let Some(d) = desktop.as_mut() {
             d.playback.renderer(s.gpu.draws_on_gpu());
         }

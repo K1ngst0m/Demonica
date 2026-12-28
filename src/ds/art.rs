@@ -345,6 +345,7 @@ impl Artwork {
 
     pub fn open(o: &Options, game: &crate::setup::Game, data: &Path) -> Result<Self> {
         let root = o.preferences_dir()?;
+        Library::diagnose(&root);
         let library = if packs::managed(o) && !o.safe_mode {
             Library::read(&root).unwrap_or_else(|e| {
                 log::warn!("Unable to read texture library: {e}");
@@ -438,6 +439,7 @@ impl Artwork {
 
     pub fn summary(&self) -> usize {
         let selected = self.selected();
+        mido::support::diagnostics::facts(&[("texture_pack", selected.is_some() as u64)]);
         mido::metrics::texture_summary(selected.as_deref());
         if let (Some(pack), Some(src)) = (selected, &self.source) {
             let dir = src
@@ -445,6 +447,10 @@ impl Artwork {
                 .as_ref()
                 .map_or_else(|| src.root.clone(), |e| e.folder(&src.root));
             let (keys, decoded) = pack.counts_in(&dir);
+            mido::support::diagnostics::facts(&[
+                ("user_texture_keys", keys as u64),
+                ("user_decoded", decoded as u64),
+            ]);
             let prewarm = src.entry.as_ref().is_some_and(|e| e.prewarm);
             let categories = src.entry.as_ref().map(|e| {
                 e.counts

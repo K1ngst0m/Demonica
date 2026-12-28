@@ -76,6 +76,15 @@
       "--mod={input:mod}"
     ],
     "label": "Checking Strange Journey Redux",
+    "options": [
+      {
+        "id": "diagnose",
+        "label": "Create a setup diagnostic ZIP",
+        "note": "Only for setup problems. Leave unchecked for normal installation.",
+        "default": false,
+        "args": ["--diagnose"]
+      }
+    ],
     "done": [
       "{data}/setup.json"
     ]
@@ -102,6 +111,17 @@
         {"label": "Play", "args": []},
         {"label": "Manage mods", "args": ["--manage-mods"]},
         {"label": "Safe mode", "args": ["--safe-mode"]}
+      ],
+      "group": "Launch"
+    },
+    {
+      "id": "diagnostics",
+      "label": "Diagnostics",
+      "help": "Turn on, reproduce the issue, then quit. The game opens the local ZIP folder. Turn off after testing. Nothing is uploaded.",
+      "in": "args",
+      "choices": [
+        {"label": "Off", "args": []},
+        {"label": "On", "args": ["--diagnose"]}
       ],
       "group": "Launch"
     },
@@ -369,6 +389,7 @@
     "{data}/classic-preview-v1/user"
   ],
   "folders": {
+    "diagnostics": [{"path": "{data}/diagnostics"}],
     "settings": [{"path": "{data}"}],
     "mods": [{"path": "{data}/mods"}],
     "textures": [{"path": "{data}/texture-packs"}],
@@ -376,6 +397,7 @@
     "classic": [{"path": "{data}/classic-preview-v1/user"}]
   },
   "actions": [
+    {"id": "reports", "label": "Open Diagnostic Reports", "open": "diagnostics"},
     {"id": "settings", "label": "Open Settings Folder", "open": "settings"},
     {"id": "mods", "label": "Open Mods Folder", "open": "mods", "help": "Install ZIPs through Setup or the in-game Mod packages menu."},
     {"id": "textures", "label": "Open Texture Packs Folder", "open": "textures"},

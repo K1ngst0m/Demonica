@@ -4,6 +4,7 @@ use mido::Result;
 use std::{collections::BTreeSet, env, path::PathBuf};
 
 const HELP: &str = "Demonica · Strange Journey Redux (USA)
+  --diagnose   Save a local support ZIP for this run. Use --logs to open the reports folder.
   --game PATH        Decrypted AJ9E .3ds, .cci or .cia
   --data PATH        Campaign profile (includes user saves)
   --campaign NAME    redux (default) or classic-preview (partial DS rules only)
