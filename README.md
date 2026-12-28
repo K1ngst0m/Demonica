@@ -1,5 +1,11 @@
 # Demonica
 
+> 💬 **Single-screen UI feedback**
+>
+> Adapting the 3DS layouts and controls to a single screen takes a lot of work. With limited time, I’ve been able to polish some screens more than others. A few are still basic while I look for a better approach.
+>
+> If something looks off or feels awkward to use, please [open an issue](https://github.com/K1ngst0m/Demonica/issues). Design ideas are welcome too. Your feedback helps me refine the UI.
+
 Demonica is a single-screen PC port of *Shin Megami Tensei: Strange Journey Redux* for Windows, Linux and Steam Deck, built on [Mido](https://github.com/K1ngst0m/Mido).
 
 https://github.com/user-attachments/assets/751eda00-fdd6-49f1-898c-2012075317c9
