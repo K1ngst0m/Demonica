@@ -1082,15 +1082,5 @@ fn upload<'a>(
     layer: &mut Option<Texture<'a>>,
     (rgba, w, h): &Screen,
 ) -> Result<()> {
-    if layer.as_ref().is_none_or(|t| {
-        let q = t.query();
-        (q.width, q.height) != (*w, *h)
-    }) {
-        *layer = Some(creator.create_texture_streaming(PixelFormat::RGBA32, *w, *h)?);
-    }
-    layer
-        .as_mut()
-        .unwrap()
-        .update(None, rgba, *w as usize * 4)?;
-    Ok(())
+    presenter::upload_rgba(creator, layer, (*w, *h), rgba)
 }

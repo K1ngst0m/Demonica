@@ -42,6 +42,9 @@ const TRANSLATIONS: &[install::Translation] = &[];
 // The IV script hooks, bundled examples and known IV add-ons do not apply
 // to this title. Reject those capabilities before changing the catalog.
 type Extra = ();
+fn normalize_archive(_: &mut fs::File, _: &dyn Fn(u8) -> bool) -> Result<Option<fs::File>> {
+    Ok(None)
+}
 fn inspect_extra(_: &Path, _: &Path, _: fs::File, _: &dyn Fn(u8) -> bool) -> Result<Option<Extra>> {
     Ok(None)
 }
