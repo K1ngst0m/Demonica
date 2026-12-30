@@ -82,9 +82,13 @@ def main():
             shutil.copyfile(ROOT / doc, tree / Path(doc).name)
         if win:
             shutil.copyfile(ROOT / "engine/vendor/LICENSE-winpthreads", tree / "LICENSE-winpthreads")
-        notices(ROOT, tree, target)
+        sdk = ROOT / "vendor/recomp-achievements"
+        notices(ROOT, tree, target, tuple(item for path in (".", "third_party/cjson", "third_party/rcheevos") for item in (f"Recomp Achievements {path}", (sdk / path / "LICENSE").read_text(encoding="utf-8"))))
         manifest(tree, exe.name)
         if not win:
+            helper = tree / "ra-login.sh"
+            shutil.copyfile(ROOT / "scripts/ra-login.sh", helper)
+            helper.chmod(0o755)
             for icon in ("demonica.svg", "demonica.png"):
                 shutil.copyfile(ROOT / "scripts" / icon, tree / icon)
         if win:

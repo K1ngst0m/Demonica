@@ -86,6 +86,12 @@ If the game closes unexpectedly during startup, launch it again. After an interr
 
 To request the separate device directly, set the environment variable `MIDO_RENDERER=upload`. In Steam on Linux, enter `MIDO_RENDERER=upload %command%` in Launch Options. Remove the override to restore automatic selection. As a last resort, `MIDO_RENDERER=software` runs at 1×. Slow systems may skip pictures and stretch or briefly repeat audio while rendering catches up.
 
+### RetroAchievements
+
+Powered by [RetroAchievements](https://retroachievements.org/). Opt in for unmodified USA Redux in Casual mode. [Redux](https://retroachievements.org/game/4929) needs a published set for online unlocks. Classic uses different rules and cannot use the DS set.
+
+On Linux run `./ra-login.sh --game my-game.3ds` from the package directory to sign in. Use the same data directory on later launches with `--retroachievements`. Check the status in the pause menu. The SDK keeps a login token in the profile's retro folder. Keep it private. Run `./demonica --ra-logout` with the same data directory to clear it. Never include this folder in a bug report. Replays, recordings, diagnostics and headless runs disable the client.
+
 ### Reporting a problem
 
 To [report a bug](https://github.com/K1ngst0m/Demonica/issues/new?template=bug.yml), capture one run with the same settings and mods.

@@ -656,6 +656,7 @@ name = "demonica"
 version = "0.1.3-preview"
 dependencies = [
  "ab_glyph",
+ "cc",
  "chrono",
  "env_logger",
  "log",

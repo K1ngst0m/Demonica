@@ -30,3 +30,6 @@ zip = { version = "9.9", default-features = false, features = ["deflate-flate2"]
 
 [features]
 bundled-sdl = ["sdl3/build-from-source-static"]
+
+[build-dependencies]
+cc = "1"

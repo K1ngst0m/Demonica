@@ -893,7 +893,11 @@ impl Desktop {
                 let status = if m.controls.is_some() {
                     format!("{} / {}", m.row + 1, controls::ROWS)
                 } else {
-                    m.lang.status(label(o.campaign), art_name(art.current()))
+                    crate::retro::status()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| {
+                            m.lang.status(label(o.campaign), art_name(art.current()))
+                        })
                 };
                 let rows = m.rows(o, art, self.pad.as_ref());
                 displayed = if title == "SYSTEM CONFIG" {

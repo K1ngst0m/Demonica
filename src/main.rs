@@ -7,6 +7,7 @@ mod ds;
 mod field;
 mod hd_font;
 mod redux;
+mod retro;
 #[cfg(test)]
 mod review;
 use mido::{saves, scene::Scene, Result};
@@ -63,6 +64,9 @@ fn run() -> Result<()> {
             return Ok(());
         };
         settings::apply(&mut o, &args)?;
+        if o.ra == retro::Mode::Logout {
+            return retro::logout(&o.data()?);
+        }
         if let Some(command) = &o.saves {
             return command.run(&o.data()?, o.campaign);
         }
@@ -135,6 +139,13 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
     }
     let clean = o.safe_mode.then(tempfile::tempdir).transpose()?;
     let mut art = ds::art::Artwork::open(o, game, data)?;
+    let mut ra = retro::Session::start(
+        o,
+        &game.path,
+        data,
+        restarting,
+        packages.as_ref().is_some_and(|p| p.donor.is_some()),
+    )?;
     presenter::run_with_software(|renderer, startup| {
         let mut desktop = (!o.headless)
             .then(|| Desktop::open(o, renderer, restarting || game.picked))
@@ -341,6 +352,9 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
                 d.request_sample(&mut s.gpu);
             }
             let outcome = s.run_frame();
+            if let Some(client) = &mut ra {
+                client.frame(&s.memory.phys.fcram);
+            }
             let times = start.map(|t| (t, std::time::Instant::now()));
             if !o.console {
                 field.finish(s.gpu.framebuffers[0].address_left());

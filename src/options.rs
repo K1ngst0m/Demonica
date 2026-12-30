@@ -13,6 +13,9 @@ const HELP: &str = "Demonica · Strange Journey Redux (USA)
                      F8 / left stick click swaps with --ds during play
   --exp 1..8         Battle EXP multiplier, including reserves (default 1)
   --macca 1..8       Battle Macca multiplier (default 1)
+  --retroachievements   Enable RetroAchievements for vanilla Redux (casual)
+  --ra-login         Sign in using two lines on standard input, then enable
+  --ra-logout        Remove this profile's remembered sign-in
   --verify           Verify the game and exit without writing
   --prepare          Set up this profile for RecompLauncher
   --backup           Back up all slots of the selected campaign
@@ -77,6 +80,7 @@ pub struct Options {
     pub verify: bool,
     pub prepare: bool,
     pub trace: bool,
+    pub ra: crate::retro::Mode,
     pub headless: bool,
     pub fullscreen: bool,
     pub windowed: bool,
@@ -189,6 +193,9 @@ impl Options {
                 "--manage-mods" => o.manage_mods = true,
                 "--safe-mode" => o.safe_mode = true,
                 "--with-mods" => o.with_mods = true,
+                "--retroachievements" => o.ra = crate::retro::Mode::Play,
+                "--ra-login" => o.ra = crate::retro::Mode::Login,
+                "--ra-logout" => o.ra = crate::retro::Mode::Logout,
                 "--verify" => o.verify = true,
                 "--prepare" => o.prepare = true,
                 "--headless" => o.headless = true,
