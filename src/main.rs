@@ -160,7 +160,11 @@ fn play(o: &Options, game: &setup::Game, data: &Path, restarting: bool) -> Resul
         } else {
             desktop.as_ref().and_then(|d| d.shared.clone())
         };
-        startup.opened(device.is_some() && o.record.is_none());
+        startup.opened(device.is_some());
+        if o.record.is_some() || o.headless {
+            // A retry would reopen the recording and repeat its first inputs.
+            startup.interactive();
+        }
         ::mido::support::stage("load game and content");
         let mut replay = o.replay.as_deref().map(Replay::open).transpose()?;
         let clock = replay.as_ref().map_or_else(host_clock, Replay::clock);
